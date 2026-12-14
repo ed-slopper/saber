@@ -1257,6 +1257,86 @@ const skinMat = new THREE.MeshStandardMaterial({color:0xcf9d78, roughness:0.62})
 const skinDeadMat = new THREE.MeshStandardMaterial({color:0x8d7b70, roughness:0.85});
 const hairMat = new THREE.MeshStandardMaterial({color:0x2b1c13, roughness:0.95});
 const eyeMat = new THREE.MeshBasicMaterial({color:0x0c0c0c});
+// the scary look: ashen skin, sunken black sockets, glowing eyes, black streaks
+const ashMat = new THREE.MeshStandardMaterial({color:0x8e8a8f, roughness:0.7});
+const socketMat = new THREE.MeshBasicMaterial({color:0x050304});
+const glowEyeMat = new THREE.MeshBasicMaterial({color:0xff4a1a});
+const streakMat = new THREE.MeshBasicMaterial({color:0x0a0607});
+// robes: cloth capes and hoods
+const robeMats = {
+  light: new THREE.MeshStandardMaterial({color:0x4e3524, roughness:0.95, side:THREE.DoubleSide}),
+  dark:  new THREE.MeshStandardMaterial({color:0x0e0d10, roughness:0.9, side:THREE.DoubleSide}),
+  dead:  new THREE.MeshStandardMaterial({color:0x2a2420, roughness:1, side:THREE.DoubleSide}),
+};
+// a hood: part of a sphere, open at the front
+const hoodGeo = (() => {
+  const c = 1.675*Math.PI, g = new THREE.SphereGeometry(1, 20, 12, 0, Math.PI*1.35, 0, Math.PI*0.64);
+  g.rotateY(-Math.atan2(-Math.cos(c), Math.sin(c))); return g;
+})();
+// ---- cape cloth: a grid of points hung from the shoulders (verlet, a few constraint passes) ----
+const CW = 7, CH = 10, CAPE_LEN = 1.08;
+function makeCape(mat){
+  const g = new THREE.BufferGeometry(), pos = new Float32Array(CW*CH*3), idx = [];
+  for (let r = 0; r < CH - 1; r++) for (let c = 0; c < CW - 1; c++){ const a = r*CW + c; idx.push(a, a + CW, a + 1, a + 1, a + CW, a + CW + 1); }
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
+  const m = new THREE.Mesh(g, mat); m.frustumCulled = false; scene.add(m);
+  return {m, p:null, t:0};
+}
+function capeAnchors(Pv, fwd){
+  const L = Pv(7), R = Pv(4), up = V(0, 1, 0), out = [];
+  for (let c = 0; c < CW; c++){
+    const t = c/(CW - 1), a = lerpV(L, R, t);
+    out.push(add(add(a, mul(fwd, -(0.07 + 0.06*Math.sin(Math.PI*t)))), mul(up, 0.02)));
+  }
+  return out;
+}
+function simCape(cape, Pv, fwd, now){
+  const anc = capeAnchors(Pv, fwd), sp = CAPE_LEN/(CH - 1), wd = dist(anc[0], anc[CW - 1])/(CW - 1);
+  // (re)hang it if it's new or the fighter jumped (new round)
+  if (!cape.p || dist(cape.p[0], anc[0]) > 0.6){
+    cape.p = [];
+    const mid = lerpV(anc[0], anc[CW - 1], 0.5);
+    for (let r = 0; r < CH; r++) for (let c = 0; c < CW; c++){ const a = anc[c], q = add(add(add(a, V(0, -r*sp, 0)), mul(fwd, -0.03*r)), mul(sub(a, mid), 0.9*r/(CH - 1))); cape.p.push({...q, px:q.x, py:q.y, pz:q.z}); }
+    cape.t = now; return;
+  }
+  const dt = clamp((now - cape.t)/1000, 0, 0.033); cape.t = now; if (dt <= 0) return;
+  const g = 9.8*dt*dt, sway = Math.sin(now/700 + anc[0].x)*0.00006;
+  for (let k = CW; k < cape.p.length; k++){
+    const q = cape.p[k], vx = (q.x - q.px)*0.975, vy = (q.y - q.py)*0.975, vz = (q.z - q.pz)*0.975;
+    q.px = q.x; q.py = q.y; q.pz = q.z; q.x += vx + sway; q.y += vy - g; q.z += vz + sway*0.6;
+  }
+  for (let c = 0; c < CW; c++){ const q = cape.p[c]; q.px = q.x; q.py = q.y; q.pz = q.z; Object.assign(q, {x:anc[c].x, y:anc[c].y, z:anc[c].z}); }
+  const link = (i, j, L) => {
+    const a = cape.p[i], b = cape.p[j], dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, d = Math.hypot(dx, dy, dz) || 1e-6, k = (d - L)/d;
+    // the top row is pinned to the shoulders; the rest share the correction
+    const pa = i < CW, pb = j < CW; if (pa && pb) return;
+    const wa = pa ? 0 : pb ? 1 : 0.5, wb = pb ? 0 : pa ? 1 : 0.5;
+    a.x += dx*k*wa; a.y += dy*k*wa; a.z += dz*k*wa;
+    b.x -= dx*k*wb; b.y -= dy*k*wb; b.z -= dz*k*wb;
+  };
+  // the body (torso and thighs) pushes the cloth out so it drapes over it instead of through it
+  const caps = [[Pv(1), Pv(3), 0.17], [Pv(10), Pv(11), 0.1], [Pv(13), Pv(14), 0.1], [Pv(11), Pv(12), 0.08], [Pv(14), Pv(15), 0.08]];
+  for (let it = 0; it < 4; it++){
+    for (let r = 0; r < CH; r++) for (let c = 0; c < CW; c++){
+      const k = r*CW + c;
+      if (c < CW - 1) link(k, k + 1, wd*(1 + 0.9*r/(CH - 1)));      // wider toward the hem, so it flares and folds
+      if (r < CH - 1) link(k, k + CW, sp);
+    }
+    for (let k = CW; k < cape.p.length; k++){
+      const q = cape.p[k];
+      for (const [a, b, rad] of caps){
+        const ab = sub(b, a), t = clamp(dot(sub(q, a), ab)/(dot(ab, ab) || 1), 0, 1), c = add(a, mul(ab, t)), d = sub(q, c), dl = len(d);
+        if (dl < rad){ const n = dl > 1e-5 ? mul(d, 1/dl) : mul(fwd, -1); q.x = c.x + n.x*rad; q.y = c.y + n.y*rad; q.z = c.z + n.z*rad; }
+      }
+      if (q.y < 0.015) q.y = 0.015;
+    }
+  }
+}
+function drawCape(cape){
+  const a = cape.m.geometry.attributes.position.array;
+  cape.p.forEach((q, k) => { a[3*k] = q.x; a[3*k + 1] = q.y; a[3*k + 2] = q.z; });
+  cape.m.geometry.attributes.position.needsUpdate = true; cape.m.geometry.computeVertexNormals(); cape.m.visible = true;
+}
 const bootMat = new THREE.MeshStandardMaterial({color:0x1b1715, roughness:0.6});
 const charMat = new THREE.MeshStandardMaterial({color:0x160a06, roughness:1});
 const fleshMat = new THREE.MeshStandardMaterial({color:0x8a1212, roughness:0.45, emissive:0x2a0200});
@@ -1264,8 +1344,9 @@ const boneMat = new THREE.MeshStandardMaterial({color:0xe6dccb, roughness:0.7});
 const holeMat = new THREE.MeshBasicMaterial({color:0x030000});
 const emberMat = new THREE.MeshBasicMaterial({color:0xff6a1a, transparent:true, opacity:0.95, blending:THREE.AdditiveBlending, depthWrite:false});
 // clothing: dark grey tinted with the fighter's team color
+const DARK_COL = '#ff3a3a';      // the red duelist gets the scary dark look
 function suitMats(col){
-  const c = new THREE.Color(0x30343b).lerp(new THREE.Color(col), 0.3);
+  const c = col === DARK_COL ? new THREE.Color(0x151317) : new THREE.Color(0x30343b).lerp(new THREE.Color(col), 0.3);
   return {live:new THREE.MeshStandardMaterial({color:c, roughness:0.82}), dead:new THREE.MeshStandardMaterial({color:c.clone().multiplyScalar(0.45), roughness:0.95})};
 }
 const tmpM4 = new THREE.Matrix4(), vX = new THREE.Vector3(), vY = new THREE.Vector3(), vZ = new THREE.Vector3();
@@ -1279,8 +1360,8 @@ function placeFlat(m, a, b, rx, rz, rt){
   m.position.set((a[0]+b[0])/2, (a[1]+b[1])/2, (a[2]+b[2])/2); m.scale.set(rx, l, rz);
 }
 const deadMat = new THREE.MeshStandardMaterial({color:0x5d636c, roughness:0.9});
-const brainMat = new THREE.MeshBasicMaterial({color:0xf6a0c8, depthTest:false, depthWrite:false});
-const heartMat = new THREE.MeshBasicMaterial({color:0xff2040, depthTest:false, depthWrite:false});
+const brainMat = new THREE.MeshBasicMaterial({color:0xf6a0c8, depthTest:false, depthWrite:false, transparent:true, opacity:0.28});
+const heartMat = new THREE.MeshBasicMaterial({color:0xff2040, depthTest:false, depthWrite:false, transparent:true, opacity:0.7});
 const burnMat = new THREE.MeshBasicMaterial({color:0xff8a2a});
 const hiltMat = new THREE.MeshStandardMaterial({color:0x9aa3ad, metalness:0.8, roughness:0.3});
 const coreMat = new THREE.MeshBasicMaterial({color:0xffffff});
@@ -1314,7 +1395,7 @@ const makeView = i => ({
   })(),
 });
 viewOf(0); viewOf(1);
-function hideView(fv){ fv.limbs.begin(); fv.limbs.end(); fv.dots.begin(); fv.dots.end(); fv.discs.begin(); fv.discs.end(); for (const k of ['head','brain','heart','hilt','core','glow','trail']) fv[k].visible = false; if (fv.s2) for (const k of ['hilt','core','glow','trail']) fv.s2[k].visible = false; if (fv.light) fv.light.intensity = 0; }
+function hideView(fv){ fv.limbs.begin(); fv.limbs.end(); fv.dots.begin(); fv.dots.end(); fv.discs.begin(); fv.discs.end(); for (const k of ['head','brain','heart','hilt','core','glow','trail']) fv[k].visible = false; if (fv.hood){ fv.hood.visible = false; fv.cape.m.visible = false; fv.cape.p = null; } if (fv.s2) for (const k of ['hilt','core','glow','trail']) fv.s2[k].visible = false; if (fv.light) fv.light.intensity = 0; }
 const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), Y = new THREE.Vector3(0,1,0);
 function placeCyl(m, a, b, r){
   tmpA.set(a[0],a[1],a[2]); tmpB.set(b[0],b[1],b[2]);
@@ -1438,7 +1519,8 @@ function drawFighter(f, i, isMe){
   const fv = viewOf(i), P = k => [f.p[3*k], f.p[3*k+1], f.p[3*k+2]], Pv = k => V(f.p[3*k], f.p[3*k+1], f.p[3*k+2]);
   const fp = isMe && view === 'fp' && !(CR.active && CR.phase === 'walk');
   if (fv.suitCol !== f.col){ fv.suitCol = f.col; fv.suit = suitMats(f.col); }
-  const suit = f.al ? fv.suit.live : fv.suit.dead, skin = f.al ? skinMat : skinDeadMat;
+  const dark = f.col === DARK_COL;
+  const suit = f.al ? fv.suit.live : fv.suit.dead, skin = f.al ? (dark ? ashMat : skinMat) : skinDeadMat;
   const nPts = f.p.length/3;
   // which way the body faces, from the shoulders (works for ragdolls and cut-off pieces too)
   const shR = sub(Pv(4), Pv(7)), hipR = sub(Pv(10), Pv(13));
@@ -1473,9 +1555,30 @@ function drawFighter(f, i, isMe){
   fv.brain.position.set(h.x, h.y, h.z); fv.brain.scale.setScalar(BRAIN_R*0.9);
   if (showHead && other[0] >= 0){
     const u = norm(sub(h, Pv(other[0]))), hf = norm(sub(fwd, mul(u, dot(fwd, u)))), hr = cross(hf, u);
-    sph(add(h, add(mul(hf, -0.028), mul(u, 0.022))), HEAD_R*1.02, hairMat);
-    for (const s of [-1, 1]) sph(add(h, add(add(mul(hf, 0.094), mul(u, 0.012)), mul(hr, s*0.036))), 0.014, f.al ? eyeMat : charMat);
+    if (!dark) sph(add(h, add(mul(hf, -0.028), mul(u, 0.022))), HEAD_R*1.02, hairMat);
+    for (const s of [-1, 1]){
+      const ep = add(h, add(add(mul(hf, 0.094), mul(u, 0.012)), mul(hr, s*0.036)));
+      if (dark && f.al){
+        sph(add(ep, mul(hf, -0.006)), 0.022, socketMat);                                  // sunken black socket
+        sph(add(ep, mul(hf, 0.008)), 0.011, glowEyeMat);                                  // glowing eye
+        sph(add(add(ep, mul(u, -0.04)), mul(hf, -0.004)), [0.005, 0.03, 0.005], streakMat);   // black streak down the cheek
+        sph(add(add(ep, mul(u, 0.042)), mul(hr, s*0.01)), [0.004, 0.022, 0.004], streakMat);  // and up the brow
+      } else sph(ep, 0.014, f.al ? eyeMat : charMat);
+    }
   }
+  // hooded robe: a hood around the head and a cape that flows from the shoulders
+  const robe = !f.al ? robeMats.dead : dark ? robeMats.dark : robeMats.light;
+  if (!fv.hood){ fv.hood = new THREE.Mesh(hoodGeo, robe); scene.add(fv.hood); fv.cape = makeCape(robe); }
+  fv.hood.material = robe; fv.cape.m.material = robe;
+  if (showHead && other[0] >= 0 && !cut.has(0)){
+    const u = norm(sub(h, Pv(other[0]))), hf = norm(sub(fwd, mul(u, dot(fwd, u)))), hr = cross(hf, u);
+    tmpM4.makeBasis(new THREE.Vector3(hr.x, hr.y, hr.z), new THREE.Vector3(u.x, u.y, u.z), new THREE.Vector3(hf.x, hf.y, hf.z));
+    fv.hood.quaternion.setFromRotationMatrix(tmpM4);
+    const hp = add(add(h, mul(hf, -0.012)), mul(u, 0.012)); fv.hood.position.set(hp.x, hp.y, hp.z);
+    fv.hood.scale.set(HEAD_R*1.3, HEAD_R*1.3, HEAD_R*1.36); fv.hood.visible = true;
+  } else fv.hood.visible = false;
+  if (cnt[4] && cnt[7] && cnt[1]){ if (drawPass === 0) simCape(fv.cape, Pv, fwd, performance.now()); if (fv.cape.p) drawCape(fv.cape); }
+  else { fv.cape.m.visible = false; fv.cape.p = null; }
   const beat = f.al ? 1 + 0.2*Math.max(0, Math.sin(performance.now()/130)) : 0.85;
   fv.heart.position.set(...f.ht); fv.heart.scale.setScalar(HEART_R*0.8*beat);
   // cut ends: charred rim, raw flesh, bone, and a glowing burn that fades
@@ -1649,8 +1752,32 @@ function drawHud(S, meArg, x0 = 0, part = 0){
 }
 // ---- corner panel: what the phone is sending right now -----------------------------------
 let showInputs = store.get('saber.inputs') !== '0';
+// voice levels for the panel: your phone mic and the other player's voice
+const VMETER = {ac:null};
+function micLevel(stream, key){
+  if (!stream) return -1;
+  try {
+    let m = VMETER[key];
+    if (!m || m.s !== stream){
+      VMETER.ac = VMETER.ac || new AudioContext();
+      const an = VMETER.ac.createAnalyser(); an.fftSize = 512; VMETER.ac.createMediaStreamSource(stream).connect(an);
+      m = VMETER[key] = {s:stream, an, buf:new Uint8Array(512), lvl:0};
+    }
+    if (VMETER.ac.state === 'suspended') VMETER.ac.resume().catch(() => {});
+    m.an.getByteTimeDomainData(m.buf);
+    let sum = 0; for (const v of m.buf){ const x = (v - 128)/128; sum += x*x; }
+    m.lvl = Math.max(clamp(Math.sqrt(sum/m.buf.length)*5, 0, 1), m.lvl*0.85);
+    return m.lvl;
+  } catch(_){ return 0; }
+}
+function drawMicMeter(c, x, y, h, lvl, label, col){
+  c.fillStyle = 'rgba(160,180,210,.2)'; c.fillRect(x - 5, y, 10, h);
+  if (lvl > 0){ c.fillStyle = lvl > 0.75 ? '#ff6a4a' : col; c.fillRect(x - 5, y + h - lvl*h, 10, lvl*h); }
+  c.fillStyle = lvl < 0 ? 'rgba(159,176,200,.45)' : '#9fb0c8'; c.fillText(lvl < 0 ? 'off' : '🎤', x, y - 4);
+  c.fillText(label, x, y + h + 13);
+}
 function drawPhoneInputs(c, Hd){
-  const W = 300, H = 132, x0 = 10, y0 = Hd - H - 30;
+  const W = curSlot === 1 ? 372 : 300, H = 132, x0 = 10, y0 = Hd - H - 30;
   c.save(); c.translate(x0, y0);
   c.fillStyle = 'rgba(8,12,20,.72)'; c.strokeStyle = 'rgba(120,150,190,.35)'; c.lineWidth = 1;
   c.beginPath(); c.roundRect ? c.roundRect(0, 0, W, H, 10) : c.rect(0, 0, W, H); c.fill(); c.stroke();
@@ -1713,6 +1840,10 @@ function drawPhoneInputs(c, Hd){
   const cr = phone.cr || 0; c.fillStyle = 'rgba(160,180,210,.2)'; c.fillRect(fx + fs + 8, fy - fs, 6, fs*2);
   c.fillStyle = '#c58cff'; c.fillRect(fx + fs + 8, fy + fs - cr*fs*2, 6, cr*fs*2);
   c.fillStyle = '#9fb0c8'; c.fillText(on ? 'finger: walking' : 'finger (walk)', fx, H - 8);
+  if (curSlot === 1){   // voice: your mic, and the other player's
+    drawMicMeter(c, 312, 26, 70, micLevel(VOICE.mic, 'me'), 'you', '#2fe07a');
+    drawMicMeter(c, 346, 26, 70, micLevel(VOICE.inCall ? VOICE.el.srcObject : null, 'them'), role === 'solo' ? 'them' : (remoteName || 'them').slice(0, 7), '#ff8a5a');
+  }
   c.restore();
 }
 function hudBody(c, S, me, Wd, Hd, part){
@@ -2298,7 +2429,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13v (voice chat)';
+const BUILD = 'build 2026-12-13w (robes + mic meters)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
