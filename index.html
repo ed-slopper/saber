@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Saber Duel (first-person prototype)</title>
+<style>
+  html,body{margin:0;height:100%;background:#05070b;color:#cfd6e0;font:14px system-ui,sans-serif;overflow:hidden;touch-action:none}
+  #gl,#hud{position:fixed;inset:0;width:100%;height:100%}
+  #hud{pointer-events:none}
+  #gl{cursor:none}
+  #ui{position:fixed;top:8px;right:8px;display:flex;flex-direction:column;gap:6px;width:190px;z-index:5}
+  #ui button{background:#18202ccc;color:#dfe7f2;border:1px solid #2f3d52;border-radius:6px;padding:7px;cursor:pointer;font:inherit}
+  #ui button:hover{background:#223047}
+  #ui label{font-size:12px;display:flex;flex-direction:column;gap:2px}
+  #status{position:fixed;top:8px;left:10px;font-size:13px;white-space:pre;line-height:1.4;pointer-events:none;text-shadow:0 0 4px #000}
+  #help{position:fixed;bottom:6px;left:10px;font-size:12px;opacity:.65;pointer-events:none}
+  #modal{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;z-index:10}
+  #modal[hidden]{display:none}
+  #modal .box{background:#121822;border:1px solid #2f3d52;border-radius:10px;padding:18px;max-width:460px;text-align:center}
+  #modal input{width:90%;background:#0b0f16;color:#fff;border:1px solid #2f3d52;padding:6px;border-radius:4px;font:inherit}
+  #modal button{margin-top:10px;background:#223047;color:#fff;border:1px solid #3c4f6b;border-radius:6px;padding:7px 14px;cursor:pointer}
+  #qr svg{background:#fff;padding:6px;border-radius:6px;margin:8px}
+  .warn{color:#ffb35c;font-size:12px}
+  #phone{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:space-between;padding:20px 0;background:#05070a}
+  #phone .hilt{width:90px;flex:1;margin:16px 0;border-radius:14px;background:repeating-linear-gradient(180deg,#3a3f47 0 18px,#20242a 18px 26px);box-shadow:0 0 40px #2a7dff44 inset}
+  #phone .emit{width:110px;height:40px;border-radius:10px 10px 4px 4px;background:linear-gradient(#cfd5de,#7d858f)}
+  #phone button{font-size:18px;padding:12px 22px;border-radius:10px;border:0;background:#2a6dff;color:#fff;margin:4px}
+  #phone #pst{font-size:14px;text-align:center;padding:0 16px}
+</style>
+<script src="https://unpkg.com/three@0.149.0/build/three.min.js"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="hud"></canvas>
+<div id="status"></div>
+<div id="ui">
+  <button id="bAI">Practice vs AI</button>
+  <button id="bHost">Invite a friend</button>
+  <button id="bJoin">Join with code</button>
+  <button id="bPhone">Use phone as saber</button>
+  <button id="bReset">Restart round (R)</button>
+  <button id="bView">Toggle view (V)</button>
+  <label>Slow-mo speed <input type="range" id="ts" min="0.1" max="1" step="0.05" value="0.3"><span id="tsv">0.30×</span></label>
+  <label>AI reflexes <input type="range" id="aiSkill" min="0" max="1" step="0.1" value="0.5"></label>
+</div>
+<div id="help">Mouse = move saber · hold left click = thrust/stab · wheel = blade lean · WASD = move · R restart · V view · C recenter phone</div>
+<div id="modal" hidden><div class="box" id="mbox"></div></div>
+
+<div id="phone">
+  <div class="emit"></div>
+  <div class="hilt"></div>
+  <div id="pst">Hold the phone upright like a saber hilt (portrait, rotation lock on).</div>
+  <div><button id="pGo">Connect &amp; ignite</button><button id="pCal">Recenter</button></div>
+</div>
+
+<script>
+'use strict';
+// =====================================================================================
+// Math helpers (meters, y up)
+// =====================================================================================
+const V = (x=0,y=0,z=0) => ({x,y,z});
+const add = (a,b) => V(a.x+b.x, a.y+b.y, a.z+b.z);
+const sub = (a,b) => V(a.x-b.x, a.y-b.y, a.z-b.z);
+const mul = (a,s) => V(a.x*s, a.y*s, a.z*s);
+const dot = (a,b) => a.x*b.x + a.y*b.y + a.z*b.z;
+const cross = (a,b) => V(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x);
+const len = a => Math.hypot(a.x, a.y, a.z);
+const norm = a => { const l = len(a) || 1; return V(a.x/l, a.y/l, a.z/l); };
+const lerpV = (a,b,t) => V(a.x+(b.x-a.x)*t, a.y+(b.y-a.y)*t, a.z+(b.z-a.z)*t);
+const dist = (a,b) => Math.hypot(a.x-b.x, a.y-b.y, a.z-b.z);
+const clamp = (v,a,b) => v < a ? a : v > b ? b : v;
+const UP = V(0,1,0);
+
+function segSeg(p1,q1,p2,q2){ // closest points between two segments
+  const d1=sub(q1,p1), d2=sub(q2,p2), r=sub(p1,p2);
+  const a=dot(d1,d1), e=dot(d2,d2), f=dot(d2,r);
+  let s, t;
+  if (a <= 1e-9 && e <= 1e-9){ s = t = 0; }
+  else if (a <= 1e-9){ s = 0; t = clamp(f/e, 0, 1); }
+  else {
+    const c = dot(d1, r);
+    if (e <= 1e-9){ t = 0; s = clamp(-c/a, 0, 1); }
+    else {
+      const b = dot(d1,d2), den = a*e - b*b;
+      s = den !== 0 ? clamp((b*f - c*e)/den, 0, 1) : 0;
+      t = (b*s + f)/e;
+      if (t < 0){ t = 0; s = clamp(-c/a, 0, 1); }
+      else if (t > 1){ t = 1; s = clamp((b-c)/a, 0, 1); }
+    }
+  }
+  const c1 = add(p1, mul(d1, s)), c2 = add(p2, mul(d2, t));
+  return {s, t, c1, c2, d: dist(c1, c2)};
+}
+function ptSeg(p, a, b){
+  const ab = sub(b,a), l = dot(ab,ab) || 1;
+  const t = clamp(dot(sub(p,a), ab)/l, 0, 1);
+  const c = add(a, mul(ab, t));
+  return {t, c, d: dist(p, c)};
+}
+function segTri(p, q, a, b, c){ // segment p->q vs triangle abc; returns {t, u, w} (bary: b*u + c*w)
+  const dir = sub(q,p), e1 = sub(b,a), e2 = sub(c,a), h = cross(dir, e2), det = dot(e1, h);
+  if (Math.abs(det) < 1e-12) return null;
+  const f = 1/det, s = sub(p,a), u = f*dot(s,h);
+  if (u < 0 || u > 1) return null;
+  const qq = cross(s, e1), w = f*dot(dir, qq);
+  if (w < 0 || u + w > 1) return null;
+  const t = f*dot(e2, qq);
+  if (t < 0 || t > 1) return null;
+  return {t, u, w};
+}
+function ik(a, b, l1, l2, pole){ // two-bone IK, returns {m: elbow/knee, e: end}
+  let d = sub(b,a), dl = len(d);
+  const maxd = l1 + l2 - 0.002;
+  if (dl > maxd){ d = mul(d, maxd/dl); dl = maxd; }
+  if (dl < 0.01) dl = 0.01;
+  const along = norm(d);
+  const x = (l1*l1 - l2*l2 + dl*dl)/(2*dl);
+  const h = Math.sqrt(Math.max(0, l1*l1 - x*x));
+  let p = sub(pole, mul(along, dot(pole, along)));
+  if (len(p) < 1e-4) p = V(0,-1,0);
+  p = norm(p);
+  return {m: add(a, add(mul(along, x), mul(p, h))), e: add(a, d)};
+}
+const randCode = n => { const C='ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let s=''; for (let i=0;i<n;i++) s+=C[Math.random()*C.length|0]; return s; };
+
+// =====================================================================================
+// Constants
+// =====================================================================================
+const BLADE = 0.95, HEAD_R = 0.11, BRAIN_R = 0.07, HEART_R = 0.055;
+const UA = 0.30, FA = 0.28, TH = 0.45, SH = 0.45;
+const REACH = UA + FA - 0.01;
+const MAX_SUB = 1/240, GRAV = 9.8;
+const ARENA = 4.0;
+const PEERCFG = {host:'0.peerjs.com', port:443, secure:true, path:'/', debug:1};
+// joints: 0 head,1 neck,2 chest,3 pelvis,4 shR,5 elR,6 handR,7 shL,8 elL,9 handL,10 hipR,11 knR,12 ftR,13 hipL,14 knL,15 ftL
+const BASE_STICKS = [[3,2,'lowerTorso'],[2,1,'upperTorso'],[1,0,'neck'],
+  [1,4,'shoulderR'],[4,5,'upperArmR'],[5,6,'forearmR'],[1,7,'shoulderL'],[7,8,'upperArmL'],[8,9,'forearmL'],
+  [3,10,'hipR'],[10,11,'thighR'],[11,12,'shinR'],[3,13,'hipL'],[13,14,'thighL'],[14,15,'shinL']];
+const PART_R = {lowerTorso:0.11, upperTorso:0.12, neck:0.05, shoulderR:0.045, shoulderL:0.045, hipR:0.06, hipL:0.06,
+  thighR:0.06, thighL:0.06, shinR:0.045, shinL:0.045};
+const partR = p => PART_R[p] || 0.04;
+const PART_NAME = {lowerTorso:'belly', upperTorso:'chest', neck:'neck', shoulderR:'right shoulder', shoulderL:'left shoulder',
+  upperArmR:'right upper arm', forearmR:'right forearm', upperArmL:'left upper arm', forearmL:'left forearm',
+  hipR:'right hip', hipL:'left hip', thighR:'right thigh', shinR:'right shin', thighL:'left thigh', shinL:'left shin'};
+const isTorso = p => p === 'lowerTorso' || p === 'upperTorso';
+
+// =====================================================================================
+// Simulation (runs on host / solo)
+// =====================================================================================
+let gameTime = 0, lastSdt = MAX_SUB, stepCount = 0;
+let fighters = [], events = [], netEvents = [], over = null;
+let timeScale = 0.3;
+
+function basisOf(F){ const f = F.fwd, r = norm(cross(f, UP)); return {r, u:UP, f}; }
+function toWorld(B, o, l){ return add(o, add(add(mul(B.r, l.x), mul(B.u, l.y)), mul(B.f, l.z))); }
+function toLocal(B, o, w){ const d = sub(w, o); return V(dot(d,B.r), dot(d,B.u), dot(d,B.f)); }
+
+function makeFighter(idx, pos, name, color){
+  const F = {idx, pos, fwd:V(0,0,idx?1:-1), name, color, alive:true, pts:[], sticks:[], pose:[], legsUp:2,
+    heart:{a:2, b:1, t:0.55}, wounds:[], headCool:0, death:'',
+    saber:{h:V(), v:V(), d:V(0,1,0), dv:V(), held:true, on:true, hand:6, free:null, dropT:0}};
+  for (let j=0;j<16;j++) F.pts.push({x:0,y:0,z:0,px:0,py:0,pz:0,j,pa:-1,pb:-1,pt:0,cut:false,ctl:true});
+  const B = basisOf(F);
+  computePose(F);
+  F.saber.h = toWorld(B, F.pose[1], V(0.15,-0.1,0.3));
+  F.saber.d = norm(toWorld(B, V(), V(0.1,0.6,0.8)));
+  computePose(F);
+  F.pts.forEach((p,i) => { const t = F.pose[i]; p.x=p.px=t.x; p.y=p.py=t.y; p.z=p.pz=t.z; });
+  for (const [a,b,part] of BASE_STICKS) F.sticks.push({a, b, part, len:dist(F.pose[a], F.pose[b]), prop:true, cool:0});
+  return F;
+}
+
+function resetRound(){
+  gameTime = 0; over = null; events = []; netEvents = [];
+  fighters = [makeFighter(0, V(0,0,1.25), 'Blue', '#3aa0ff'), makeFighter(1, V(0,0,-1.25), 'Red', '#ff3a3a')];
+  AI.mode = 'guard'; AI.t = 0; AI.next = 0.8; AI.threatT = 0;
+  trailHist = [[],[]];
+  pushMsg('Round start — fight!');
+}
+function pushEv(e){ events.push(e); netEvents.push(e); }
+function pushMsg(s){ pushEv({k:'m', s}); }
+const r3 = v => Math.round(v*1000)/1000;
+function spark(p, n, c, f){ pushEv({k:'sp', p:[r3(p.x),r3(p.y),r3(p.z)], n, c, f}); }
+
+function computePose(F){
+  const B = basisOf(F), o = F.pos, L = l => toWorld(B, o, l), p = F.pose;
+  let py = 0.86;
+  if (F.legsUp === 1) py = 0.74 + Math.sin(gameTime*10)*0.03;
+  else if (F.legsUp === 0) py = 0.14;
+  p[3] = L(V(0,py,0)); p[2] = L(V(0,py+0.25,0.01)); p[1] = L(V(0,py+0.5,0.02)); p[0] = L(V(0,py+0.7,0.04));
+  p[4] = L(V(0.18,py+0.47,0)); p[7] = L(V(-0.18,py+0.47,0));
+  p[10] = L(V(0.1,py-0.03,0)); p[13] = L(V(-0.1,py-0.03,0));
+  const fwdPole = B.f;
+  let k = ik(p[10], L(V(0.14,0,0.2)), TH, SH, fwdPole); p[11]=k.m; p[12]=k.e;
+  k = ik(p[13], L(V(-0.14,0,-0.15)), TH, SH, fwdPole); p[14]=k.m; p[15]=k.e;
+  const s = F.saber;
+  const hR = (s.held && s.hand===6) ? s.h : L(V(0.24, py+0.12, 0.12));
+  const hL = (s.held && s.hand===9) ? s.h : L(V(-0.24, py+0.12, 0.12));
+  k = ik(p[4], hR, UA, FA, add(mul(B.r,0.6), mul(B.u,-1))); p[5]=k.m; p[6]=k.e;
+  k = ik(p[7], hL, UA, FA, add(mul(B.r,-0.6), mul(B.u,-1))); p[8]=k.m; p[9]=k.e;
+}
+
+function target(F, i, memo){
+  if (memo[i]) return memo[i];
+  const p = F.pts[i];
+  const r = p.j >= 0 ? F.pose[p.j] : lerpV(target(F,p.pa,memo), target(F,p.pb,memo), p.pt);
+  return memo[i] = r;
+}
+const attPos = (F, at) => lerpV(F.pts[at.a], F.pts[at.b], at.t);
+
+function updateTopology(F){
+  for (const p of F.pts) p.ctl = false;
+  if (F.alive){
+    F.pts[3].ctl = true;
+    let changed = true;
+    while (changed){
+      changed = false;
+      for (const s of F.sticks){
+        if (!s.prop) continue;
+        const A = F.pts[s.a], B = F.pts[s.b];
+        if (A.ctl !== B.ctl){ A.ctl = B.ctl = true; changed = true; }
+      }
+    }
+  }
+  F.legsUp = (F.pts[12].ctl?1:0) + (F.pts[15].ctl?1:0);
+  if (F.saber.held && !F.pts[F.saber.hand].ctl) dropSaber(F);
+  if (F.alive && (!F.pts[0].ctl || !F.pts[1].ctl)) kill(F, 'lost their head');
+}
+
+function kill(F, reason){
+  if (!F.alive) return;
+  F.alive = false; F.death = reason;
+  for (const p of F.pts) p.ctl = false;
+  dropSaber(F);
+  pushMsg(`${F.name} ${reason}.`);
+  const other = fighters[1-F.idx];
+  if (!over) over = {w: other.alive ? other.name : null, r:`${F.name} ${reason}`};
+}
+
+function dropSaber(F){
+  const s = F.saber; if (!s.held) return;
+  s.held = false; s.on = false; s.dropT = gameTime;
+  const mk = p => ({x:p.x, y:p.y, z:p.z, px:p.x - s.v.x*lastSdt, py:p.y - s.v.y*lastSdt, pz:p.z - s.v.z*lastSdt});
+  s.free = {a: mk(sub(s.h, mul(s.d, 0.1))), b: mk(add(s.h, mul(s.d, 0.14)))};
+  if (F.alive) pushMsg(`${F.name} dropped the saber!`);
+}
+
+function bladeOf(h, d){ const b = add(h, mul(d, 0.05)); return {b, t: add(b, mul(d, BLADE)), d}; }
+const bladeActive = F => F.alive && F.saber.held && F.saber.on;
+
+// control intent: {h:{x,y,z}, d:{x,y,z}} in the fighter's local frame, relative to the neck/shoulder centre
+function updateSaber(F, c, dt){
+  const s = F.saber;
+  if (s.held){
+    const B = basisOf(F);
+    const cc = c || {h:V(0.15,-0.1,0.3), d:V(0.1,0.6,0.8)};
+    let th = toWorld(B, F.pose[1], cc.h);
+    const sh = F.pose[s.hand === 6 ? 4 : 7];
+    const off = sub(th, sh); if (len(off) > REACH) th = add(sh, mul(norm(off), REACH));
+    const td = norm(toWorld(B, V(), cc.d));
+    // hand: critically-damped spring with a speed cap (this cap is what makes your saber lag in slow-mo)
+    const K=700, D=2*Math.sqrt(K)*0.85, HMAX=7;
+    s.v = add(s.v, mul(sub(mul(sub(th, s.h), K), mul(s.v, D)), dt));
+    if (len(s.v) > HMAX) s.v = mul(norm(s.v), HMAX);
+    s.h = add(s.h, mul(s.v, dt));
+    // blade direction: spring on the unit vector with an angular speed cap
+    const KA=650, DA=2*Math.sqrt(KA)*0.8, AMAX=13;
+    s.dv = add(s.dv, mul(sub(mul(sub(td, s.d), KA), mul(s.dv, DA)), dt));
+    s.dv = sub(s.dv, mul(s.d, dot(s.dv, s.d)));
+    if (len(s.dv) > AMAX) s.dv = mul(norm(s.dv), AMAX);
+    s.d = norm(add(s.d, mul(s.dv, dt)));
+    return;
+  }
+  if (!s.free) return;
+  const {a, b} = s.free;
+  const other = s.hand === 6 ? 9 : 6, oh = F.pts[other];
+  if (F.alive && oh.ctl && gameTime - s.dropT > 0.8){
+    const to = sub(oh, a), dl = len(to), step = 6*dt;
+    if (dl < step + 0.01){
+      s.held = true; s.on = true; s.hand = other;
+      s.h = V(oh.x, oh.y, oh.z); s.v = V(); s.dv = V(); s.d = norm(sub(b, a));
+      s.free = null;
+      pushMsg(`${F.name} force-pulls the saber into the ${other===9?'left':'right'} hand.`);
+      return;
+    }
+    const mv = mul(to, step/dl);
+    for (const p of [a,b]){ p.px=p.x; p.py=p.y; p.pz=p.z; p.x+=mv.x; p.y+=mv.y; p.z+=mv.z; }
+    return;
+  }
+  for (const p of [a,b]) verlet(p, dt, 1);
+  const dd = sub(b,a), dl = len(dd) || 1, diff = (dl-0.24)/dl/2;
+  a.x+=dd.x*diff; a.y+=dd.y*diff; a.z+=dd.z*diff; b.x-=dd.x*diff; b.y-=dd.y*diff; b.z-=dd.z*diff;
+}
+function verlet(p, dt, ratio, floor=0.02){
+  const vx=(p.x-p.px)*ratio*0.997, vy=(p.y-p.py)*ratio*0.997, vz=(p.z-p.pz)*ratio*0.997;
+  p.px=p.x; p.py=p.y; p.pz=p.z; p.x+=vx; p.y+=vy-GRAV*dt*dt; p.z+=vz;
+  if (p.y < floor){ p.y = floor; p.px = p.x-(p.x-p.px)*0.5; p.pz = p.z-(p.z-p.pz)*0.5; p.py = p.y; }
+}
+
+// -------------------------------------------------------------------------------------
+// Cutting
+// -------------------------------------------------------------------------------------
+function remapAtts(F, oa, ob, tc, i1, i2){
+  for (const at of [F.heart, ...F.wounds]){
+    if (at.a !== oa || at.b !== ob) continue;
+    if (at.t < tc){ at.b = i1; at.t = at.t/tc; } else { at.a = i2; at.t = (at.t-tc)/(1-tc); }
+  }
+}
+function splitStick(F, si, tc, full, mv){
+  const s = F.sticks[si], A = F.pts[s.a], B = F.pts[s.b];
+  const c = lerpV(A, B, tc);
+  const mk = () => ({x:c.x, y:c.y, z:c.z, px:c.x, py:c.y, pz:c.z, j:-1, pa:s.a, pb:s.b, pt:tc, cut:full, ctl:false});
+  const i1 = F.pts.push(mk()) - 1;
+  const i2 = full ? F.pts.push(mk()) - 1 : i1;
+  F.sticks.splice(si, 1);
+  F.sticks.push({a:s.a, b:i1, part:s.part, len:s.len*tc, prop:s.prop, cool:gameTime+0.3});
+  F.sticks.push({a:i2, b:s.b, part:s.part, len:s.len*(1-tc), prop:full ? s.prop : false, cool:gameTime+0.3});
+  remapAtts(F, s.a, s.b, tc, i1, i2);
+  if (full && mv) for (const p of [F.pts[i2], B]){ p.px -= mv.x*0.35; p.py -= mv.y*0.35; p.pz -= mv.z*0.35; }
+}
+
+function bladeVsBody(Att, Def, prevS, sdt){
+  if (!bladeActive(Att)) return;
+  const cur = bladeOf(Att.saber.h, Att.saber.d), pv = bladeOf(prevS.h, prevS.d);
+  const moveAt = u => {
+    const c = lerpV(cur.b, cur.t, u), p = lerpV(pv.b, pv.t, u), m = sub(c, p);
+    const ax = dot(m, cur.d), lat = len(sub(m, mul(cur.d, ax)));
+    return {m, ax, lat, spd: len(m)/sdt};
+  };
+  const MINSPD = 0.3;
+  const stabby = m => m.ax > m.lat*1.3;
+
+  if (Def.alive){
+    const brain = Def.pts[0], db = ptSeg(brain, cur.b, cur.t);
+    if (db.d < BRAIN_R){
+      const m = moveAt(db.t);
+      if (m.spd > MINSPD){ spark(db.c, 30, '#ff9', Def.idx); kill(Def, stabby(m) ? 'was stabbed through the brain' : 'had their skull split'); return; }
+    }
+    const hp = attPos(Def, Def.heart), dh = ptSeg(hp, cur.b, cur.t);
+    if (dh.d < HEART_R && Def.pts[Def.heart.a].ctl){
+      const m = moveAt(dh.t);
+      if (m.spd > MINSPD){ spark(dh.c, 30, '#ff9', Def.idx); kill(Def, stabby(m) ? 'was stabbed through the heart' : 'had their heart cut'); return; }
+    }
+    if (db.d < HEAD_R && Def.headCool < gameTime){
+      const m = moveAt(db.t);
+      if (m.spd > MINSPD){ Def.headCool = gameTime+0.4; spark(db.c, 10, '#f80', Def.idx); pushMsg(`${Def.name}'s head is grazed.`); }
+    }
+  }
+
+  let changed = false;
+  for (let si = Def.sticks.length-1; si >= 0; si--){
+    const st = Def.sticks[si];
+    if (!st || st.cool > gameTime) continue;
+    const P = Def.pts[st.a], Q = Def.pts[st.b];
+    if (dist(P,Q) < 0.05) continue;
+    const r = partR(st.part);
+    let u, t;
+    const ss = segSeg(cur.b, cur.t, P, Q);
+    if (ss.d < r){ u = ss.s; t = ss.t; }
+    else {
+      // swept test so a fast blade can't skip through a thin limb between substeps
+      const h1 = segTri(P, Q, pv.b, pv.t, cur.t);
+      if (h1){ u = h1.u + h1.w; t = h1.t; }
+      else { const h2 = segTri(P, Q, pv.b, cur.t, cur.b); if (h2){ u = h2.u; t = h2.t; } else continue; }
+    }
+    const m = moveAt(u); if (m.spd < MINSPD) continue;
+    const remain = (1-u)*BLADE;
+    const kind = stabby(m) ? 'stab' : remain > 2*r + 0.03 ? 'sever' : 'partial';
+    const hitP = lerpV(P, Q, t);
+    const tc = clamp(t, 0.12, 0.88);
+    const name = PART_NAME[st.part];
+    const attached = P.ctl;               // is this piece still part of the living body?
+    const wasAlive = Def.alive && attached;
+    if (kind === 'stab' || (kind === 'partial' && (isTorso(st.part) || !st.prop || !attached))){
+      st.cool = gameTime + 0.35;
+      Def.wounds.push({a:st.a, b:st.b, t});
+      spark(hitP, 12, '#f80', Def.idx);
+      if (wasAlive) pushMsg(`${Def.name} is ${kind==='stab'?'stabbed':'cut'} in the ${name}.`);
+      continue;
+    }
+    const full = kind === 'sever';
+    splitStick(Def, si, tc, full, m.m);
+    changed = true;
+    spark(hitP, full ? 26 : 16, '#f80', Def.idx);
+    if (wasAlive){
+      if (st.part === 'neck') kill(Def, full ? 'was beheaded' : 'had their throat cut');
+      else if (isTorso(st.part)) kill(Def, 'was cut in half');
+      else pushMsg(full ? `${Def.name} lost the ${name}!` : `${Def.name}'s ${name} is left dangling!`);
+    }
+  }
+  if (changed) updateTopology(Def);
+}
+
+// -------------------------------------------------------------------------------------
+// Body: pose-driven while connected to the pelvis, verlet ragdoll once cut free / dead
+// -------------------------------------------------------------------------------------
+function bodyStep(F, dt, ratio){
+  const memo = [], pull = 1 - Math.exp(-150*dt);
+  F.pts.forEach((p, i) => {
+    if (p.ctl){
+      const t = target(F, i, memo);
+      p.px=p.x; p.py=p.y; p.pz=p.z;
+      p.x += (t.x-p.x)*pull; p.y += (t.y-p.y)*pull; p.z += (t.z-p.z)*pull;
+    } else verlet(p, dt, ratio, i===0 ? HEAD_R : 0.03);
+  });
+  for (let it=0; it<4; it++){
+    for (const s of F.sticks){
+      const P = F.pts[s.a], Q = F.pts[s.b];
+      const wa = P.ctl?0:1, wb = Q.ctl?0:1; if (!(wa+wb)) continue;
+      const dx=Q.x-P.x, dy=Q.y-P.y, dz=Q.z-P.z, d=Math.hypot(dx,dy,dz)||1e-4, k=(d-s.len)/d/(wa+wb);
+      P.x+=dx*k*wa; P.y+=dy*k*wa; P.z+=dz*k*wa; Q.x-=dx*k*wb; Q.y-=dy*k*wb; Q.z-=dz*k*wb;
+    }
+  }
+}
+
+function step(dt, ctrls, moves){
+  gameTime += dt; stepCount++;
+  const ratio = dt/lastSdt; lastSdt = dt;
+  const [A, Bf] = fighters;
+  // always face each other
+  for (const F of fighters){
+    const O = fighters[1-F.idx];
+    if (F.alive){ const d = sub(O.pos, F.pos); d.y = 0; if (len(d) > 0.05) F.fwd = norm(d); }
+  }
+  for (const F of fighters) computePose(F);
+
+  const prev = fighters.map(F => ({h:{...F.saber.h}, d:{...F.saber.d}}));
+  const order = stepCount%2 ? [0,1] : [1,0];
+  for (const i of order){
+    const F = fighters[i], O = fighters[1-i];
+    updateSaber(F, F.alive ? ctrls[i] : null, dt);
+    if (bladeActive(F) && bladeActive(O)){
+      const mine = bladeOf(F.saber.h, F.saber.d), mineP = bladeOf(prev[i].h, prev[i].d), theirs = bladeOf(O.saber.h, O.saber.d);
+      const now = segSeg(mine.b, mine.t, theirs.b, theirs.t), was = segSeg(mineP.b, mineP.t, theirs.b, theirs.t);
+      const gap = 0.04;
+      const crossed = was.d < 0.25 && dot(sub(was.c1, was.c2), sub(now.c1, now.c2)) < 0;
+      if ((now.d < gap && was.d >= gap) || crossed){
+        const s = F.saber;
+        const impact = len(s.v) + len(s.dv)*BLADE*now.s;
+        s.h = prev[i].h; s.d = prev[i].d;
+        s.v = mul(s.v, -0.25); s.dv = mul(s.dv, -0.35);
+        const push = norm(sub(was.c2, was.c1));
+        O.saber.dv = add(O.saber.dv, mul(push, clamp(impact*0.6, 0, 3)));
+        spark(lerpV(now.c1, now.c2, 0.5), clamp(impact*3, 3, 24)|0, '#cff', -1);
+      }
+    }
+  }
+  for (const i of [0,1]) bladeVsBody(fighters[i], fighters[1-i], prev[i], dt);
+
+  for (const F of fighters){
+    if (!F.alive) continue;
+    const mv = moves[F.idx] || {f:0, s:0};
+    const B = basisOf(F), sp = F.legsUp===2 ? 1.4 : F.legsUp===1 ? 0.5 : 0.2;
+    let dir = add(mul(B.f, mv.f), mul(B.r, mv.s)); if (len(dir) > 1) dir = norm(dir);
+    F.pos = add(F.pos, mul(dir, sp*dt));
+    const rr = Math.hypot(F.pos.x, F.pos.z); if (rr > ARENA){ F.pos.x *= ARENA/rr; F.pos.z *= ARENA/rr; }
+  }
+  if (A.alive && Bf.alive){
+    const d = sub(Bf.pos, A.pos); d.y = 0; const dl = len(d);
+    if (dl < 0.5){ const n = mul(norm(d), (0.5-dl)/2); A.pos = sub(A.pos, n); Bf.pos = add(Bf.pos, n); }
+  }
+  for (const F of fighters) bodyStep(F, dt, ratio);
+}
+
+// =====================================================================================
+// AI (produces the same kind of control intent as a human)
+// =====================================================================================
+const AI = {mode:'guard', t:0, next:0.8, threatT:0, skill:0.5, side:1, wind:null, windD:null, aim:null, strafe:0};
+function aiThink(F, O, dt){
+  const guard = {h:V(0.14,-0.08,0.3), d:norm(V(0.15,0.55,0.8))};
+  const none = {c:guard, mv:{f:0,s:0}};
+  if (!F.alive || !F.pose[1]) return none;
+  const B = basisOf(F), o = F.pose[1], loc = w => toLocal(B, o, w);
+  const distO = len(sub(O.pos, F.pos));
+  const react = 0.3 - AI.skill*0.24;
+  let c = guard, mv = {f:0, s:AI.strafe};
+
+  let threat = false, bpL = null;
+  if (bladeActive(O)){
+    const ob = bladeOf(O.saber.h, O.saber.d);
+    const spd = len(O.saber.v) + len(O.saber.dv)*0.6;
+    let best = 1e9;
+    for (const tp of [F.pts[0], attPos(F,F.heart), F.pts[3], F.pts[F.saber.hand]]) best = Math.min(best, ptSeg(tp, ob.b, ob.t).d);
+    if (best < 0.4 && spd > 1.2) threat = true;
+    bpL = loc(lerpV(ob.b, ob.t, 0.55));
+  }
+  AI.threatT = threat ? AI.threatT + dt : 0;
+  if (AI.threatT > react && AI.mode !== 'block' && Math.random() < 0.3 + AI.skill*0.65){ AI.mode = 'block'; AI.t = 0.4; }
+  AI.t -= dt;
+
+  if (AI.mode === 'block' && bpL){
+    const h = mul(norm(V(bpL.x, bpL.y, Math.max(0.15, bpL.z))), 0.42);
+    c = {h, d: norm(sub(bpL, h))};
+    if (AI.t <= 0){ AI.mode = 'guard'; AI.next = 0.2 + Math.random()*0.5; }
+  } else if (AI.mode === 'wind'){
+    c = {h:AI.wind, d:AI.windD};
+    mv.f = distO > 1.35 ? 1 : 0;
+    if (AI.t <= 0){ AI.mode = 'strike'; AI.t = 0.45; }
+  } else if (AI.mode === 'strike'){
+    const T = loc(AI.aim());
+    const h = mul(norm(V(T.x*0.6, T.y*0.6, Math.max(0.2, T.z))), 0.45);
+    const toT = norm(sub(T, h));
+    c = {h, d: norm(add(toT, mul(sub(toT, AI.windD), 0.9)))};
+    mv.f = distO > 1.2 ? 1 : 0;
+    if (AI.t <= 0){ AI.mode = 'guard'; AI.next = 0.3 + Math.random()*0.9; }
+  } else {
+    AI.next -= dt;
+    if (Math.random() < dt*0.6) AI.strafe = [-0.6, 0, 0, 0.6][Math.random()*4|0];
+    mv.f = distO > 1.6 ? 1 : distO < 1.05 ? -1 : 0;
+    if (AI.next <= 0 && distO < 2.2 && O.alive){
+      const picks = [() => O.pts[0], () => attPos(O,O.heart), () => O.pts[O.saber.hand], () => O.pts[11], () => O.pts[5], () => O.pts[2]];
+      AI.aim = picks[Math.random()*picks.length|0];
+      AI.side = Math.random() < 0.5 ? -1 : 1;
+      const low = Math.random() < 0.25;
+      AI.wind = low ? V(AI.side*0.3, -0.3, 0.15) : V(AI.side*0.3, 0.3, 0.1);
+      AI.windD = norm(low ? V(AI.side*0.8, -0.6, 0.2) : V(AI.side*0.6, 1, -0.1));
+      AI.mode = 'wind'; AI.t = 0.35;
+    }
+  }
+  return {c, mv};
+}
+
+// =====================================================================================
+// Networking: PeerJS public broker only for the handshake, then direct browser-to-browser
+// =====================================================================================
+let peer = null, myCode = '', conn = null, role = 'solo', phoneConn = null, latestSnap = null, peerReady = false;
+const remote = {c:null, mv:{f:0,s:0}};
+const phone = {a:0, b:0, g:0, a0:null, last:0};
+let pendingJoin = null, netStatus = 'connecting...';
+
+function initPeer(){
+  if (typeof Peer === 'undefined'){ netStatus = 'offline (PeerJS failed to load) — AI only'; return; }
+  myCode = randCode(5);
+  peer = new Peer('lsduel-' + myCode, PEERCFG);
+  peer.on('open', () => { peerReady = true; netStatus = 'online · your code: ' + myCode; if (pendingJoin){ const j = pendingJoin; pendingJoin = null; joinGame(j); } });
+  peer.on('connection', c => {
+    const kind = c.metadata && c.metadata.kind;
+    if (kind === 'phone') setupPhone(c); else if (kind === 'duel') acceptGuest(c); else c.close();
+  });
+  peer.on('error', e => {
+    if (e.type === 'unavailable-id'){ peer.destroy(); initPeer(); return; }
+    netStatus = e.type === 'peer-unavailable' ? 'no game found with that code' : 'network: ' + e.type;
+  });
+  peer.on('disconnected', () => { try { peer.reconnect(); } catch(_){} });
+}
+function acceptGuest(c){
+  if (conn && conn.open){ c.on('open', () => c.close()); return; }
+  conn = c;
+  c.on('open', () => { role = 'host'; closeModal(); resetRound(); pushMsg('Friend connected! You are Blue.'); });
+  c.on('data', d => {
+    if (d.t === 'c'){ remote.c = d.c; remote.mv = d.mv; }
+    else if (d.t === 'r' && over) resetRound();
+  });
+  c.on('close', () => { if (conn === c){ conn = null; role = 'solo'; resetRound(); pushMsg('Friend left — back to AI.'); } });
+}
+function joinGame(code){
+  code = (code||'').trim().toUpperCase().replace(/^LSDUEL-/, '');
+  if (!code) return;
+  if (!peerReady){ pendingJoin = code; netStatus = 'connecting to broker...'; return; }
+  if (code === myCode){ netStatus = "that's your own code"; return; }
+  const c = peer.connect('lsduel-' + code, {metadata:{kind:'duel'}, serialization:'json'});
+  netStatus = 'joining ' + code + '...';
+  c.on('open', () => { conn = c; role = 'guest'; latestSnap = null; trailHist = [[],[]]; closeModal(); netStatus = 'joined ' + code + ' · you are Red'; });
+  c.on('data', d => { if (d.t === 's'){ latestSnap = d.s; d.s.ev.forEach(handleEvent); } });
+  c.on('close', () => { if (conn === c){ conn = null; role = 'solo'; resetRound(); pushMsg('Disconnected from host — back to AI.'); } });
+}
+function setupPhone(c){
+  phoneConn = c; phone.a0 = null;
+  c.on('open', () => pushMsg('Phone saber connected. Point it at the screen and tap Recenter.'));
+  c.on('data', d => {
+    if (d.t === 'o'){ phone.a = d.a; phone.b = d.b; phone.g = d.g; phone.last = performance.now(); if (phone.a0 === null) phone.a0 = d.a; }
+    else if (d.t === 'cal') phone.a0 = phone.a;
+  });
+  c.on('close', () => { if (phoneConn === c) phoneConn = null; });
+}
+let lastBuzz = 0;
+function buzzPhone(ms){
+  const now = performance.now();
+  if (phoneConn && phoneConn.open && now - lastBuzz > 90){ lastBuzz = now; phoneConn.send({t:'buzz', ms}); }
+}
+
+// =====================================================================================
+// Local input -> control intent
+// =====================================================================================
+const mouse = {nx:0, ny:0, down:false, px:0, py:0};
+let lean = 1.0, thrust = 0, view = 'fp';
+const keys = {};
+const myIdx = () => role === 'guest' ? 1 : 0;
+const glc = document.getElementById('gl');
+glc.addEventListener('mousemove', e => { mouse.px = e.clientX; mouse.py = e.clientY; mouse.nx = e.clientX/innerWidth*2-1; mouse.ny = -(e.clientY/innerHeight*2-1); });
+glc.addEventListener('mousedown', e => { if (e.button === 0) mouse.down = true; if (e.button === 1){ e.preventDefault(); lean = 1.0; } });
+addEventListener('mouseup', e => { if (e.button === 0) mouse.down = false; });
+glc.addEventListener('wheel', e => { e.preventDefault(); lean = clamp(lean - Math.sign(e.deltaY)*0.15, 0, 2.5); }, {passive:false});
+glc.addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase(); keys[k] = true;
+  if (k === 'r') restart();
+  if (k === 'c') phone.a0 = phone.a;
+  if (k === 'v') view = view === 'fp' ? 'tp' : 'fp';
+});
+addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+function mouseCtrl(){
+  const mx = clamp(mouse.nx*1.1, -1, 1), my = clamp(mouse.ny*1.1, -1, 1);
+  return {
+    h: V(0.12 + mx*0.40, -0.12 + my*0.42, 0.36 + thrust*0.25),
+    d: norm(V(mx*1.2, my*1.2 + 0.3, lean + thrust*1.5)),
+  };
+}
+function phoneCtrl(){
+  // phone's long axis (device y) in world space, relative to the recentred heading
+  const D = Math.PI/180, rel = (phone.a - (phone.a0||0))*D, b = phone.b*D;
+  const dir = norm(V(-Math.cos(b)*Math.sin(rel), Math.sin(b), Math.cos(b)*Math.cos(rel)));
+  return {h: V(0.15 + dir.x*0.25, -0.1 + dir.y*0.25, 0.22 + Math.max(0,dir.z)*0.22), d: dir};
+}
+const usingPhone = () => phoneConn && performance.now() - phone.last < 600;
+function localCtrl(){
+  const c = usingPhone() ? phoneCtrl() : mouseCtrl();
+  return {h:{x:r3(c.h.x), y:r3(c.h.y), z:r3(c.h.z)}, d:{x:r3(c.d.x), y:r3(c.d.y), z:r3(c.d.z)}};
+}
+function restart(){ if (role === 'guest'){ if (conn) conn.send({t:'r'}); } else resetRound(); }
+
+// =====================================================================================
+// Snapshot: what gets rendered, and what the host streams to the guest
+// =====================================================================================
+const P3 = p => [r3(p.x), r3(p.y), r3(p.z)];
+function snapFighter(F){
+  const s = F.saber;
+  return {
+    n:F.name, col:F.color, al:F.alive,
+    p:F.pts.flatMap(P3),
+    st:F.sticks.flatMap(s => [s.a, s.b, partR(s.part)]),
+    cu:F.pts.map((p,i) => p.cut ? i : -1).filter(i => i >= 0),
+    wd:F.wounds.flatMap(w => P3(attPos(F, w))),
+    ht:P3(attPos(F, F.heart)),
+    sb:{h:P3(s.h), d:P3(s.d), on:s.held && s.on, held:s.held},
+    fr:s.free ? [...P3(s.free.a), ...P3(s.free.b)] : null,
+  };
+}
+const makeSnap = ev => ({f:fighters.map(snapFighter), ts:timeScale, over, ev});
+
+// =====================================================================================
+// Rendering (Three.js)
+// =====================================================================================
+const renderer = new THREE.WebGLRenderer({canvas:glc, antialias:true});
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x05070b);
+scene.fog = new THREE.Fog(0x05070b, 6, 16);
+const camera = new THREE.PerspectiveCamera(72, 1, 0.03, 60);
+scene.add(new THREE.HemisphereLight(0x8899bb, 0x101015, 0.9));
+const sun = new THREE.DirectionalLight(0xffffff, 0.5); sun.position.set(2,5,3); scene.add(sun);
+const floor = new THREE.Mesh(new THREE.CircleGeometry(ARENA+0.5, 48), new THREE.MeshStandardMaterial({color:0x0e131c, roughness:1}));
+floor.rotation.x = -Math.PI/2; scene.add(floor);
+const grid = new THREE.PolarGridHelper(ARENA, 16, 8, 64, 0x1c2a40, 0x15202f); grid.position.y = 0.002; scene.add(grid);
+
+const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 10, 1);
+const sphGeo = new THREE.SphereGeometry(1, 16, 12);
+const bodyMat = new THREE.MeshStandardMaterial({color:0xdfe4ea, roughness:0.7, transparent:true, opacity:0.55, depthWrite:false});
+const deadMat = new THREE.MeshStandardMaterial({color:0x7a8089, roughness:0.9, transparent:true, opacity:0.55, depthWrite:false});
+const brainMat = new THREE.MeshStandardMaterial({color:0xf6a0c8, emissive:0x3a1028});
+const heartMat = new THREE.MeshStandardMaterial({color:0xff2040, emissive:0x500010});
+const burnMat = new THREE.MeshBasicMaterial({color:0xff8a2a});
+const hiltMat = new THREE.MeshStandardMaterial({color:0x9aa3ad, metalness:0.8, roughness:0.3});
+const coreMat = new THREE.MeshBasicMaterial({color:0xffffff});
+
+function pool(make){ const items = []; let used = 0; return {
+  begin(){ used = 0; },
+  get(){ if (used >= items.length){ const m = make(); scene.add(m); items.push(m); } const m = items[used++]; m.visible = true; return m; },
+  end(){ for (let i = used; i < items.length; i++) items[i].visible = false; } }; }
+
+const fviews = [0,1].map(i => ({
+  limbs: pool(() => new THREE.Mesh(cylGeo, bodyMat)),
+  dots: pool(() => new THREE.Mesh(sphGeo, burnMat)),
+  head: (() => { const m = new THREE.Mesh(sphGeo, bodyMat); scene.add(m); return m; })(),
+  brain: (() => { const m = new THREE.Mesh(sphGeo, brainMat); m.renderOrder = -1; scene.add(m); return m; })(),
+  heart: (() => { const m = new THREE.Mesh(sphGeo, heartMat); m.renderOrder = -1; scene.add(m); return m; })(),
+  hilt: (() => { const m = new THREE.Mesh(cylGeo, hiltMat); scene.add(m); return m; })(),
+  core: (() => { const m = new THREE.Mesh(cylGeo, coreMat); scene.add(m); return m; })(),
+  glow: (() => { const m = new THREE.Mesh(cylGeo, new THREE.MeshBasicMaterial({color:i?0xff3a3a:0x3aa0ff, transparent:true, opacity:0.35, blending:THREE.AdditiveBlending, depthWrite:false})); scene.add(m); return m; })(),
+  light: (() => { const l = new THREE.PointLight(i?0xff3a3a:0x3aa0ff, 1.2, 3); scene.add(l); return l; })(),
+  trail: (() => {
+    const g = new THREE.BufferGeometry(), N = 12;
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N*6*3), 3));
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(N*6*3), 3));
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({vertexColors:true, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide}));
+    m.frustumCulled = false; scene.add(m); return m;
+  })(),
+}));
+const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), Y = new THREE.Vector3(0,1,0);
+function placeCyl(m, a, b, r){
+  tmpA.set(a[0],a[1],a[2]); tmpB.set(b[0],b[1],b[2]);
+  const l = tmpA.distanceTo(tmpB);
+  m.position.copy(tmpA).add(tmpB).multiplyScalar(0.5);
+  m.scale.set(r, Math.max(l, 1e-4), r);
+  tmpB.sub(tmpA).normalize();
+  m.quaternion.setFromUnitVectors(Y, tmpB);
+}
+
+// sparks
+const MAXP = 600;
+const sparkGeo = new THREE.BufferGeometry();
+sparkGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXP*3), 3));
+sparkGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAXP*3), 3));
+const sparkPts = new THREE.Points(sparkGeo, new THREE.PointsMaterial({size:0.025, vertexColors:true, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false}));
+sparkPts.frustumCulled = false; scene.add(sparkPts);
+let particles = [], messages = [], trailHist = [[],[]];
+
+function handleEvent(e){
+  if (e.k === 'm'){ messages.push({s:e.s, t:performance.now()}); if (messages.length > 5) messages.shift(); }
+  else if (e.k === 'sp'){
+    const col = new THREE.Color(e.c);
+    for (let i = 0; i < e.n && particles.length < MAXP; i++){
+      const v = new THREE.Vector3(Math.random()-0.5, Math.random()-0.3, Math.random()-0.5).normalize().multiplyScalar(0.6 + Math.random()*3);
+      particles.push({x:e.p[0], y:e.p[1], z:e.p[2], v, life:0.25 + Math.random()*0.5, c:Math.random() < 0.4 ? new THREE.Color(1,1,1) : col});
+    }
+    if (e.f === -1 || e.f === myIdx()) buzzPhone(e.f === -1 ? 25 : 60);
+  }
+}
+
+function drawFighter(f, i, isMe){
+  const fv = fviews[i], P = k => [f.p[3*k], f.p[3*k+1], f.p[3*k+2]];
+  const fp = isMe && view === 'fp';
+  const mat = f.al ? bodyMat : deadMat;
+  fv.limbs.begin();
+  for (let k = 0; k < f.st.length; k += 3){
+    const a = f.st[k], b = f.st[k+1];
+    if (fp && (a === 0 || b === 0) && f.al) continue;  // don't render your own neck inside the camera
+    const m = fv.limbs.get(); m.material = mat; placeCyl(m, P(a), P(b), f.st[k+2]);
+  }
+  fv.limbs.end();
+  const h = P(0);
+  fv.head.visible = fv.brain.visible = !(fp && f.al);
+  fv.head.material = mat;
+  fv.head.position.set(...h); fv.head.scale.setScalar(HEAD_R);
+  fv.brain.position.set(...h); fv.brain.scale.setScalar(BRAIN_R*0.9);
+  const beat = f.al ? 1 + 0.2*Math.max(0, Math.sin(performance.now()/130)) : 0.85;
+  fv.heart.position.set(...f.ht); fv.heart.scale.setScalar(HEART_R*0.8*beat);
+  fv.dots.begin();
+  for (const k of f.cu){ const m = fv.dots.get(); m.position.set(...P(k)); m.scale.setScalar(0.03); }
+  for (let k = 0; k < f.wd.length; k += 3){ const m = fv.dots.get(); m.position.set(f.wd[k], f.wd[k+1], f.wd[k+2]); m.scale.setScalar(0.018); }
+  fv.dots.end();
+
+  // saber
+  const s = f.sb, d = s.d;
+  if (s.held){
+    const hb = [s.h[0]-d[0]*0.14, s.h[1]-d[1]*0.14, s.h[2]-d[2]*0.14], he = [s.h[0]+d[0]*0.06, s.h[1]+d[1]*0.06, s.h[2]+d[2]*0.06];
+    fv.hilt.visible = true; placeCyl(fv.hilt, hb, he, 0.018);
+  } else if (f.fr){ fv.hilt.visible = true; placeCyl(fv.hilt, f.fr.slice(0,3), f.fr.slice(3), 0.018); }
+  else fv.hilt.visible = false;
+  const on = s.held && s.on;
+  fv.core.visible = fv.glow.visible = on; fv.light.visible = on; fv.trail.visible = on;
+  const hist = trailHist[i];
+  if (!on){ hist.length = 0; return; }
+  const b0 = [s.h[0]+d[0]*0.05, s.h[1]+d[1]*0.05, s.h[2]+d[2]*0.05];
+  const t0 = [b0[0]+d[0]*BLADE, b0[1]+d[1]*BLADE, b0[2]+d[2]*BLADE];
+  placeCyl(fv.core, b0, t0, 0.009);
+  placeCyl(fv.glow, b0, t0, 0.028);
+  fv.light.position.set((b0[0]+t0[0])/2, (b0[1]+t0[1])/2, (b0[2]+t0[2])/2);
+  // motion trail ribbon
+  hist.unshift([b0, t0]); if (hist.length > 13) hist.pop();
+  const pos = fv.trail.geometry.attributes.position.array, col = fv.trail.geometry.attributes.color.array;
+  pos.fill(0); col.fill(0);
+  const c = new THREE.Color(f.col);
+  for (let k = 0; k < hist.length-1 && k < 12; k++){
+    const [a0,a1] = hist[k], [b0_,b1] = hist[k+1];
+    const fa = 0.35*(1-k/12), fb = 0.35*(1-(k+1)/12);
+    const verts = [a0,a1,b1, a0,b1,b0_], fs = [fa,fa,fb, fa,fb,fb];
+    verts.forEach((v, j) => { const o = (k*6+j)*3; pos[o]=v[0]; pos[o+1]=v[1]; pos[o+2]=v[2]; col[o]=c.r*fs[j]; col[o+1]=c.g*fs[j]; col[o+2]=c.b*fs[j]; });
+  }
+  fv.trail.geometry.attributes.position.needsUpdate = true;
+  fv.trail.geometry.attributes.color.needsUpdate = true;
+}
+
+const hud = document.getElementById('hud'), hctx = hud.getContext('2d');
+function resize(){
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+  hud.width = innerWidth*devicePixelRatio; hud.height = innerHeight*devicePixelRatio;
+}
+addEventListener('resize', resize);
+
+function render(S, rdt){
+  if (!S){ renderer.render(scene, camera); drawHud(null); return; }
+  const me = myIdx();
+  S.f.forEach((f, i) => drawFighter(f, i, i === me));
+  // camera
+  const mf = S.f[me], of = S.f[1-me];
+  const eye = new THREE.Vector3(mf.p[0], mf.p[1], mf.p[2]);
+  const look = new THREE.Vector3(of.p[6], of.p[7], of.p[8]); // opponent chest
+  if (view === 'fp'){
+    const fwd = look.clone().sub(eye); fwd.y = 0; fwd.normalize();
+    camera.position.copy(eye).addScaledVector(fwd, 0.06).add(new THREE.Vector3(0, 0.03, 0));
+    camera.lookAt(look.x, Math.min(look.y, eye.y) - 0.1, look.z);
+  } else {
+    const pel = new THREE.Vector3(mf.p[9], mf.p[10], mf.p[11]);
+    const fwd = look.clone().sub(pel); fwd.y = 0; fwd.normalize();
+    const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0,1,0));
+    camera.position.copy(pel).addScaledVector(fwd, -1.9).addScaledVector(right, 0.9).add(new THREE.Vector3(0, 1.1, 0));
+    camera.lookAt(pel.clone().lerp(look, 0.5).add(new THREE.Vector3(0, 0.4, 0)));
+  }
+  // sparks (they move in slow-mo too)
+  const gdt = rdt * S.ts;
+  particles = particles.filter(p => (p.life -= gdt) > 0);
+  const pa = sparkGeo.attributes.position.array, ca = sparkGeo.attributes.color.array;
+  pa.fill(0); ca.fill(0);
+  particles.forEach((p, k) => {
+    p.v.y -= 9.8*gdt; p.x += p.v.x*gdt; p.y += p.v.y*gdt; p.z += p.v.z*gdt;
+    if (p.y < 0){ p.y = 0; p.v.y *= -0.3; }
+    pa[k*3]=p.x; pa[k*3+1]=p.y; pa[k*3+2]=p.z;
+    const f = Math.min(1, p.life*3); ca[k*3]=p.c.r*f; ca[k*3+1]=p.c.g*f; ca[k*3+2]=p.c.b*f;
+  });
+  sparkGeo.attributes.position.needsUpdate = true; sparkGeo.attributes.color.needsUpdate = true;
+  renderer.render(scene, camera);
+  drawHud(S);
+}
+
+function drawHud(S){
+  const c = hctx, dpr = devicePixelRatio, Wd = hud.width/dpr, Hd = hud.height/dpr;
+  c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,Wd,Hd);
+  c.textAlign = 'center';
+  if (!S){ c.fillStyle = '#cfd6e0'; c.font = '20px system-ui'; c.fillText('Waiting for host...', Wd/2, Hd/2); return; }
+  if (!usingPhone()){
+    c.strokeStyle = mouse.down ? '#ffcc66' : '#ffffff80'; c.lineWidth = 1.5;
+    c.beginPath(); c.arc(mouse.px, mouse.py, mouse.down ? 11 : 8, 0, Math.PI*2); c.stroke();
+  }
+  c.fillStyle = '#8fb6ff'; c.font = '13px system-ui';
+  c.fillText(`SLOW-MO ${S.ts.toFixed(2)}×   ·   blade lean ${lean.toFixed(2)}`, Wd/2, 20);
+  const now = performance.now();
+  c.font = '15px system-ui';
+  messages.forEach((m, k) => {
+    const age = (now - m.t)/1000; if (age > 6) return;
+    c.globalAlpha = clamp(1.5 - age/4, 0, 1); c.fillStyle = '#e8edf5';
+    c.fillText(m.s, Wd/2, Hd - 28 - (messages.length-1-k)*20);
+  });
+  c.globalAlpha = 1;
+  if (S.over){
+    c.fillStyle = '#000a'; c.fillRect(0, Hd/2-62, Wd, 100);
+    c.fillStyle = '#fff'; c.font = 'bold 34px system-ui';
+    c.fillText(S.over.w ? `${S.over.w.toUpperCase()} WINS` : 'NOBODY WINS', Wd/2, Hd/2-20);
+    c.font = '16px system-ui'; c.fillText(`${S.over.r}. Press R for a rematch.`, Wd/2, Hd/2+12);
+  }
+}
+
+// =====================================================================================
+// Main loop
+// =====================================================================================
+let lastT = performance.now(), frameNo = 0;
+const stEl = document.getElementById('status');
+function frame(now){
+  const rdt = Math.min(0.05, (now - lastT)/1000); lastT = now; frameNo++;
+  const mv = {f:(keys['w']?1:0) - (keys['s']?1:0), s:(keys['d']?1:0) - (keys['a']?1:0)};
+  thrust += ((mouse.down ? 1 : 0) - thrust) * Math.min(1, rdt*12);
+  const myC = localCtrl();
+  let S;
+  if (role === 'guest'){
+    if (conn && conn.open) conn.send({t:'c', c:myC, mv});
+    S = latestSnap;
+  } else {
+    AI.skill = +document.getElementById('aiSkill').value;
+    const gdt = rdt * timeScale, n = Math.max(1, Math.ceil(gdt/MAX_SUB)), sdt = gdt/n;
+    for (let k = 0; k < n; k++){
+      let c1, m1;
+      if (role === 'host'){ c1 = remote.c; m1 = remote.mv; }
+      else { const a = aiThink(fighters[1], fighters[0], sdt); c1 = a.c; m1 = a.mv; }
+      step(sdt, [myC, c1], [mv, m1]);
+    }
+    const ev = events.splice(0);
+    ev.forEach(handleEvent);
+    S = makeSnap(ev);
+    if (role === 'host' && conn && conn.open && frameNo % 2 === 0) conn.send({t:'s', s:makeSnap(netEvents.splice(0))});
+    if (role !== 'host') netEvents.length = 0;
+  }
+  render(S, rdt);
+  const ph = phoneConn ? (usingPhone() ? 'phone saber: active' : 'phone saber: connected, no motion data') : 'phone saber: not connected';
+  const who = role === 'guest' ? 'You are RED — online' : role === 'host' ? 'You are BLUE — online vs friend' : 'You are BLUE — vs AI';
+  stEl.textContent = `${who}\nnet: ${netStatus}\n${ph}`;
+  requestAnimationFrame(frame);
+}
+
+// =====================================================================================
+// UI
+// =====================================================================================
+const modal = document.getElementById('modal'), mbox = document.getElementById('mbox');
+function openModal(html){ mbox.innerHTML = html + '<br><button id="mClose">Close</button>'; modal.hidden = false; document.getElementById('mClose').onclick = closeModal; }
+function closeModal(){ modal.hidden = true; }
+const baseUrl = () => location.href.split('#')[0];
+const isHttps = () => location.protocol === 'https:';
+function qrSvg(text){ if (typeof qrcode === 'undefined') return ''; const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag(4, 2); }
+document.getElementById('bAI').onclick = () => { if (conn){ try { conn.close(); } catch(_){} conn = null; } role = 'solo'; resetRound(); };
+document.getElementById('bHost').onclick = () => {
+  if (!peerReady){ openModal('<p>Still connecting to the matchmaking broker… try again in a second.</p>'); return; }
+  const link = baseUrl() + '#join=' + myCode;
+  openModal(`<h3>Invite a friend</h3><p>Your code: <b style="font-size:24px;letter-spacing:3px">${myCode}</b></p>
+    <p>Send them this link, or the code for “Join with code”:</p><input readonly value="${link}" onclick="this.select()">
+    ${location.protocol === 'file:' ? '<p class="warn">This page is a local file, so the link only works on your PC. Send your friend the HTML file plus the code above, or host the file (see README).</p>' : ''}
+    <p style="font-size:12px;opacity:.7">You keep fighting the AI until they connect.</p>`);
+};
+document.getElementById('bJoin').onclick = () => {
+  openModal(`<h3>Join a friend</h3><p>Enter their code:</p><input id="jcode" maxlength="12" style="text-transform:uppercase;font-size:22px;text-align:center"><br><button id="jgo">Join</button>`);
+  const inp = document.getElementById('jcode'); inp.focus();
+  const go = () => joinGame(inp.value);
+  document.getElementById('jgo').onclick = go;
+  inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') go(); };
+};
+document.getElementById('bPhone').onclick = () => {
+  if (!peerReady){ openModal('<p>Still connecting… try again in a second.</p>'); return; }
+  const link = baseUrl() + '#phone=' + myCode;
+  openModal(`<h3>Phone as saber hilt</h3><p>Scan with your phone camera, or open this link on the phone:</p>
+    <div id="qr">${qrSvg(link)}</div><input readonly value="${link}" onclick="this.select()">
+    ${!isHttps() ? '<p class="warn">Phones (iPhone especially) only share motion data with <b>https://</b> pages. Host this file first (see README) and open it from there.</p>' : ''}
+    <p style="font-size:12px;opacity:.8">Hold the phone upright like a hilt, point it at the screen and tap <b>Recenter</b>. Keep using WASD on the keyboard to move.</p>`);
+};
+document.getElementById('bReset').onclick = restart;
+document.getElementById('bView').onclick = () => { view = view === 'fp' ? 'tp' : 'fp'; };
+const tsEl = document.getElementById('ts'), tsv = document.getElementById('tsv');
+tsEl.oninput = () => { timeScale = +tsEl.value; tsv.textContent = timeScale.toFixed(2) + '×'; };
+for (const el of document.querySelectorAll('#ui button')) el.addEventListener('keydown', e => e.preventDefault());
+
+// =====================================================================================
+// Phone controller page
+// =====================================================================================
+function phoneMain(code){
+  ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');
+  document.getElementById('phone').style.display = 'flex';
+  const st = document.getElementById('pst');
+  let pc = null, lastSend = 0, got = false;
+  const onOri = e => {
+    if (e.alpha === null) return;
+    got = true;
+    const now = performance.now();
+    if (pc && pc.open && now - lastSend > 15){ lastSend = now; pc.send({t:'o', a:e.alpha, b:e.beta, g:e.gamma}); }
+  };
+  document.getElementById('pGo').onclick = async () => {
+    try {
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'){
+        const r = await DeviceOrientationEvent.requestPermission();
+        if (r !== 'granted'){ st.textContent = 'Motion permission denied. Reload and allow it.'; return; }
+      }
+    } catch(err){ st.textContent = 'Motion permission error: ' + err.message + (isHttps() ? '' : ' (page must be https)'); return; }
+    addEventListener('deviceorientation', onOri);
+    try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch(_){}
+    if (typeof Peer === 'undefined'){ st.textContent = 'PeerJS failed to load.'; return; }
+    st.textContent = 'Connecting to your computer...';
+    const p = new Peer(PEERCFG);
+    p.on('open', () => {
+      pc = p.connect('lsduel-' + code, {metadata:{kind:'phone'}, serialization:'json'});
+      pc.on('open', () => { st.textContent = 'Connected! Point at the screen and tap Recenter. Swing away.'; document.getElementById('pGo').style.display = 'none'; });
+      pc.on('data', d => { if (d.t === 'buzz' && navigator.vibrate) navigator.vibrate(d.ms); });
+      pc.on('close', () => { st.textContent = 'Disconnected. Reload to reconnect.'; });
+    });
+    p.on('error', e => { st.textContent = 'Error: ' + e.type + (e.type === 'peer-unavailable' ? ' — is the game tab still open?' : ''); });
+    setTimeout(() => { if (!got) st.textContent += ' (No motion data yet — the page must be https.)'; }, 2500);
+  };
+  document.getElementById('pCal').onclick = () => { if (pc && pc.open) pc.send({t:'cal'}); };
+}
+
+// =====================================================================================
+// Boot
+// =====================================================================================
+const hash = new URLSearchParams(location.hash.slice(1));
+if (hash.get('phone')) phoneMain(hash.get('phone').toUpperCase());
+else {
+  resize(); resetRound(); initPeer();
+  if (hash.get('join')) joinGame(hash.get('join'));
+  requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

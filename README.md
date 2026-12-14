@@ -1,0 +1,30 @@
+# Saber Duel — first-person prototype
+
+One file: `index.html`. Graphics are placeholders: stick figures with a visible brain and heart.
+
+## Play
+- **On this PC:** double-click `index.html`, or run `powershell -File serve.ps1` and open http://localhost:8123
+- **Controls:** the mouse moves the saber (the edges of the screen swing the blade out to that side). Hold left click to thrust/stab. The wheel sets blade lean (more forward = pointier, less = more of a blocking edge). WASD moves you. R restarts, V toggles a third-person camera.
+- Everything runs in slow motion (slider, default 0.3×). Your saber chases your mouse at a capped speed. That lag is the "Jedi reflexes" part, and it's the same for both players.
+
+## Online with a friend (P2P, no server to run)
+Click **Invite a friend** and send them the link or the 5-letter code. They click **Join with code**.
+The public PeerJS broker is only used for the handshake. After that the two browsers talk directly.
+Your PC runs the physics and streams the result to your friend.
+
+## Phone as the saber hilt
+Click **Use phone as saber** and scan the QR code. On the phone, tap *Connect & ignite*, point it at the screen, then tap *Recenter*.
+**Phones only share motion data with https pages**, so the file has to be hosted somewhere first. Free options:
+- **GitHub Pages:** make a repo, upload `index.html`, then Settings → Pages → deploy from main. You get `https://<you>.github.io/<repo>/`
+- **Netlify Drop:** drag this folder onto https://app.netlify.com/drop
+
+Using the hosted https link also means your friend just clicks the invite link.
+
+## How cutting works
+- Every limb is a capsule. The blade is checked against each limb's position and its sweep since the last physics step.
+- **Sweeping all the way through** severs the limb. The piece becomes a ragdoll with a glowing cauterized end.
+- **Only the tip going in** (a partial cut) leaves the limb hinged and dangling. It no longer obeys the fighter.
+- **A thrust** (blade moving along its own axis) is a stab wound.
+- **Death:** a blade through the brain or heart, a cut through the neck, or cutting the torso in half.
+- **Losing the saber hand** drops the saber. If the other arm still works, the fighter force-pulls it into that hand.
+- **Losing a leg** makes the fighter drop and hobble. Losing both means fighting from the stumps.
