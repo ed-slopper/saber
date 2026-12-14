@@ -65,7 +65,7 @@
 
 <div id="phone">
   <canvas id="pad"></canvas>
-  <div id="ptop"><button id="pGo">Connect &amp; ignite</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button><button id="pMove" class="alt">Move: off</button></div>
+  <div id="ptop"><button id="pGo">Connect &amp; ignite</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button><button id="pMove" class="alt">Move: off</button><button id="pRestart" class="alt">Restart</button></div>
   <div id="pst">Hold the phone like the picture: upright like a hilt, side-on to your monitor. Turn rotation lock on.</div>
   <div id="pdiag"></div>
   <div id="pcal" hidden></div>
@@ -225,6 +225,7 @@ function resetRound(){
     pushMsg('Round start — fight!');
   }
   AI.mode = 'guard'; AI.t = 0; AI.next = 0.8; AI.threatT = 0;
+  restartVotes.host = restartVotes.guest = 0;
   trailHist = [];
 }
 const foeOf = F => fighters[F.foe];
@@ -725,7 +726,7 @@ function acceptGuest(c){
   c.on('open', () => { role = 'host'; closeModal(); resetRound(); pushMsg('Friend connected! You are Blue.'); });
   c.on('data', d => {
     if (d.t === 'c'){ remote.c = d.c; remote.mv = d.mv; }
-    else if (d.t === 'r' && over) resetRound();
+    else if (d.t === 'r') restartVote('guest');
   });
   c.on('close', () => { if (conn === c){ conn = null; role = 'solo'; resetRound(); pushMsg('Friend left — back to AI.'); } });
 }
@@ -748,10 +749,12 @@ function setupPhone(c){
       phone.R = phoneMatrix(d.a, d.b, d.g); phone.last = performance.now();
       phone.t = {x:+d.tx || 0, y:+d.ty || 0, fr:d.fr || 'joy', au:d.au === undefined ? 1 : +d.au};
       phone.mv = {f:clamp(+d.mf || 0, -1, 1), s:clamp(+d.ms || 0, -1, 1)};
-      phone.fj = Array.isArray(d.fj) && d.fj.length === 5 ? d.fj.map(x => clamp(+x || 0, -1, 1)) : null;   // raw finger-camera reading phone.cr = clamp(+d.cr || 0, 0, 1);
+      phone.fj = Array.isArray(d.fj) && d.fj.length === 5 ? d.fj.map(x => clamp(+x || 0, -1, 1)) : null;   // raw finger-camera reading
+      phone.cr = clamp(+d.cr || 0, 0, 1);
       if (!phone.R0) phone.R0 = phone.R;
     }
     else if (d.t === 'cal') recenterPhone(true);
+    else if (d.t === 'restart'){ if (CR.active) crStop(); else restart(); }
     else if (d.t === 'phonecal') phone.cal = d.cal;
   });
   c.on('close', () => { if (phoneConn === c) phoneConn = null; });
@@ -865,7 +868,16 @@ function localCtrl(){
   const cr = keys['x'] ? 1 : usingPhone() ? (phone.cr || 0) : 0;   // X = crouch on the keyboard
   return {h:{x:r3(c.h.x), y:r3(c.h.y), z:r3(c.h.z)}, d:{x:r3(c.d.x), y:r3(c.d.y), z:r3(c.d.z)}, lh:lefty, cr};
 }
-function restart(){ if (role === 'guest'){ if (conn) conn.send({t:'r'}); } else resetRound(); }
+// vs AI: restart now. Online: both players have to ask (R key or the phone's Restart button)
+const restartVotes = {host:0, guest:0};
+function restart(){ if (role === 'guest'){ if (conn) conn.send({t:'r'}); } else if (role === 'host') restartVote('host'); else resetRound(); }
+function restartVote(who){
+  if (over){ resetRound(); return; }
+  restartVotes[who] = performance.now();
+  const other = who === 'host' ? 'guest' : 'host';
+  if (restartVotes[other] && performance.now() - restartVotes[other] < 15000) resetRound();
+  else pushMsg(`${who === 'host' ? 'Blue' : 'Red'} wants to restart. The other player presses Restart (phone) or R to agree.`);
+}
 
 // =====================================================================================
 // Snapshot: what gets rendered, and what the host streams to the guest
@@ -997,7 +1009,7 @@ function handleEvent(e){
 
 function drawFighter(f, i, isMe){
   const fv = viewOf(i), P = k => [f.p[3*k], f.p[3*k+1], f.p[3*k+2]];
-  const fp = isMe && view === 'fp';
+  const fp = isMe && view === 'fp' && !(CR.active && CR.phase === 'walk');
   const mat = f.al ? bodyMat : deadMat;
   fv.limbs.begin();
   for (let k = 0; k < f.st.length; k += 3){
@@ -1085,9 +1097,14 @@ function render(S, rdt){
   const mf = S.f[me], of = S.f[mf.fo] || S.f[1-me];
   const eye = new THREE.Vector3(mf.p[0], mf.p[1], mf.p[2]);
   const look = new THREE.Vector3(of.p[6], of.p[7], of.p[8]); // opponent chest
-  const wantFov = view === 'fp' ? fov : 72;
+  const crTop = CR.active && CR.phase === 'walk';     // calibration room: high view from behind so you see all the boxes
+  const wantFov = view === 'fp' && !crTop ? fov : 72;
   if (camera.fov !== wantFov){ camera.fov = wantFov; camera.updateProjectionMatrix(); }
-  if (view === 'fp'){
+  if (crTop){
+    const pel = new THREE.Vector3(mf.p[9], 0, mf.p[11]);
+    camera.position.copy(pel).add(new THREE.Vector3(0, 6.5, 2.6));
+    camera.lookAt(pel.x, 0, pel.z - 0.6);
+  } else if (view === 'fp'){
     const fwd = look.clone().sub(eye); fwd.y = 0; fwd.normalize();
     camera.position.copy(eye).addScaledVector(fwd, 0.06).add(new THREE.Vector3(0, 0.03, 0));
     camera.lookAt(look.x, Math.min(look.y, eye.y) - 0.1, look.z);
@@ -1348,7 +1365,7 @@ function crBegin(parts){
   gameMode = 'calib'; resetRound();
   crHud.style.display = '';
   crHud.innerHTML = '<div id="crText"></div><button id="crStop" style="margin-top:8px;font-size:12px">Stop calibrating</button>';
-  document.getElementById('crStop').onclick = () => { crAbort(); gameMode = CR.prevMode === 'practice' ? 'practice' : 'duel'; resetRound(); };
+  document.getElementById('crStop').onclick = crStop;
   CR.lastHtml = '';
   if (parts.swing) crSwingStep(0); else crStartWalk();
 }
@@ -1449,6 +1466,14 @@ function crFinish(){
   document.getElementById('crAgain').onclick = startCalibRoom;
 }
 document.getElementById('bCalib').onclick = startCalibRoom;
+function crStop(){ crAbort(); gameMode = CR.prevMode === 'practice' ? 'practice' : 'duel'; resetRound(); }
+// big Calibrate button that shows once your phone is connected
+const crQuick = document.createElement('button');
+crQuick.textContent = 'Calibrate';
+crQuick.style.cssText = 'position:fixed;left:50%;bottom:56px;transform:translateX(-50%);z-index:5;font-size:20px;font-weight:800;padding:12px 34px;border-radius:12px;background:#ffd24a;color:#111;border:0;cursor:pointer;box-shadow:0 4px 18px #0008;display:none';
+crQuick.onclick = () => { crQuick.blur(); crBegin({swing:true, walk:true}); };
+document.body.appendChild(crQuick);
+setInterval(() => { crQuick.style.display = usingPhone() && role === 'solo' && !CR.active && modal.hidden ? '' : 'none'; }, 300);
 document.getElementById('bReset').onclick = restart;
 document.getElementById('bView').onclick = () => { view = view === 'fp' ? 'tp' : 'fp'; };
 const fovEl = document.getElementById('fov'), fovv = document.getElementById('fovv'), leftyEl = document.getElementById('lefty');
@@ -1588,7 +1613,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13k (calibration room)';
+const BUILD = 'build 2026-12-13l (restart button)';
 function phoneMain(code){
   document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;right:6px;bottom:4px;font:11px system-ui;color:#55657d;pointer-events:none">${BUILD}</div>`);
   ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');
@@ -2159,6 +2184,7 @@ function phoneMain(code){
     setTimeout(() => { if (!got) st.textContent += ' (No motion data yet — the page must be https.)'; }, 2500);
   };
   document.getElementById('pCal').onclick = () => { recenterMove(); send({t:'cal'}); flash('Recentered'); };
+  document.getElementById('pRestart').onclick = () => { send({t:'restart'}); flash('Restart'); };
   const moveBtn = document.getElementById('pMove'), MODES = ['off','finger','motion','camera','both'];
   const showMoveBtn = () => moveBtn.textContent = 'Move: ' + cal.moveMode;
   moveBtn.onclick = () => { cal.moveMode = MODES[(MODES.indexOf(cal.moveMode) + 1) % MODES.length]; saveCal(); showMoveBtn(); };

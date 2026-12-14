@@ -26,11 +26,13 @@ Click **Use phone as saber** and scan the QR code. On the phone, tap *Connect & 
 
 
 
-**Calibration room (easiest):** connect your phone, then click **Calibration room** (also in the phone window). It sets up everything in one go:
+**Calibration room (easiest):** connect your phone, then click the yellow **Calibrate** button that appears at the bottom of the screen. It sets up everything in one go:
 1. **Copy the trainer.** A trainer stands in front of you and does guard, big circles, left-right sweeps and up-down sweeps with their saber. Copy them like a mirror. This records how far you swing in each direction (your arm range).
-2. **Walk to the boxes.** Glowing boxes appear ahead, behind, left and right of you, eight in all. Put your finger on the phone's back camera the way that feels right for walking toward each one. While your finger is on, you walk to the box, and the room records what your finger looks like for that direction. The result is saved to your phone as your finger joystick calibration.
+2. **Walk to the boxes.** The view switches to a high camera behind you so you can see boxes on every side. Glowing boxes appear ahead, behind, left and right of you, eight in all. Put your finger on the phone's back camera the way that feels right for walking toward each one. While your finger is on, you walk to the box, and the room records what your finger looks like for that direction. The result is saved to your phone as your finger joystick calibration.
 
 You can do just one of the two parts, or stop at any time. The game runs at full speed during calibration, then goes back to your speed. The older separate calibrations below still work.
+
+**Restart button on the phone:** against the AI it restarts the round straight away. In an online duel both players have to press it (or R) within 15 seconds; the first press shows a message asking the other player to agree.
 **Arm range calibration:** in **Use phone as saber**, click **Calibrate arm range**. Follow the steps on the PC screen. The phone buzzes at each new step.
 1. Hold your guard.
 2. With your arm straight out, draw the biggest comfortable circle.
