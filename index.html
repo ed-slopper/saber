@@ -58,12 +58,12 @@
   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="lefty"> Left-handed</label>
   <label>AI reflexes <input type="range" autocomplete="off" id="aiSkill" min="0" max="1" step="0.1" value="0.5"></label>
 </div>
-<div id="help">Mouse = move saber · hold left click = thrust/stab · wheel = blade lean · WASD = move · R restart · V view · C recenter phone</div>
+<div id="help">Mouse = move saber · hold left click = thrust/stab · wheel = blade lean · WASD = move · X crouch · R restart · V view · C recenter phone</div>
 <div id="modal" hidden><div class="box" id="mbox"></div></div>
 
 <div id="phone">
   <canvas id="pad"></canvas>
-  <div id="ptop"><button id="pGo">Connect &amp; ignite</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button></div>
+  <div id="ptop"><button id="pGo">Connect &amp; ignite</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button><button id="pMove" class="alt">Move: off</button></div>
   <div id="pst">Hold the phone like the picture: upright like a hilt, side-on to your monitor. Turn rotation lock on.</div>
   <div id="pdiag"></div>
   <div id="pcal" hidden></div>
@@ -229,7 +229,7 @@ function spark(p, n, c, f){ pushEv({k:'sp', p:[r3(p.x),r3(p.y),r3(p.z)], n, c, f
 
 function computePose(F){
   const B = basisOf(F), o = F.pos, L = l => toWorld(B, o, l), p = F.pose;
-  let py = 0.86;
+  let py = 0.86 - (F.crouch || 0)*0.32;
   if (F.legsUp === 1) py = 0.74 + Math.sin(gameTime*10)*0.03;
   else if (F.legsUp === 0) py = 0.14;
   // Reaching across the body: twist the shoulders (saber-side shoulder comes forward) and lean the
@@ -493,6 +493,7 @@ function step(dt, ctrls, moves){
     if (!F.alive || F.dummy) continue;
     const d = sub(foeOf(F).pos, F.pos); d.y = 0; if (len(d) > 0.05) F.fwd = norm(d);
   }
+  for (const F of fighters){ const c = F.dummy ? null : ctrls[F.idx]; const want = F.alive && c ? clamp(+c.cr || 0, 0, 1) : 0; F.crouch = (F.crouch || 0) + (want - (F.crouch || 0))*Math.min(1, dt*10); }
   for (const F of fighters) computePose(F);
 
   const prev = fighters.map(F => ({h:{...F.saber.h}, d:{...F.saber.d}}));
@@ -652,9 +653,10 @@ function setupPhone(c){
     if (d.t === 'o'){
       phone.R = phoneMatrix(d.a, d.b, d.g); phone.last = performance.now();
       phone.t = {x:+d.tx || 0, y:+d.ty || 0, fr:d.fr || 'joy', au:d.au === undefined ? 1 : +d.au};
+      phone.mv = {f:clamp(+d.mf || 0, -1, 1), s:clamp(+d.ms || 0, -1, 1)}; phone.cr = clamp(+d.cr || 0, 0, 1);
       if (!phone.R0) phone.R0 = phone.R;
     }
-    else if (d.t === 'cal') recenterPhone();
+    else if (d.t === 'cal') recenterPhone(true);
     else if (d.t === 'phonecal') phone.cal = d.cal;
   });
   c.on('close', () => { if (phoneConn === c) phoneConn = null; });
@@ -668,7 +670,11 @@ function phoneMatrix(a, b, g){
     z: V(cG*sA*sB + cA*sG, sA*sG - cA*cG*sB, cB*cG),
   };
 }
-function recenterPhone(){ if (phone.R){ phone.R0 = phone.R; pushMsg('Phone recentered.'); } }
+function recenterPhone(fromPhone){
+  if (!phone.R) return;
+  phone.R0 = phone.R; pushMsg('Phone recentered.');
+  if (!fromPhone && phoneConn && phoneConn.open) phoneConn.send({t:'recal'});   // phone resets its walking direction too
+}
 let lastBuzz = 0;
 function buzzPhone(ms){
   const now = performance.now();
@@ -736,7 +742,8 @@ function phoneCtrl(){
 const usingPhone = () => phoneConn && phone.R && performance.now() - phone.last < 600;
 function localCtrl(){
   const c = usingPhone() ? phoneCtrl() : mouseCtrl();
-  return {h:{x:r3(c.h.x), y:r3(c.h.y), z:r3(c.h.z)}, d:{x:r3(c.d.x), y:r3(c.d.y), z:r3(c.d.z)}, lh:lefty};
+  const cr = keys['x'] ? 1 : usingPhone() ? (phone.cr || 0) : 0;   // X = crouch on the keyboard
+  return {h:{x:r3(c.h.x), y:r3(c.h.y), z:r3(c.h.z)}, d:{x:r3(c.d.x), y:r3(c.d.y), z:r3(c.d.z)}, lh:lefty, cr};
 }
 function restart(){ if (role === 'guest'){ if (conn) conn.send({t:'r'}); } else resetRound(); }
 
@@ -981,7 +988,8 @@ let lastT = performance.now(), frameNo = 0;
 const stEl = document.getElementById('status');
 function frame(now){
   const rdt = Math.min(0.05, (now - lastT)/1000); lastT = now; frameNo++;
-  const mv = {f:(keys['w']?1:0) - (keys['s']?1:0), s:(keys['d']?1:0) - (keys['a']?1:0)};
+  let mv = {f:(keys['w']?1:0) - (keys['s']?1:0), s:(keys['d']?1:0) - (keys['a']?1:0)};
+  if (!mv.f && !mv.s && usingPhone() && phone.mv) mv = phone.mv;   // walking with the phone (experimental)
   thrust += ((mouse.down ? 1 : 0) - thrust) * Math.min(1, rdt*12);
   const myC = localCtrl();
   let S;
@@ -1006,7 +1014,7 @@ function frame(now){
     if (over && now - over.at > RESTART_DELAY) resetRound();   // auto next round
   }
   render(S, rdt);
-  const ph = phoneConn ? (usingPhone() ? 'phone saber: active' : 'phone saber: connected, no motion data') : 'phone saber: not connected';
+  const ph = phoneConn ? (usingPhone() ? 'phone saber: active' + (phone.mv && (phone.mv.f || phone.mv.s || phone.cr) ? ` · walk ${phone.mv.f.toFixed(1)},${phone.mv.s.toFixed(1)} crouch ${(phone.cr||0).toFixed(1)}` : '') : 'phone saber: connected, no motion data') : 'phone saber: not connected';
   const who = role === 'guest' ? 'You are RED — online' : role === 'host' ? 'You are BLUE — online vs friend' : gameMode === 'practice' ? 'Practice room' : 'You are BLUE — vs AI';
   stEl.textContent = `${who}\nnet: ${netStatus}\n${ph}`;
   requestAnimationFrame(frame);
@@ -1103,7 +1111,8 @@ function holdDiagram(left){
 // Thumb-pad calibration. Lives on the phone (localStorage), is copied/pasted as JSON,
 // and is mirrored to the PC so it can be copied from there too.
 const CAL_DEFAULTS = {v:3, range:80, reachL:50, reachR:30, reachU:35, reachD:35, rot:0, invX:false, invY:false, dead:6, curve:1, smooth:30,
-  frame:'joy', center:'touch', release:'spring', auto:100, padX:72, padY:55};
+  frame:'joy', center:'touch', release:'spring', auto:100, padX:72, padY:55,
+  moveMode:'off', moveGain:100, moveDead:12, steps:true, stepThresh:15, crouchGain:100, swingGate:150, camGain:100};
 const CAL_FIELDS = [
   ['range',  'Thumb travel for full movement', 30, 200, 5, 'px', 'How far your thumb slides to reach the max hand movement.'],
   ['reachL', 'Hand reach: thumb left',  0, 80, 1, 'cm', 'How far your hand (the saber pivot) moves at full thumb travel in each direction.'],
@@ -1122,6 +1131,15 @@ const CAL_FIELDS = [
   ['auto',   'Automatic reach from tilt', 0, 100, 5, '%', 'The hand also moves on its own based on where the blade points. 0 = thumb only.'],
   ['padX',   'Pad position across the screen', 10, 90, 1, '%', 'Mirrored automatically in left-handed mode.'],
   ['padY',   'Pad position down the screen', 10, 90, 1, '%', ''],
+  ['_moveHdr', 'Moving around (experimental)', 'header', 'Walk and crouch in real life to move your character. Phones cannot track position exactly, so this guesses from motion. Watch the live readout at the bottom of the pad screen.'],
+  ['moveMode', 'Movement source', 'select', [['off','Off (keyboard WASD only)'],['motion','Motion sensors: steps + body shifts + crouch'],['camera','Camera: watch the room slide past (rear camera)'],['both','Both: camera for direction, motion sensors for steps']]],
+  ['moveGain', 'Walk sensitivity', 20, 300, 10, '%', 'How strongly your real movement moves the character.'],
+  ['moveDead', 'Walk deadzone', 0, 50, 1, 'cm/s', 'Movement slower than this is ignored (stops drifting).'],
+  ['steps',   'Stepping in place walks forward', 'check'],
+  ['stepThresh', 'Step detection threshold', 5, 40, 1, 'dm/s²', 'Lower = detects softer steps (and more false ones).'],
+  ['crouchGain', 'Crouch sensitivity', 0, 300, 10, '%', 'How much dipping down in real life crouches the character. 0 = off.'],
+  ['swingGate', 'Ignore movement while swinging faster than', 40, 400, 10, '°/s', 'Saber swings shake the phone. Above this rotation speed, movement is ignored.'],
+  ['camGain',  'Camera movement scale', 20, 400, 10, '%', 'Depends on how far the walls are from the camera.'],
 ];
 function loadCal(){
   try { return migrateCal(JSON.parse(store.get('saber.phonecal') || '{}')); } catch(_){ return {...CAL_DEFAULTS}; }
@@ -1195,7 +1213,7 @@ function phoneMain(code){
     if (touch.id !== null) return;
     const t = e.changedTouches[0], now = performance.now();
     // double-tap = recenter
-    if (now - lastTap < 300){ send({t:'cal'}); flash('Recentered'); }
+    if (now - lastTap < 300){ recenterMove(); send({t:'cal'}); flash('Recentered'); }
     lastTap = now;
     touch.id = t.identifier; touch.x = t.clientX; touch.y = t.clientY;
     if (cal.center === 'pad'){ const p = padCenter(); touch.cx = p.x; touch.cy = p.y; }
@@ -1218,6 +1236,185 @@ function phoneMain(code){
   let flashMsg = '', flashT = 0;
   const flash = s => { flashMsg = s; flashT = performance.now(); };
 
+  // ---- movement (experimental): motion sensors + camera optical flow ---------------------
+  // Everything is worked out in the PLAYER frame: fwd = toward the monitor, right, up.
+  // fwd comes from the phone's orientation at recenter (it's held side-on to the monitor).
+  const mover = {
+    fwd:V(0,1,0), right:V(1,0,0), haveBasis:false,
+    vf:0, vr:0, vu:0, pu:0,             // motion-sensor velocity (m/s) and vertical offset (m), leaky
+    gyro:0, swinging:false,
+    armed:true, steps:[], lastStep:-1e9,
+    cam:{on:false, stream:null, video:null, cv:null, cx:null, prev:null, lastT:0, vf:0, vr:0, vu:0, pu:0, fx:0, fy:0, ok:false, err:''},
+    out:{f:0, s:0, cr:0}, walking:false, lastMotion:0,
+  };
+  const sgn = () => left ? -1 : 1;
+  function recenterMove(){
+    if (!ori) return;
+    const R = phoneMatrix(ori.a, ori.b, ori.g);
+    // held side-on: the phone's x axis points back at the player (right hand) / at the monitor (left hand)
+    let f = mul(R.x, -sgn()); f.z = 0;
+    if (len(f) < 0.2){ f = V(R.y.x, R.y.y, 0); }   // phone pointing straight at the monitor: use its long axis
+    mover.fwd = norm(f); mover.right = norm(cross(mover.fwd, V(0,0,1))); mover.haveBasis = true;
+    mover.vf = mover.vr = mover.vu = mover.pu = 0; mover.cam.vf = mover.cam.vr = mover.cam.pu = 0;
+  }
+  const toPlayer = e => ({f:dot(e, mover.fwd), r:dot(e, mover.right), u:e.z});
+
+  function onMotion(e){
+    if (!ori) return;
+    if (!mover.haveBasis) recenterMove();
+    const now = e.timeStamp || performance.now();
+    const dt = clamp((e.interval > 1 ? e.interval/1000 : e.interval) || 1/60, 0.004, 0.05);
+    const R = phoneMatrix(ori.a, ori.b, ori.g);
+    let a = e.acceleration;
+    let ad;
+    if (a && a.x !== null) ad = V(a.x, a.y, a.z);
+    else if (e.accelerationIncludingGravity && e.accelerationIncludingGravity.x !== null){
+      // remove gravity ourselves: at rest the sensor reads +9.81 "up" in device coordinates
+      const g = e.accelerationIncludingGravity, up = V(R.x.z, R.y.z, R.z.z);
+      ad = sub(V(g.x, g.y, g.z), mul(up, 9.81));
+    } else return;
+    const ae = add(add(mul(R.x, ad.x), mul(R.y, ad.y)), mul(R.z, ad.z));   // device → earth
+    const p = toPlayer(ae);
+    const rr = e.rotationRate || {};
+    mover.gyro = Math.hypot(rr.alpha || 0, rr.beta || 0, rr.gamma || 0);
+    mover.swinging = mover.gyro > cal.swingGate;
+    // stillness: when the phone has felt almost nothing for a moment, you are standing still: kill leftover velocity
+    const aMag = Math.hypot(p.f, p.r, p.u);
+    if (aMag > 0.35) mover.lastShake = now;
+    const still = now - (mover.lastShake || 0) > 120;
+    // horizontal velocity: leaky integration; while swinging, bleed it off instead
+    if (mover.swinging){ const k = Math.exp(-dt/0.08); mover.vf *= k; mover.vr *= k; }
+    else { mover.vf = (mover.vf + p.f*dt)*Math.exp(-dt/0.7); mover.vr = (mover.vr + p.r*dt)*Math.exp(-dt/0.7); }
+    if (still){ const k = Math.exp(-dt/0.1); mover.vf *= k; mover.vr *= k; mover.vu *= k; }
+    // vertical: double integration with leaks -> a short-term "how far did I dip" estimate
+    if (!mover.swinging){ mover.vu = (mover.vu + p.u*dt)*Math.exp(-dt/0.6); mover.pu = (mover.pu + mover.vu*dt)*Math.exp(-dt/2.5); }
+    else { mover.vu *= Math.exp(-dt/0.1); mover.pu *= Math.exp(-dt/1.0); }
+    // steps: vertical acceleration bounces above the threshold, re-armed once it swings back below 0
+    const th = cal.stepThresh/10;
+    if (p.u < 0) mover.armed = true;
+    if (mover.armed && p.u > th && now - mover.lastStep > 280 && !mover.swinging){
+      mover.armed = false; mover.lastStep = now; mover.steps.push(now);
+    }
+    mover.steps = mover.steps.filter(t => now - t < 1600);
+    mover.lastMotion = now;
+  }
+
+  // camera: global image shift between frames (block matching on a tiny grayscale image)
+  async function startCamera(){
+    const c = mover.cam;
+    if (c.on || c.starting) return;
+    c.starting = true;
+    try {
+      c.stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:160}, height:{ideal:120}, frameRate:{ideal:30}}});
+      c.video = document.createElement('video');
+      c.video.setAttribute('playsinline', ''); c.video.muted = true; c.video.srcObject = c.stream;
+      await c.video.play();
+      c.cv = document.createElement('canvas'); c.cv.width = 64; c.cv.height = 48;
+      c.cx = c.cv.getContext('2d', {willReadFrequently:true});
+      c.on = true; c.err = '';
+    } catch(err){ c.err = 'camera: ' + (err.name || err.message); }
+    c.starting = false;
+  }
+  function stopCamera(){
+    const c = mover.cam;
+    if (c.stream) c.stream.getTracks().forEach(t => t.stop());
+    c.on = false; c.stream = null; c.prev = null; c.ok = false;
+  }
+  function cameraStep(now){
+    const c = mover.cam;
+    if (!c.on || c.video.readyState < 2) return;
+    const W = 64, H = 48;
+    c.cx.drawImage(c.video, 0, 0, W, H);
+    const d = c.cx.getImageData(0, 0, W, H).data, g = new Float32Array(W*H);
+    let mean = 0;
+    for (let i = 0; i < W*H; i++){ g[i] = d[i*4]*0.3 + d[i*4+1]*0.59 + d[i*4+2]*0.11; mean += g[i]; }
+    mean /= W*H; for (let i = 0; i < W*H; i++) g[i] -= mean;      // ignore brightness changes
+    const prev = c.prev; c.prev = g;
+    const dtc = (now - c.lastT)/1000; c.lastT = now;
+    if (!prev || dtc <= 0 || dtc > 0.2) return;
+    // find the shift (sx, sy) that best lines up the new frame with the previous one
+    const M = 6; let best = 1e18, bx = 0, by = 0;
+    for (let sy = -M; sy <= M; sy++) for (let sx = -M; sx <= M; sx++){
+      let sad = 0;
+      for (let y = M; y < H-M; y += 2){
+        const row = y*W, prow = (y - sy)*W;
+        for (let x = M; x < W-M; x += 2) sad += Math.abs(g[row + x] - prev[prow + x - sx]);
+      }
+      if (sad < best){ best = sad; bx = sx; by = sy; }
+    }
+    c.fx = bx; c.fy = by;
+    c.ok = true;
+    if (mover.swinging || mover.gyro > cal.swingGate*0.5){   // the phone turning also slides the image: ignore it
+      const k = Math.exp(-dtc/0.1); c.vf *= k; c.vr *= k; c.vu *= k; return;
+    }
+    // image content slides opposite to the camera. Image x = phone x, image y (down) = phone -y.
+    const R = phoneMatrix(ori.a, ori.b, ori.g);
+    const scale = 0.04*cal.camGain/100;                          // px/s → m/s, a rough guess (walls ~2 m away)
+    const vd = add(mul(R.x, -bx/dtc*scale), mul(R.y, by/dtc*scale));
+    const p = toPlayer(vd);
+    const k = 1 - Math.exp(-dtc/0.12);
+    c.vf += (p.f - c.vf)*k; c.vr += (p.r - c.vr)*k; c.vu += (p.u - c.vu)*k;
+    c.pu = (c.pu + c.vu*dtc)*Math.exp(-dtc/4);
+  }
+
+  function updateMove(now){
+    const mode = cal.moveMode;
+    const wantCam = mode === 'camera' || mode === 'both';
+    if (wantCam && !mover.cam.on && connected) startCamera();
+    if (!wantCam && mover.cam.on) stopCamera();
+    if (mode === 'off' || !mover.haveBasis){ mover.out = {f:0, s:0, cr:0}; mover.walking = false; return; }
+    if (wantCam) cameraStep(now);
+    const useCam = wantCam && mover.cam.ok;
+    let vf = useCam ? mover.cam.vf : mover.vf, vr = useCam ? mover.cam.vr : mover.vr;
+    const pu = useCam ? mover.cam.pu : mover.pu;
+    // body shift → walk intent: full speed at 0.5 m/s, after the deadzone
+    const g = cal.moveGain/100, dz = cal.moveDead/100;
+    let sp = Math.hypot(vf, vr), f = 0, s = 0;
+    if (useCam){
+      // the camera measures real speed, so follow it continuously
+      if (sp > dz){ const m = Math.min(1, (sp - dz)/0.5*g); f = vf/sp*m; s = vr/sp*m; }
+    } else {
+      // motion sensors only see acceleration, and every shift ends with braking the other way.
+      // So a quick body shift = a short dash that way; the braking right after it is ignored.
+      const D = mover.dash;
+      if (sp > dz){
+        const d = {f:vf/sp, s:vr/sp}, same = D && d.f*D.f + d.s*D.s > 0.3;
+        if (same) D.until = Math.max(D.until, now + 350);                 // still pushing: keep going
+        else if (!D || now > D.until + 300) mover.dash = {f:d.f, s:d.s, until:now + 450};
+      }
+      if (mover.dash && now < mover.dash.until){ const m = Math.min(1, 0.9*g); f = mover.dash.f*m; s = mover.dash.s*m; }
+    }
+    // stepping: two steps within 1.6 s and one in the last 0.8 s = walking
+    mover.walking = (mode !== 'camera') && cal.steps && mover.steps.length >= 2 && now - mover.lastStep < 800;
+    if (mover.walking && Math.hypot(f, s) < 0.6){
+      const dir = sp > 0.08 ? {f:vf/sp, s:vr/sp} : {f:1, s:0};   // step direction = how the body is drifting, else forward
+      f = dir.f*Math.min(1, 0.8*g); s = dir.s*Math.min(1, 0.8*g);
+    }
+    const cr = clamp((-pu - 0.05)/0.25*cal.crouchGain/100, 0, 1);   // dips under 5 cm are ignored
+    mover.out = {f:Math.round(f*100)/100, s:Math.round(s*100)/100, cr:Math.round(cr*100)/100};
+  }
+  window.__mover = {mover, onMotion, updateMove, recenterMove};   // for testing from the console
+  function drawMoveDebug(c){
+    if (cal.moveMode === 'off') return;
+    const o = mover.out, x0 = 14, y0 = innerHeight - 130;
+    c.textAlign = 'left'; c.font = '12px monospace'; c.fillStyle = '#9fb2cc';
+    const cam = mover.cam;
+    const lines = [
+      `move: ${cal.moveMode}${mover.haveBasis ? '' : ' (recenter first!)'}`,
+      `walk f ${o.f.toFixed(2)}  s ${o.s.toFixed(2)}  crouch ${o.cr.toFixed(2)}`,
+      `sensors v ${mover.vf.toFixed(2)},${mover.vr.toFixed(2)} m/s  steps ${mover.steps.length}${mover.walking ? ' WALKING' : ''}`,
+      `gyro ${mover.gyro.toFixed(0)}°/s${mover.swinging ? ' (swing: ignored)' : ''}`,
+      (cal.moveMode === 'camera' || cal.moveMode === 'both') ? (cam.err || `camera ${cam.on ? 'on' : 'starting'}  shift ${cam.fx},${cam.fy}  v ${cam.vf.toFixed(2)},${cam.vr.toFixed(2)}`) : '',
+    ];
+    lines.forEach((l, i) => c.fillText(l, x0, y0 + i*16));
+    // little top-down arrow of the walk intent
+    const ax = innerWidth - 50, ay = innerHeight - 70;
+    c.strokeStyle = '#2f4d7a'; c.beginPath(); c.arc(ax, ay, 26, 0, Math.PI*2); c.stroke();
+    c.strokeStyle = mover.walking ? '#7dff9a' : '#5fb0ff'; c.lineWidth = 3;
+    c.beginPath(); c.moveTo(ax, ay); c.lineTo(ax + o.s*26, ay - o.f*26); c.stroke(); c.lineWidth = 2;
+    c.fillStyle = '#ffb35c'; c.fillRect(ax + 32, ay + 26 - o.cr*52, 6, o.cr*52);
+  }
+
   // ---- main phone loop: smooth, draw, send ----------------------------------------------
   let lastSend = 0;
   function loop(now){
@@ -1226,9 +1423,11 @@ function phoneMain(code){
     if (touch.id !== null || cal.release !== 'hold') tgt = t;
     const k = 1 - cal.smooth/100*0.95;
     cur.x += (tgt.x - cur.x)*k; cur.y += (tgt.y - cur.y)*k;
+    updateMove(now);
     if (ori && now - lastSend > 15){
       lastSend = now;
-      send({t:'o', a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100});
+      const o = mover.out;
+      send({t:'o', a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100, mf:o.f, ms:o.s, cr:o.cr});
     }
     drawPad(now);
     requestAnimationFrame(loop);
@@ -1248,7 +1447,8 @@ function phoneMain(code){
     const hx = p.x + cur.x/gx*R, hy = p.y - cur.y/gy*R;
     c.fillStyle = '#5fb0ff'; c.beginPath(); c.arc(hx, hy, 9, 0, Math.PI*2); c.fill();
     if (touch.id !== null){ c.strokeStyle = '#ffffff55'; c.beginPath(); c.arc(touch.x, touch.y, 26, 0, Math.PI*2); c.stroke(); }
-    if (now - flashT < 900){ c.fillStyle = '#ffb35c'; c.font = 'bold 18px system-ui'; c.fillText(flashMsg, innerWidth/2, innerHeight - 40); }
+    drawMoveDebug(c);
+    if (now - flashT < 900){ c.fillStyle = '#ffb35c'; c.textAlign = 'center'; c.font = 'bold 18px system-ui'; c.fillText(flashMsg, innerWidth/2, innerHeight - 40); }
   }
   requestAnimationFrame(loop);
 
@@ -1258,6 +1458,7 @@ function phoneMain(code){
       <div class="help">Changes apply live: keep the game open on your PC and try them. Saved on this phone.</div>`;
     for (const f of CAL_FIELDS){
       const [k, label] = f;
+      if (f[2] === 'header'){ h += `<div class="row" style="margin-top:22px;border-top:1px solid #2f3d52;padding-top:12px"><b style="font-size:15px">${label}</b><div class="help">${f[3]}</div></div>`; continue; }
       if (f[2] === 'check') h += `<div class="row"><label><span>${label}</span><input type="checkbox" data-k="${k}" ${cal[k] ? 'checked' : ''}></label></div>`;
       else if (f[2] === 'select') h += `<div class="row"><label><span>${label}</span></label><select data-k="${k}">${f[3].map(o => `<option value="${o[0]}" ${cal[k]===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></div>`;
       else h += `<div class="row"><label><span>${label}</span><span id="cv-${k}">${cal[k]}${f[5]}</span></label><input type="range" data-k="${k}" min="${f[2]}" max="${f[3]}" step="${f[4]}" value="${cal[k]}">${f[6] ? `<div class="help">${f[6]}</div>` : ''}</div>`;
@@ -1290,15 +1491,19 @@ function phoneMain(code){
   document.getElementById('pSet').onclick = () => { buildPanel(); panel.hidden = false; };
 
   // ---- connect --------------------------------------------------------------------------
-  const onOri = e => { if (e.alpha === null) return; got = true; ori = {a:e.alpha, b:e.beta, g:e.gamma}; };
+  const onOri = e => { if (e.alpha === null) return; got = true; ori = {a:e.alpha, b:e.beta, g:e.gamma}; if (!mover.haveBasis) recenterMove(); };
   document.getElementById('pGo').onclick = async () => {
     try {
       if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'){
         const r = await DeviceOrientationEvent.requestPermission();
         if (r !== 'granted'){ st.textContent = 'Motion permission denied. Reload and allow it.'; return; }
       }
+      if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function'){
+        try { await DeviceMotionEvent.requestPermission(); } catch(_){}
+      }
     } catch(err){ st.textContent = 'Motion permission error: ' + err.message + (isHttps() ? '' : ' (page must be https)'); return; }
     addEventListener('deviceorientation', onOri);
+    addEventListener('devicemotion', onMotion);
     try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch(_){}
     if (typeof Peer === 'undefined'){ st.textContent = 'PeerJS failed to load.'; return; }
     st.textContent = 'Connecting to your computer...';
@@ -1313,14 +1518,19 @@ function phoneMain(code){
       });
       pc.on('data', d => {
         if (d.t === 'buzz' && navigator.vibrate) navigator.vibrate(d.ms);
-        else if (d.t === 'hand'){ left = d.left; diag.innerHTML = holdDiagram(left); }
+        else if (d.t === 'hand'){ left = d.left; diag.innerHTML = holdDiagram(left); recenterMove(); }
+        else if (d.t === 'recal'){ recenterMove(); flash('Recentered'); }
       });
       pc.on('close', () => { connected = false; st.textContent = 'Disconnected. Reload to reconnect.'; diag.style.display = ''; });
     });
     p.on('error', e => { st.textContent = 'Error: ' + e.type + (e.type === 'peer-unavailable' ? ' — is the game tab still open?' : ''); });
     setTimeout(() => { if (!got) st.textContent += ' (No motion data yet — the page must be https.)'; }, 2500);
   };
-  document.getElementById('pCal').onclick = () => { send({t:'cal'}); flash('Recentered'); };
+  document.getElementById('pCal').onclick = () => { recenterMove(); send({t:'cal'}); flash('Recentered'); };
+  const moveBtn = document.getElementById('pMove'), MODES = ['off','motion','camera','both'];
+  const showMoveBtn = () => moveBtn.textContent = 'Move: ' + cal.moveMode;
+  moveBtn.onclick = () => { cal.moveMode = MODES[(MODES.indexOf(cal.moveMode) + 1) % MODES.length]; saveCal(); showMoveBtn(); };
+  showMoveBtn();
 }
 
 // =====================================================================================

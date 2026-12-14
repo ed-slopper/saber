@@ -19,6 +19,14 @@ Your PC runs the physics and streams the result to your friend.
 Click **Use phone as saber** and scan the QR code. On the phone, tap *Connect & ignite*. Hold the phone upright like a hilt, side-on to your monitor. Its screen should face left if you use your right hand, or right if you tick **Left-handed**. Then tap *Recenter* on the phone, or press C. Both the PC and the phone show a diagram of this grip.
 
 **Thumb pad:** once connected, the phone shows a pad at middle-right (middle-left when left-handed). Rest your thumb on it and slide to move your hand, which is the saber's pivot. It works like a joystick: left/right moves your hand left/right and up/down moves it up/down, whichever way the phone is held. Two other direction modes are in Calibrate. Double-tap the pad to recenter. Tap **Calibrate** on the phone to tune thumb travel, how far the hand reaches in each direction (left reaches farthest by default, and the body twists to reach across), direction, deadzone, curve, smoothing and more. **Copy calibration** (on the phone, or in the PC's phone window) gives you text you can paste back in, or send to Claude to set better defaults.
+
+**Moving around with the phone (experimental):** tap **Move** on the phone to cycle the movement source. The phone cannot track its position exactly, so each mode guesses:
+- **motion:** the motion sensors. A quick shift of your body forward, back or sideways makes your character dash that way. Stepping in place walks forward. A quick dip of your knees ducks for a moment. Fast saber swings are ignored so they do not move you.
+- **camera:** the rear camera watches the room slide past and walks your character at a matching speed. This needs camera permission, a lit room and walls with some detail.
+- **both:** the camera sets the direction and the motion sensors count steps.
+
+A live readout at the bottom of the phone screen shows what it detects. Tune it under Calibrate, in the "Moving around" section. WASD still works and overrides the phone. X crouches from the keyboard.
+
 **Phones only share motion data with https pages**, so the file has to be hosted somewhere first. Free options:
 - **GitHub Pages:** make a repo, upload `index.html`, then Settings → Pages → deploy from main. You get `https://<you>.github.io/<repo>/`
 - **Netlify Drop:** drag this folder onto https://app.netlify.com/drop
