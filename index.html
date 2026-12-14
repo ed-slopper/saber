@@ -255,29 +255,8 @@ function sfxReady(amt){
   const now = performance.now(); if (now - SFX.last < 55) return false;   // a flurry of hits = one sound
   SFX.last = now; return true;
 }
-// blade on blade: electric zap + crackle + distorted plasma snap + buzzing tail + thump
+// blade on blade: hissing, flickering plasma burn
 function sfxClash(amt = 1){
-  if (!sfxReady(amt)) return;
-  const C = SFX.ctx, t = C.currentTime + 0.005, a = clamp(amt, 0.15, 1), O = SFX.out;
-  const bp = C.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 2.5;
-  bp.frequency.setValueAtTime(5200, t); bp.frequency.exponentialRampToValueAtTime(900, t + 0.3);
-  const g1 = C.createGain(); sfxEnv(g1, t, 0.003, 0.9*a, 0.32); sfxNoise(SFX.noise, t, 0.4).connect(bp).connect(g1).connect(O);
-  const hp = C.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1500;
-  const g2 = C.createGain(); sfxEnv(g2, t, 0.002, 0.9*a, 0.5); sfxNoise(SFX.crackle, t, 0.55).connect(hp).connect(g2).connect(O);
-  const o = C.createOscillator(); o.type = 'sawtooth';
-  o.frequency.setValueAtTime(1300 + Math.random()*500, t); o.frequency.exponentialRampToValueAtTime(130, t + 0.18);
-  const ws = C.createWaveShaper(); ws.curve = SFX.dist; const g3 = C.createGain(); sfxEnv(g3, t, 0.002, 0.3*a, 0.2);
-  o.connect(ws).connect(g3).connect(O); o.start(t); o.stop(t + 0.25);
-  for (const f of [92, 95.5]){
-    const h = C.createOscillator(); h.type = 'sawtooth'; h.frequency.value = f;
-    const lp = C.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(2200, t); lp.frequency.exponentialRampToValueAtTime(180, t + 0.55);
-    const g = C.createGain(); sfxEnv(g, t, 0.01, 0.22*a, 0.6); h.connect(lp).connect(g).connect(O); h.start(t); h.stop(t + 0.7);
-  }
-  const th = C.createOscillator(); th.type = 'sine'; th.frequency.setValueAtTime(130, t); th.frequency.exponentialRampToValueAtTime(45, t + 0.15);
-  const g5 = C.createGain(); sfxEnv(g5, t, 0.002, 0.55*a, 0.18); th.connect(g5).connect(O); th.start(t); th.stop(t + 0.25);
-}
-// blade through a body: hissing, flickering plasma burn
-function sfxCut(amt = 1){
   if (!sfxReady(amt)) return;
   const C = SFX.ctx, t = C.currentTime + 0.005, a = clamp(amt, 0.15, 1), O = SFX.out;
   const hp = C.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2600;
@@ -288,6 +267,44 @@ function sfxCut(amt = 1){
   const o = C.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(75, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.4);
   const lp = C.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 500;
   const g3 = C.createGain(); sfxEnv(g3, t, 0.01, 0.35*a, 0.4); o.connect(lp).connect(g3).connect(O); o.start(t); o.stop(t + 0.5);
+}
+// blade through a body: a sharp slicing "shhk", then searing, frying sizzle as the plasma burns through
+function sfxCut(amt = 1){
+  if (!sfxReady(amt)) return;
+  const C = SFX.ctx, t = C.currentTime + 0.005, a = clamp(amt, 0.2, 1), O = SFX.out;
+  // slice: bright noise swept down fast
+  const bp = C.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.4;
+  bp.frequency.setValueAtTime(8000, t); bp.frequency.exponentialRampToValueAtTime(1400, t + 0.14);
+  const g1 = C.createGain(); sfxEnv(g1, t, 0.002, 1.0*a, 0.16); sfxNoise(SFX.noise, t, 0.25).connect(bp).connect(g1).connect(O);
+  // sear: frying crackle, sped up and high-passed, that fades over most of a second
+  const c = C.createBufferSource(); c.buffer = SFX.crackle; c.playbackRate.value = 1.6 + Math.random()*0.4; c.start(t + 0.02, Math.random()*0.4, 1.0);
+  const hp = C.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2200;
+  const g2 = C.createGain(); sfxEnv(g2, t + 0.02, 0.03, 0.9*a, 0.85); c.connect(hp).connect(g2).connect(O);
+  // steam hiss under it
+  const hp2 = C.createBiquadFilter(); hp2.type = 'highpass'; hp2.frequency.value = 5500;
+  const g3 = C.createGain(); sfxEnv(g3, t + 0.03, 0.05, 0.35*a, 0.7); sfxNoise(SFX.noise, t + 0.03, 0.9).connect(hp2).connect(g3).connect(O);
+  // a little body to the cut
+  const o = C.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(70, t + 0.09);
+  const g4 = C.createGain(); sfxEnv(g4, t, 0.002, 0.3*a, 0.1); o.connect(g4).connect(O); o.start(t); o.stop(t + 0.15);
+}
+// swinging: wind noise whose loudness and pitch follow how fast the blade tip moves (a stick whipping through air)
+const swingVoices = [];
+function sfxSwing(i, speed, near){
+  if (!SFX.ctx || SFX.ctx.state !== 'running') return;
+  const C = SFX.ctx;
+  let v = swingVoices[i];
+  if (!v){
+    const src = C.createBufferSource(); src.buffer = SFX.noise; src.loop = true;
+    const bp = C.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.6;
+    const lp = C.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3500;
+    const g = C.createGain(); g.gain.value = 0;
+    src.connect(bp).connect(lp).connect(g).connect(SFX.out); src.start();
+    v = swingVoices[i] = {bp, g};
+  }
+  const t = C.currentTime, s = Math.max(0, speed - 1.5);              // slow drifting makes no sound
+  const loud = Math.min(1, Math.pow(s/12, 1.6))*0.55*near;
+  v.g.gain.setTargetAtTime(loud, t, 0.025);
+  v.bp.frequency.setTargetAtTime(clamp(250 + s*85, 250, 2600), t, 0.03);  // faster = higher "shwoo"
 }
 
 function computePose(F){
@@ -958,9 +975,10 @@ function handleEvent(e){
     // sound: louder for bigger hits and when it happens near you
     const amt = clamp(e.n/24, 0.15, 1), d = Math.hypot(e.p[0] - camera.position.x, e.p[1] - camera.position.y, e.p[2] - camera.position.z);
     const near = clamp(2.2/(0.6 + d), 0.25, 1);
-    if (e.f === -1){ sfxClash(amt*near); buzzPhone(35, 'clash', amt); }               // blades touched
-    else if (e.f === myIdx()){ sfxCut(amt); buzzPhone(130, 'hurt', amt); }          // you got cut
-    else if (e.f >= 0){ sfxCut(amt*near); buzzPhone(60, 'hit', amt); }               // you cut them
+    // the phone plays the same sound
+    if (e.f === -1){ sfxClash(amt*near); buzzPhone(0, 'clash', amt); }                // blades touched
+    else if (e.f === myIdx()){ sfxCut(amt); buzzPhone(0, 'hurt', amt); }            // you got cut
+    else if (e.f >= 0){ sfxCut(amt*near); buzzPhone(0, 'hit', amt); }                 // you cut them
   }
 }
 
@@ -1028,10 +1046,27 @@ function resize(){
 }
 addEventListener('resize', resize);
 
+// whoosh for the duelists' blades: tip speed in real time since the blade last moved
+const swingPrev = [];
+function swingSounds(S, me){
+  const now = performance.now();
+  for (let i = 0; i < Math.min(2, S.f.length); i++){
+    const sb = S.f[i].sb;
+    if (!sb || !sb.on){ swingPrev[i] = null; sfxSwing(i, 0, 1); continue; }
+    const tip = [sb.h[0] + sb.d[0]*BLADE, sb.h[1] + sb.d[1]*BLADE, sb.h[2] + sb.d[2]*BLADE], p = swingPrev[i];
+    if (p && tip[0] === p.tip[0] && tip[1] === p.tip[1] && tip[2] === p.tip[2]) continue;   // no new snapshot yet
+    swingPrev[i] = {tip, t:now};
+    if (!p) continue;
+    const dt = Math.max(0.008, (now - p.t)/1000), speed = Math.hypot(tip[0]-p.tip[0], tip[1]-p.tip[1], tip[2]-p.tip[2])/dt;
+    const d = Math.hypot(tip[0] - camera.position.x, tip[1] - camera.position.y, tip[2] - camera.position.z);
+    sfxSwing(i, speed, i === me ? 1 : clamp(2.5/(0.5 + d), 0.15, 1));
+  }
+}
 function render(S, rdt){
   if (!S){ renderer.render(scene, camera); drawHud(null); return; }
   const me = myIdx();
   S.f.forEach((f, i) => drawFighter(f, i, i === me));
+  swingSounds(S, me);
   for (let i = S.f.length; i < fviews.length; i++) hideView(fviews[i]);
   // camera
   const mf = S.f[me], of = S.f[mf.fo] || S.f[1-me];
@@ -1206,7 +1241,7 @@ function startArmCal(){
   nextArmStep();
 }
 function nextArmStep(){
-  const r = armCalRun; r.step++; r.t0 = performance.now(); buzzPhone(120);
+  const r = armCalRun; r.step++; r.t0 = performance.now();
   if (r.step >= ARM_STEPS.length) return finishArmCal();
   document.getElementById('acStep').innerHTML = `Step ${r.step + 1} of ${ARM_STEPS.length}: ${ARM_STEPS[r.step].text}`;
 }
@@ -1299,7 +1334,7 @@ function holdDiagram(left){
 // and is mirrored to the PC so it can be copied from there too.
 const CAL_DEFAULTS = {v:3, range:80, reachL:50, reachR:30, reachU:35, reachD:35, rot:0, invX:false, invY:false, dead:6, curve:1, smooth:30,
   frame:'joy', center:'touch', release:'spring', auto:100, padX:72, padY:55,
-  moveMode:'off', moveGain:100, moveDead:12, steps:true, stepThresh:15, crouchGain:100, swingGate:150, camGain:100, fingerFull:'forward', fingerMin:25, fingerRot:'0', fingerFlip:false, fingerSteer:100, fingerUseMap:true, haptics:true, phoneSound:80};
+  moveMode:'off', moveGain:100, moveDead:12, steps:true, stepThresh:15, crouchGain:100, swingGate:150, camGain:100, fingerFull:'forward', fingerMin:25, fingerRot:'0', fingerFlip:false, fingerSteer:100, fingerUseMap:true, phoneSound:80};
 const CAL_FIELDS = [
   ['range',  'Thumb travel for full movement', 30, 200, 5, 'px', 'How far your thumb slides to reach the max hand movement.'],
   ['reachL', 'Hand reach: thumb left',  0, 80, 1, 'cm', 'How far your hand (the saber pivot) moves at full thumb travel in each direction.'],
@@ -1318,8 +1353,7 @@ const CAL_FIELDS = [
   ['auto',   'Automatic reach from tilt', 0, 100, 5, '%', 'The hand also moves on its own based on where the blade points. 0 = thumb only.'],
   ['padX',   'Pad position across the screen', 10, 90, 1, '%', 'Mirrored automatically in left-handed mode.'],
   ['padY',   'Pad position down the screen', 10, 90, 1, '%', ''],
-  ['_fxHdr', 'Feel and sound', 'header', 'When sabers touch or cut, the phone vibrates and plays the hit sound.'],
-  ['haptics', 'Vibrate on hits', 'check'],
+  ['_fxHdr', 'Sound', 'header', 'When sabers touch or cut, the phone plays the hit sound too.'],
   ['phoneSound', 'Phone hit sound volume', 0, 100, 5, '%', 'iPhone: the sound plays even with the silent switch on. 0 = no sound on the phone.'],
   ['_moveHdr', 'Moving around (experimental)', 'header', 'Walk and crouch in real life to move your character. Phones cannot track position exactly, so this guesses from motion. Watch the live readout at the bottom of the pad screen.'],
   ['moveMode', 'Movement source', 'select', [['off','Off (keyboard WASD only)'],['finger','Finger joystick: finger on a back camera walks, lift it to stop'],['motion','Motion sensors: steps + body shifts + crouch'],['camera','Camera: watch the room slide past (rear camera)'],['both','Both: camera for direction, motion sensors for steps']]],
@@ -1377,29 +1411,12 @@ function sanitizeCal(obj){
   }
   return out;
 }
-// Phone vibration. Android: the vibrate API. iPhone has no vibrate API for web pages, but Safari
-// (iOS 18+) gives a haptic tick when a switch-style checkbox is toggled, so we toggle a hidden one.
-let hapticEl = null;
-function iosTick(){
-  if (!hapticEl){
-    hapticEl = document.createElement('label'); hapticEl.setAttribute('aria-hidden', 'true');
-    hapticEl.style.cssText = 'position:fixed;left:-100px;top:0;width:1px;height:1px;overflow:hidden;opacity:0';
-    const inp = document.createElement('input'); inp.type = 'checkbox'; inp.setAttribute('switch', ''); hapticEl.appendChild(inp);
-    document.body.appendChild(hapticEl);
-  }
-  hapticEl.click();
-}
-function haptic(ms){
-  if (navigator.vibrate){ navigator.vibrate(ms); return; }
-  const ticks = ms >= 100 ? 3 : ms >= 50 ? 2 : 1;           // longer buzz = a few quick ticks
-  for (let i = 0; i < ticks; i++) setTimeout(iosTick, i*45);
-}
 async function copyText(text, fallbackEl){
   try { await navigator.clipboard.writeText(text); return true; }
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13i (sound + haptics)';
+const BUILD = 'build 2026-12-13j (new sounds)';
 function phoneMain(code){
   document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;right:6px;bottom:4px;font:11px system-ui;color:#55657d;pointer-events:none">${BUILD}</div>`);
   ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');
@@ -1875,7 +1892,6 @@ function phoneMain(code){
   const FC_LIFT = 3, FC_STEP = 4, FC_SETTLE = 1.3;   // seconds; the first part of each step is ignored while you get there
   function nextFingerStep(){
     const r = fcal; r.step++; r.t0 = performance.now(); r.samples = [];
-    if (navigator.vibrate) navigator.vibrate(80);
     if (r.step === 0){ mover.cam.base = null; }        // relearn "uncovered" from scratch
     if (r.step > FINGER_DIRS.length) return finishFingerCal();
   }
@@ -1955,7 +1971,6 @@ function phoneMain(code){
       });
       pc.on('data', d => {
         if (d.t === 'buzz'){
-          if (cal.haptics) haptic(d.ms);
           if (d.kind && cal.phoneSound > 0){ sfxVolume(cal.phoneSound/100); const a = clamp(+d.amt || 1, 0, 1); if (d.kind === 'clash') sfxClash(a); else sfxCut(a); }
         }
         else if (d.t === 'hand'){ left = d.left; diag.innerHTML = holdDiagram(left); recenterMove(); }
