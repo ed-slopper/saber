@@ -42,7 +42,7 @@
   #pst{position:relative;z-index:2;font-size:13px;text-align:center;padding:2px 14px;pointer-events:none}
   #pdiag{position:relative;z-index:2;pointer-events:none}
   #pcal{position:absolute;inset:0;z-index:5;background:#0b0f16f2;overflow-y:auto;padding:12px 16px 40px;font-size:14px}
-  #pcal[hidden]{display:none}
+  #pcal[hidden], #pmicnote[hidden]{display:none}
   #pdualq[hidden]{display:none !important}
   #pcal .row{margin:10px 0}
   #pcal .row label{display:flex;justify-content:space-between;font-size:13px;color:#b9c6d8}
@@ -84,6 +84,7 @@
   <div class="hilt"></div>
   <canvas id="pad"></canvas>
   <div id="ptop"><input id="pName" maxlength="16" autocomplete="off" placeholder="Type your name" style="font-size:17px;padding:10px;border-radius:10px;border:0;width:62%"><button id="pGo">Connect &amp; ignite</button><button id="pReady" style="display:none;background:#1f9d55">READY UP</button><button id="pDual" class="alt" style="display:none">Dual wield</button><button id="pMic" class="alt" style="display:none">🎤 Mic on</button><button id="pRestart" class="alt">Restart</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button><button id="pMove" class="alt">Move: off</button></div>
+  <div id="pmicnote" hidden style="position:relative;z-index:2;font-size:13px;margin:4px 14px;padding:8px;border-radius:8px;background:#3a1f1f;border:1px solid #8a3a3a;text-align:left"></div>
   <div id="pstats"></div>
   <div id="ptip"><b>Use Wi‑Fi</b> (or a very strong cell signal): a weak connection makes your saber lag.</div>
   <div id="pst">Hold the phone like the picture: upright like a hilt, side-on to your monitor. Turn rotation lock on.</div>
@@ -2429,7 +2430,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13w (robes + mic meters)';
+const BUILD = 'build 2026-12-13x (mic fix)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
@@ -3022,14 +3023,31 @@ function phoneMain(code){
     // voice chat: the mic streams to your PC, which passes it on to the other player
     let micStream = null, micCall = null, micOn = true;
     const micBtn = document.getElementById('pMic');
-    const showMic = () => { micBtn.style.display = ''; micBtn.textContent = !micStream ? '🎤 Mic off (tap)' : micOn ? '🎤 Mic on' : '🔇 Muted'; micBtn.style.background = micStream && micOn ? '#1f9d55' : ''; };
-    var startMic = async () => {
-      try {
-        if (!micStream) micStream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}, video:false});
-        micStream.getAudioTracks().forEach(t => t.enabled = micOn);
-        if (!micCall || !micCall.open){ micCall = p.call('lsduel-' + code, micStream, {metadata:{kind:'mic'}}); }
-      } catch(e){ micStream = null; flash('Mic not allowed: voice chat off'); }
-      showMic();
+    var showMic = () => { micBtn.style.display = ''; micBtn.textContent = !micStream ? '🎤 Tap to turn on mic' : micOn ? '🎤 Mic on' : '🔇 Muted'; micBtn.style.background = micStream && micOn ? '#1f9d55' : ''; };
+    const micHelp = e => {
+      const n = e && e.name, ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+      const how = ios ? 'On iPhone: tap "aA" in the address bar > Website Settings > Microphone > Allow (or Settings > Safari > Microphone), then reload this page.'
+                      : 'In Chrome: tap the icon left of the address > Permissions > Microphone > Allow, then reload this page.';
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 'This browser can\'t use the mic here (open the link in Safari or Chrome, not inside another app).';
+      if (n === 'NotAllowedError' || n === 'SecurityError') return 'The mic is blocked for this site. ' + how;
+      if (n === 'NotFoundError') return 'No microphone found on this phone.';
+      if (n === 'NotReadableError' || n === 'AbortError') return 'The mic is busy (another app may be using it). Close other apps using the mic and tap again.';
+      return 'Mic error: ' + (n || '') + ' ' + ((e && e.message) || '');
+    };
+    const micNote = t => { const el = document.getElementById('pmicnote'); el.textContent = t; el.hidden = !t; };
+    const gotMic = s => {
+      micStream = s; micStream.getAudioTracks().forEach(t => t.enabled = micOn);
+      if (!micCall || !micCall.open) micCall = p.call('lsduel-' + code, micStream, {metadata:{kind:'mic'}});
+      micNote(''); flash('Mic on'); showMic();
+    };
+    // called straight from the tap (no waiting first), which phones require before they'll ask for the mic
+    var startMic = () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ micNote(micHelp(null)); return; }
+      micBtn.textContent = '🎤 Asking…';
+      navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}})
+        .catch(e => (e && (e.name === 'OverconstrainedError' || e.name === 'TypeError')) ? navigator.mediaDevices.getUserMedia({audio:true}) : Promise.reject(e))
+        .then(gotMic)
+        .catch(e => { micStream = null; micNote(micHelp(e)); flash('Mic blocked: see the note'); showMic(); });
     };
     micBtn.onclick = () => {
       if (!micStream){ startMic(); return; }
@@ -3042,7 +3060,7 @@ function phoneMain(code){
         st.textContent = 'Connected! Hold it like the picture, rest your thumb on the pad, then tap Recenter (or double-tap the pad).';
         document.getElementById('pGo').style.display = 'none';
         if (mySlot <= 2) document.getElementById('pDual').style.display = '';
-        if (mySlot <= 2) startMic();
+        if (mySlot <= 2) showMic();   // the mic starts when you tap it (phones only allow it from a tap)
         diag.style.display = 'none';
       });
       pc.on('data', d => {
