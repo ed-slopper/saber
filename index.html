@@ -1204,7 +1204,7 @@ function holdDiagram(left){
 // and is mirrored to the PC so it can be copied from there too.
 const CAL_DEFAULTS = {v:3, range:80, reachL:50, reachR:30, reachU:35, reachD:35, rot:0, invX:false, invY:false, dead:6, curve:1, smooth:30,
   frame:'joy', center:'touch', release:'spring', auto:100, padX:72, padY:55,
-  moveMode:'off', moveGain:100, moveDead:12, steps:true, stepThresh:15, crouchGain:100, swingGate:150, camGain:100};
+  moveMode:'off', moveGain:100, moveDead:12, steps:true, stepThresh:15, crouchGain:100, swingGate:150, camGain:100, fingerFull:'forward', fingerMin:25, fingerRot:'0', fingerFlip:false, fingerSteer:100};
 const CAL_FIELDS = [
   ['range',  'Thumb travel for full movement', 30, 200, 5, 'px', 'How far your thumb slides to reach the max hand movement.'],
   ['reachL', 'Hand reach: thumb left',  0, 80, 1, 'cm', 'How far your hand (the saber pivot) moves at full thumb travel in each direction.'],
@@ -1224,7 +1224,7 @@ const CAL_FIELDS = [
   ['padX',   'Pad position across the screen', 10, 90, 1, '%', 'Mirrored automatically in left-handed mode.'],
   ['padY',   'Pad position down the screen', 10, 90, 1, '%', ''],
   ['_moveHdr', 'Moving around (experimental)', 'header', 'Walk and crouch in real life to move your character. Phones cannot track position exactly, so this guesses from motion. Watch the live readout at the bottom of the pad screen.'],
-  ['moveMode', 'Movement source', 'select', [['off','Off (keyboard WASD only)'],['motion','Motion sensors: steps + body shifts + crouch'],['camera','Camera: watch the room slide past (rear camera)'],['both','Both: camera for direction, motion sensors for steps']]],
+  ['moveMode', 'Movement source', 'select', [['off','Off (keyboard WASD only)'],['finger','Finger joystick: finger on the front camera walks, lift it to stop'],['motion','Motion sensors: steps + body shifts + crouch'],['camera','Camera: watch the room slide past (rear camera)'],['both','Both: camera for direction, motion sensors for steps']]],
   ['moveGain', 'Walk sensitivity', 20, 300, 10, '%', 'How strongly your real movement moves the character.'],
   ['moveDead', 'Walk deadzone', 0, 50, 1, 'cm/s', 'Movement slower than this is ignored (stops drifting).'],
   ['steps',   'Stepping in place walks forward', 'check'],
@@ -1232,6 +1232,12 @@ const CAL_FIELDS = [
   ['crouchGain', 'Crouch sensitivity', 0, 300, 10, '%', 'How much dipping down in real life crouches the character. 0 = off.'],
   ['swingGate', 'Ignore movement while swinging faster than', 40, 400, 10, '°/s', 'Saber swings shake the phone. Above this rotation speed, movement is ignored.'],
   ['camGain',  'Camera movement scale', 20, 400, 10, '%', 'Depends on how far the walls are from the camera.'],
+  ['_fingerHdr', 'Finger joystick (front camera)', 'header', 'Rest a finger on the front (selfie) camera to walk. Lift it off to stop. Slide it toward one edge of the lens to steer that way. Keep the lens uncovered when you pick this mode, so it can learn what "uncovered" looks like.'],
+  ['fingerFull', 'Finger fully over the lens', 'select', [['forward','Walk forward'],['stop','Stand still (only steer by sliding)']]],
+  ['fingerMin', 'How much of the lens counts as "finger on"', 5, 80, 5, '%', 'Lower = more sensitive.'],
+  ['fingerRot', 'Rotate finger directions', 'select', [['0','0°'],['90','90°'],['180','180°'],['270','270°']]],
+  ['fingerFlip', 'Flip finger left/right', 'check'],
+  ['fingerSteer', 'Steering strength', 0, 200, 10, '%', 'How much sliding toward an edge turns the walk. 0 = finger on always walks forward.'],
 ];
 function loadCal(){
   try { return migrateCal(JSON.parse(store.get('saber.phonecal') || '{}')); } catch(_){ return {...CAL_DEFAULTS}; }
@@ -1392,12 +1398,12 @@ function phoneMain(code){
   }
 
   // camera: global image shift between frames (block matching on a tiny grayscale image)
-  async function startCamera(){
+  async function startCamera(facing = 'environment'){
     const c = mover.cam;
     if (c.on || c.starting) return;
-    c.starting = true;
+    c.starting = true; c.facing = facing; c.base = null; c.finger = null;
     try {
-      c.stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:160}, height:{ideal:120}, frameRate:{ideal:30}}});
+      c.stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:facing}, width:{ideal:160}, height:{ideal:120}, frameRate:{ideal:30}}});
       c.video = document.createElement('video');
       c.video.setAttribute('playsinline', ''); c.video.muted = true; c.video.srcObject = c.stream;
       await c.video.play();
@@ -1449,11 +1455,67 @@ function phoneMain(code){
     c.pu = (c.pu + c.vu*dtc)*Math.exp(-dtc/4);
   }
 
+  // ---- finger joystick: is a finger over the front camera, and where? ----------------------
+  // The image is cut into an 8x6 grid. A cell is "covered" when it is flat (a finger on the lens is a
+  // blur) and either much darker than it was uncovered or skin-red (light shining through the finger).
+  function fingerStep(now){
+    const c = mover.cam;
+    if (!c.on || c.video.readyState < 2) return;
+    const W = 64, H = 48, GX = 8, GY = 6, CW = W/GX, CH = H/GY;
+    c.cx.drawImage(c.video, 0, 0, W, H);
+    const d = c.cx.getImageData(0, 0, W, H).data;
+    if (!c.base) c.base = new Float32Array(GX*GY).fill(-1);
+    const grid = [];
+    let n = 0, sx = 0, sy = 0;
+    for (let gy = 0; gy < GY; gy++) for (let gx = 0; gx < GX; gx++){
+      let r = 0, g = 0, b = 0, l2 = 0;
+      for (let y = gy*CH; y < (gy+1)*CH; y++) for (let x = gx*CW; x < (gx+1)*CW; x++){
+        const i = (y*W + x)*4, L = d[i]*0.3 + d[i+1]*0.59 + d[i+2]*0.11;
+        r += d[i]; g += d[i+1]; b += d[i+2]; l2 += L*L;
+      }
+      const k = CW*CH; r /= k; g /= k; b /= k;
+      const lum = r*0.3 + g*0.59 + b*0.11, sd = Math.sqrt(Math.max(0, l2/k - lum*lum));
+      const ci = gy*GX + gx, base = c.base[ci];
+      const flat = sd < 12, dark = base > 0 ? lum < base*0.45 || lum < 18 : lum < 18, red = r > 40 && r > g*1.45 && r > b*1.3;
+      const cov = flat && (dark || red);
+      if (!cov) c.base[ci] = base < 0 ? lum : base + (lum - base)*0.05;   // learn what this cell looks like uncovered
+      grid.push(cov);
+      if (cov){ n++; sx += (gx + 0.5)/GX*2 - 1; sy += (gy + 0.5)/GY*2 - 1; }
+    }
+    const frac = n/(GX*GY), was = c.finger && c.finger.on;
+    const on = frac >= cal.fingerMin/100*(was ? 0.6 : 1);   // a little hysteresis so it doesn't flicker
+    c.finger = {on, frac, cx: n ? sx/n : 0, cy: n ? sy/n : 0, grid};
+    c.ok = true;
+  }
+  function fingerWalk(){
+    const F = mover.cam.finger;
+    if (!F || !F.on) return {f:0, s:0};
+    // image: x right, y down. Up in the image = forward, left/right = strafe (rotate/flip in Calibrate).
+    let x = F.cx, y = -F.cy;
+    if (cal.fingerFlip) x = -x;
+    const a = (+cal.fingerRot)*Math.PI/180, ca = Math.cos(a), sa = Math.sin(a);
+    [x, y] = [x*ca - y*sa, x*sa + y*ca];
+    // the finger sits where the covered area is; the uncovered side is where it slid away from
+    const off = Math.hypot(x, y)*cal.fingerSteer/100*2.2, full = F.frac > 0.85 || off < 0.25;
+    let f, s;
+    if (full){ if (cal.fingerFull === 'stop') return {f:0, s:0}; f = 1; s = 0; }
+    else { const m = Math.hypot(x, y); f = y/m; s = x/m; if (cal.fingerFull === 'forward' && off < 1){ f = f*off + (1 - off); s *= off; const mm = Math.hypot(f, s); f /= mm; s /= mm; } }
+    const g = Math.min(1, cal.moveGain/100);
+    return {f: f*g, s: s*g};
+  }
   function updateMove(now){
     const mode = cal.moveMode;
-    const wantCam = mode === 'camera' || mode === 'both';
-    if (wantCam && !mover.cam.on && connected) startCamera();
+    const facing = mode === 'finger' ? 'user' : 'environment';
+    const wantCam = mode === 'camera' || mode === 'both' || mode === 'finger';
+    if (wantCam && mover.cam.on && mover.cam.facing !== facing) stopCamera();
+    if (wantCam && !mover.cam.on && connected) startCamera(facing);
     if (!wantCam && mover.cam.on) stopCamera();
+    if (mode === 'finger'){
+      fingerStep(now);
+      const w = fingerWalk();
+      mover.out = {f:Math.round(w.f*100)/100, s:Math.round(w.s*100)/100, cr:0}; mover.walking = false;
+      return;
+    }
     if (mode === 'off' || !mover.haveBasis){ mover.out = {f:0, s:0, cr:0}; mover.walking = false; return; }
     if (wantCam) cameraStep(now);
     const useCam = wantCam && mover.cam.ok;
@@ -1491,6 +1553,11 @@ function phoneMain(code){
     const o = mover.out, x0 = 14, y0 = innerHeight - 130;
     c.textAlign = 'left'; c.font = '12px monospace'; c.fillStyle = '#9fb2cc';
     const cam = mover.cam;
+    if (cal.moveMode === 'finger'){
+      const F = cam.finger, o2 = mover.out;
+      c.fillText(cam.err || (!cam.on ? 'front camera starting…' : F ? `finger ${F.on ? 'ON' : 'off'}  covered ${(F.frac*100).toFixed(0)}%  walk f ${o2.f.toFixed(2)} s ${o2.s.toFixed(2)}` : 'waiting for camera…'), x0, y0);
+      if (F){ const gs = 9; for (let i = 0; i < F.grid.length; i++){ c.fillStyle = F.grid[i] ? '#ff5a6e' : '#1d2c44'; c.fillRect(x0 + (i % 8)*gs, y0 + 10 + Math.floor(i/8)*gs, gs - 1, gs - 1); } }
+    } else {
     const lines = [
       `move: ${cal.moveMode}${mover.haveBasis ? '' : ' (recenter first!)'}`,
       `walk f ${o.f.toFixed(2)}  s ${o.s.toFixed(2)}  crouch ${o.cr.toFixed(2)}`,
@@ -1499,6 +1566,7 @@ function phoneMain(code){
       (cal.moveMode === 'camera' || cal.moveMode === 'both') ? (cam.err || `camera ${cam.on ? 'on' : 'starting'}  shift ${cam.fx},${cam.fy}  v ${cam.vf.toFixed(2)},${cam.vr.toFixed(2)}`) : '',
     ];
     lines.forEach((l, i) => c.fillText(l, x0, y0 + i*16));
+    }
     // little top-down arrow of the walk intent
     const ax = innerWidth - 50, ay = innerHeight - 70;
     c.strokeStyle = '#2f4d7a'; c.beginPath(); c.arc(ax, ay, 26, 0, Math.PI*2); c.stroke();
@@ -1619,7 +1687,7 @@ function phoneMain(code){
     setTimeout(() => { if (!got) st.textContent += ' (No motion data yet — the page must be https.)'; }, 2500);
   };
   document.getElementById('pCal').onclick = () => { recenterMove(); send({t:'cal'}); flash('Recentered'); };
-  const moveBtn = document.getElementById('pMove'), MODES = ['off','motion','camera','both'];
+  const moveBtn = document.getElementById('pMove'), MODES = ['off','finger','motion','camera','both'];
   const showMoveBtn = () => moveBtn.textContent = 'Move: ' + cal.moveMode;
   moveBtn.onclick = () => { cal.moveMode = MODES[(MODES.indexOf(cal.moveMode) + 1) % MODES.length]; saveCal(); showMoveBtn(); };
   showMoveBtn();

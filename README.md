@@ -30,6 +30,7 @@ Click **Use phone as saber** and scan the QR code. On the phone, tap *Connect & 
 Move from the shoulder and keep your wrist locked. After that, your character's hand follows where you point the phone: your full swing is the character's full reach, and big swings stretch the arm out. The thumb pad still adds on top. In the same window you can set the strength or turn it off. The calibration is included in **Copy calibration**.
 
 **Moving around with the phone (experimental):** tap **Move** on the phone to cycle the movement source. The phone cannot track its position exactly, so each mode guesses:
+- **finger:** a finger joystick on the front (selfie) camera. Rest your index finger on the lens to walk forward, and lift it off to stop. Slide it toward an edge of the lens to steer: toward the top walks forward, the bottom walks back, and the sides strafe. Pick this mode with the lens uncovered, so it can learn what "uncovered" looks like. If the directions come out turned, fix them under Calibrate, in "Finger joystick".
 - **motion:** the motion sensors. A quick shift of your body forward, back or sideways makes your character dash that way. Stepping in place walks forward. A quick dip of your knees ducks for a moment. Fast saber swings are ignored so they do not move you.
 - **camera:** the rear camera watches the room slide past and walks your character at a matching speed. This needs camera permission, a lit room and walls with some detail.
 - **both:** the camera sets the direction and the motion sensors count steps.
