@@ -17,6 +17,8 @@ Your PC runs the physics and streams the result to your friend.
 
 ## Phone as the saber hilt
 Click **Use phone as saber** and scan the QR code. On the phone, tap *Connect & ignite*. Hold the phone upright like a hilt, side-on to your monitor. Its screen should face left if you use your right hand, or right if you tick **Left-handed**. Then tap *Recenter* on the phone, or press C. Both the PC and the phone show a diagram of this grip.
+
+**Thumb pad:** once connected, the phone shows a pad at middle-right (middle-left when left-handed). Rest your thumb on it and slide to move your hand, which is the saber's pivot. Double-tap the pad to recenter. Tap **Calibrate** on the phone to tune travel, strength, direction, deadzone, curve, smoothing and more. **Copy calibration** (on the phone, or in the PC's phone window) gives you text you can paste back in, or send to Claude to set better defaults.
 **Phones only share motion data with https pages**, so the file has to be hosted somewhere first. Free options:
 - **GitHub Pages:** make a repo, upload `index.html`, then Settings → Pages → deploy from main. You get `https://<you>.github.io/<repo>/`
 - **Netlify Drop:** drag this folder onto https://app.netlify.com/drop

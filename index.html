@@ -22,9 +22,20 @@
   #modal button{margin-top:10px;background:#223047;color:#fff;border:1px solid #3c4f6b;border-radius:6px;padding:7px 14px;cursor:pointer}
   #qr svg{background:#fff;padding:6px;border-radius:6px;margin:8px}
   .warn{color:#ffb35c;font-size:12px}
-  #phone{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:space-between;padding:20px 0;background:#05070a}
-  #phone button{font-size:18px;padding:12px 22px;border-radius:10px;border:0;background:#2a6dff;color:#fff;margin:4px}
-  #phone #pst{font-size:14px;text-align:center;padding:0 16px}
+  #phone{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;background:#05070a;-webkit-user-select:none;user-select:none}
+  #pad{position:absolute;inset:0;width:100%;height:100%}
+  #ptop{position:relative;z-index:2;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:10px 6px 4px}
+  #phone button{font-size:16px;padding:10px 14px;border-radius:10px;border:0;background:#2a6dff;color:#fff}
+  #phone button.alt{background:#223047}
+  #pst{position:relative;z-index:2;font-size:13px;text-align:center;padding:2px 14px;pointer-events:none}
+  #pdiag{position:relative;z-index:2;pointer-events:none}
+  #pcal{position:absolute;inset:0;z-index:5;background:#0b0f16f2;overflow-y:auto;padding:12px 16px 40px;font-size:14px}
+  #pcal[hidden]{display:none}
+  #pcal .row{margin:10px 0}
+  #pcal .row label{display:flex;justify-content:space-between;font-size:13px;color:#b9c6d8}
+  #pcal input[type=range],#pcal select,#pcal textarea{width:100%;box-sizing:border-box}
+  #pcal select,#pcal textarea{background:#121822;color:#fff;border:1px solid #2f3d52;border-radius:6px;padding:6px;font:13px monospace}
+  #pcal .help{font-size:11px;color:#7f8ea3;margin-top:2px}
 </style>
 <script src="https://unpkg.com/three@0.149.0/build/three.min.js"></script>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
@@ -51,10 +62,11 @@
 <div id="modal" hidden><div class="box" id="mbox"></div></div>
 
 <div id="phone">
-  <div style="font-size:20px;font-weight:600">Phone saber</div>
-  <div id="pdiag"></div>
+  <canvas id="pad"></canvas>
+  <div id="ptop"><button id="pGo">Connect &amp; ignite</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button></div>
   <div id="pst">Hold the phone like the picture: upright like a hilt, side-on to your monitor. Turn rotation lock on.</div>
-  <div><button id="pGo">Connect &amp; ignite</button><button id="pCal">Recenter</button></div>
+  <div id="pdiag"></div>
+  <div id="pcal" hidden></div>
 </div>
 
 <script>
@@ -587,7 +599,7 @@ function aiThink(F, O, dt){
 // =====================================================================================
 let peer = null, myCode = '', conn = null, role = 'solo', phoneConn = null, latestSnap = null, peerReady = false;
 const remote = {c:null, mv:{f:0,s:0}};
-const phone = {R:null, R0:null, last:0};
+const phone = {R:null, R0:null, last:0, t:null, cal:null};
 let pendingJoin = null, netStatus = 'connecting...';
 
 function initPeer(){
@@ -632,9 +644,11 @@ function setupPhone(c){
   c.on('data', d => {
     if (d.t === 'o'){
       phone.R = phoneMatrix(d.a, d.b, d.g); phone.last = performance.now();
+      phone.t = {x:+d.tx || 0, y:+d.ty || 0, fr:d.fr || 'phone', au:d.au === undefined ? 1 : +d.au};
       if (!phone.R0) phone.R0 = phone.R;
     }
     else if (d.t === 'cal') recenterPhone();
+    else if (d.t === 'phonecal') phone.cal = d.cal;
   });
   c.on('close', () => { if (phoneConn === c) phoneConn = null; });
 }
@@ -695,12 +709,20 @@ function mouseCtrl(){
 //   left hand:  device x = (0,0,-1), y = (0,1,0), z = (1,0,0)
 function phoneCtrl(){
   const R = phone.R, R0 = phone.R0 || phone.R;
-  const e = R.y;                                       // phone's long axis in earth space, now
-  const w = V(dot(R0.x, e), dot(R0.y, e), dot(R0.z, e)); // ...expressed in the phone's recenter-pose frame
   const s = lefty ? -1 : 1;
-  const user = V(-s*w.z, w.y, s*w.x);                  // → player frame (X right, Y up, Z back)
-  const dir = norm(V(user.x, user.y, -user.z));        // → game local frame (z forward)
-  return {h: V(s*0.12 + dir.x*0.25, -0.1 + dir.y*0.25, 0.22 + Math.max(0, dir.z)*0.22), d: dir};
+  // an earth-space vector → the phone's recenter-pose frame → player frame (X right, Y up, Z back) → game local (z forward)
+  const toLocal = e => { const w = V(dot(R0.x, e), dot(R0.y, e), dot(R0.z, e)); return V(-s*w.z, w.y, -s*w.x); };
+  const dir = norm(toLocal(R.y));                      // phone's long axis = blade direction
+  const t = phone.t || {x:0, y:0, fr:'phone', au:1};
+  const au = t.au;
+  let h = V(s*0.12 + dir.x*0.25*au, -0.1 + dir.y*0.25*au, 0.22 + Math.max(0, dir.z)*0.22*au);
+  // thumb pad: moves the hand (the saber's pivot). x = toward the phone's right edge, y = toward its top.
+  if (t.x || t.y){
+    const ax = t.fr === 'fixed' ? V(0, 0, -s) : toLocal(R.x);   // fixed: across = forward/back
+    const ay = t.fr === 'fixed' ? V(0, 1, 0)  : toLocal(R.y);   // fixed: along = up/down
+    h = add(h, add(mul(ax, t.x), mul(ay, t.y)));
+  }
+  return {h, d: dir};
 }
 const usingPhone = () => phoneConn && phone.R && performance.now() - phone.last < 600;
 function localCtrl(){
@@ -1015,7 +1037,13 @@ document.getElementById('bPhone').onclick = () => {
     <div id="qr">${qrSvg(link)}</div><input readonly value="${link}" onclick="this.select()">
     ${!isHttps() ? '<p class="warn">Phones (iPhone especially) only share motion data with <b>https://</b> pages. Host this file first (see README) and open it from there.</p>' : ''}
     ${holdDiagram(lefty)}
-    <p style="font-size:12px;opacity:.8">Hold the phone upright like a hilt, side-on to your monitor with its screen facing ${lefty ? 'right' : 'left'}, then tap <b>Recenter</b> (or press C). Keep using WASD to move.</p>`);
+    <p style="font-size:12px;opacity:.8">Hold the phone upright like a hilt, side-on to your monitor with its screen facing ${lefty ? 'right' : 'left'}, then tap <b>Recenter</b> (or press C). Rest your thumb on the pad to move your hand. Tune it with <b>Calibrate</b> on the phone. Keep using WASD to move.</p>
+    <button id="mCopyCal">Copy calibration (phone + game settings)</button><div id="mCopyMsg" style="font-size:12px;opacity:.8;margin-top:4px"></div><textarea id="mCopyTxt" style="position:absolute;left:-9999px"></textarea>`);
+  document.getElementById('mCopyCal').onclick = async () => {
+    const data = {v:1, phone: phone.cal || null, game: {lefty, fov, lean: +lean.toFixed(2), speed: timeScale}};
+    const ok = await copyText(JSON.stringify(data), document.getElementById('mCopyTxt'));
+    document.getElementById('mCopyMsg').textContent = (ok ? 'Copied!' : 'Copy was blocked by the browser.') + (phone.cal ? '' : ' (No phone connected, so only game settings were included.)');
+  };
 };
 document.getElementById('bReset').onclick = restart;
 document.getElementById('bView').onclick = () => { view = view === 'fp' ? 'tp' : 'fp'; };
@@ -1063,18 +1091,183 @@ function holdDiagram(left){
 // =====================================================================================
 // Phone controller page
 // =====================================================================================
+// Thumb-pad calibration. Lives on the phone (localStorage), is copied/pasted as JSON,
+// and is mirrored to the PC so it can be copied from there too.
+const CAL_DEFAULTS = {v:1, range:80, gain:25, rot:0, invX:false, invY:false, dead:6, curve:1, smooth:30,
+  frame:'phone', center:'touch', release:'spring', auto:100, padX:72, padY:55};
+const CAL_FIELDS = [
+  ['range',  'Thumb travel for full movement', 30, 200, 5, 'px', 'How far your thumb slides to reach the max hand movement.'],
+  ['gain',   'Hand movement at full travel', 0, 60, 1, 'cm', 'How far the saber pivot (your hand) moves at full thumb travel.'],
+  ['rot',    'Rotate thumb direction', -180, 180, 15, '°', 'Turn this if sliding one way moves the hand at an angle.'],
+  ['invX',   'Flip across (phone left/right)', 'check'],
+  ['invY',   'Flip along (phone up/down)', 'check'],
+  ['dead',   'Deadzone', 0, 40, 1, '%', 'Small thumb wobbles inside this are ignored.'],
+  ['curve',  'Response curve', 0.5, 3, 0.1, '', '1 = linear. Above 1 = finer near the center, faster at the edge.'],
+  ['smooth', 'Smoothing', 0, 90, 5, '%', 'Higher = steadier but laggier.'],
+  ['frame',  'Thumb directions', 'select', [['phone','Move with the phone (tilt the phone, the slide turns too)'],['fixed','Fixed: along = up/down, across = forward/back']]],
+  ['center', 'Center point', 'select', [['touch','Wherever my thumb lands'],['pad','The middle of the pad circle']]],
+  ['release','When thumb lifts', 'select', [['spring','Hand springs back to center'],['hold','Hand stays where I left it']]],
+  ['auto',   'Automatic reach from tilt', 0, 100, 5, '%', 'The hand also moves on its own based on where the blade points. 0 = thumb only.'],
+  ['padX',   'Pad position across the screen', 10, 90, 1, '%', 'Mirrored automatically in left-handed mode.'],
+  ['padY',   'Pad position down the screen', 10, 90, 1, '%', ''],
+];
+function loadCal(){ try { return {...CAL_DEFAULTS, ...JSON.parse(store.get('saber.phonecal') || '{}')}; } catch(_){ return {...CAL_DEFAULTS}; } }
+function sanitizeCal(obj){
+  const out = {...CAL_DEFAULTS};
+  for (const f of CAL_FIELDS){
+    const k = f[0]; if (!(k in obj)) continue;
+    if (f[2] === 'check') out[k] = !!obj[k];
+    else if (f[2] === 'select'){ if (f[3].some(o => o[0] === obj[k])) out[k] = obj[k]; }
+    else { const n = +obj[k]; if (isFinite(n)) out[k] = clamp(n, f[2], f[3]); }
+  }
+  return out;
+}
+async function copyText(text, fallbackEl){
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
+}
+
 function phoneMain(code){
   ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');
   document.getElementById('phone').style.display = 'flex';
-  const st = document.getElementById('pst'), diag = document.getElementById('pdiag');
-  diag.innerHTML = holdDiagram(false);
-  let pc = null, lastSend = 0, got = false;
-  const onOri = e => {
-    if (e.alpha === null) return;
-    got = true;
-    const now = performance.now();
-    if (pc && pc.open && now - lastSend > 15){ lastSend = now; pc.send({t:'o', a:e.alpha, b:e.beta, g:e.gamma}); }
+  const st = document.getElementById('pst'), diag = document.getElementById('pdiag'), panel = document.getElementById('pcal');
+  const pad = document.getElementById('pad'), pctx = pad.getContext('2d');
+  let left = false, cal = loadCal();
+  diag.innerHTML = holdDiagram(left);
+  let pc = null, got = false, connected = false;
+  let ori = null;                                   // latest {a,b,g}
+  const touch = {id:null, cx:0, cy:0, x:0, y:0};    // active thumb
+  let tgt = {x:0, y:0}, cur = {x:0, y:0}, lastTap = 0;
+
+  const send = m => { if (pc && pc.open) pc.send(m); };
+  const sendCal = () => send({t:'phonecal', cal});
+
+  // ---- pad geometry --------------------------------------------------------------------
+  const padCenter = () => {
+    const px = (left ? 100 - cal.padX : cal.padX)/100 * innerWidth, py = cal.padY/100 * innerHeight;
+    return {x:px, y:py};
   };
+  function sizePad(){ pad.width = innerWidth*devicePixelRatio; pad.height = innerHeight*devicePixelRatio; }
+  addEventListener('resize', sizePad); sizePad();
+
+  // thumb displacement (px) → hand offset in phone-screen axes (meters): x = toward phone's right edge, y = toward phone's top
+  function thumbTarget(){
+    if (touch.id === null) return cal.release === 'hold' ? tgt : {x:0, y:0};
+    let dx = touch.x - touch.cx, dy = -(touch.y - touch.cy);
+    const r = cal.rot*Math.PI/180, c = Math.cos(r), s = Math.sin(r);
+    [dx, dy] = [dx*c - dy*s, dx*s + dy*c];
+    if (cal.invX) dx = -dx; if (cal.invY) dy = -dy;
+    let m = Math.hypot(dx, dy)/cal.range;
+    if (m < 1e-6) return {x:0, y:0};
+    const ux = dx/(m*cal.range), uy = dy/(m*cal.range);
+    m = Math.min(1, m);
+    const dz = cal.dead/100;
+    m = m <= dz ? 0 : Math.pow((m - dz)/(1 - dz), cal.curve);
+    const g = cal.gain/100;
+    return {x:ux*m*g, y:uy*m*g};
+  }
+
+  pad.addEventListener('touchstart', e => {
+    e.preventDefault();
+    if (touch.id !== null) return;
+    const t = e.changedTouches[0], now = performance.now();
+    // double-tap = recenter
+    if (now - lastTap < 300){ send({t:'cal'}); flash('Recentered'); }
+    lastTap = now;
+    touch.id = t.identifier; touch.x = t.clientX; touch.y = t.clientY;
+    if (cal.center === 'pad'){ const p = padCenter(); touch.cx = p.x; touch.cy = p.y; }
+    else if (cal.release === 'hold'){ // continue from the held offset: put the center where the current offset says
+      touch.cx = t.clientX; touch.cy = t.clientY;
+    } else { touch.cx = t.clientX; touch.cy = t.clientY; }
+    if (cal.release === 'hold' && cal.center === 'touch') touch.base = {...tgt}; else touch.base = null;
+  }, {passive:false});
+  pad.addEventListener('touchmove', e => {
+    e.preventDefault();
+    for (const t of e.changedTouches) if (t.identifier === touch.id){ touch.x = t.clientX; touch.y = t.clientY; }
+  }, {passive:false});
+  const end = e => { for (const t of e.changedTouches) if (t.identifier === touch.id){ touch.id = null; touch.base = null; } };
+  pad.addEventListener('touchend', end); pad.addEventListener('touchcancel', end);
+  // mouse fallback so the pad can be tried on a desktop browser
+  pad.addEventListener('mousedown', e => { touch.id = 'm'; touch.x = touch.cx = e.clientX; touch.y = touch.cy = e.clientY; if (cal.center === 'pad'){ const p = padCenter(); touch.cx = p.x; touch.cy = p.y; } });
+  addEventListener('mousemove', e => { if (touch.id === 'm'){ touch.x = e.clientX; touch.y = e.clientY; } });
+  addEventListener('mouseup', () => { if (touch.id === 'm') touch.id = null; });
+
+  let flashMsg = '', flashT = 0;
+  const flash = s => { flashMsg = s; flashT = performance.now(); };
+
+  // ---- main phone loop: smooth, draw, send ----------------------------------------------
+  let lastSend = 0;
+  function loop(now){
+    let t = thumbTarget();
+    if (touch.id !== null && touch.base) t = {x:touch.base.x + t.x, y:touch.base.y + t.y};
+    if (touch.id !== null || cal.release !== 'hold') tgt = t;
+    const k = 1 - cal.smooth/100*0.95;
+    cur.x += (tgt.x - cur.x)*k; cur.y += (tgt.y - cur.y)*k;
+    if (ori && now - lastSend > 15){
+      lastSend = now;
+      send({t:'o', a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100});
+    }
+    drawPad(now);
+    requestAnimationFrame(loop);
+  }
+  function drawPad(now){
+    const c = pctx, dpr = devicePixelRatio;
+    c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,innerWidth,innerHeight);
+    if (!connected) return;
+    const p = padCenter(), R = cal.range;
+    c.strokeStyle = '#2f4d7a'; c.lineWidth = 2;
+    c.beginPath(); c.arc(p.x, p.y, R, 0, Math.PI*2); c.stroke();
+    c.strokeStyle = '#1d2c44'; c.beginPath(); c.arc(p.x, p.y, R*cal.dead/100, 0, Math.PI*2); c.stroke();
+    c.fillStyle = '#7f8ea3'; c.font = '12px system-ui'; c.textAlign = 'center';
+    c.fillText('thumb pad · double-tap = recenter', p.x, p.y + R + 18);
+    // current hand offset, drawn in pad space
+    const g = Math.max(0.001, cal.gain/100);
+    const hx = p.x + cur.x/g*R, hy = p.y - cur.y/g*R;
+    c.fillStyle = '#5fb0ff'; c.beginPath(); c.arc(hx, hy, 9, 0, Math.PI*2); c.fill();
+    if (touch.id !== null){ c.strokeStyle = '#ffffff55'; c.beginPath(); c.arc(touch.x, touch.y, 26, 0, Math.PI*2); c.stroke(); }
+    if (now - flashT < 900){ c.fillStyle = '#ffb35c'; c.font = 'bold 18px system-ui'; c.fillText(flashMsg, innerWidth/2, innerHeight - 40); }
+  }
+  requestAnimationFrame(loop);
+
+  // ---- calibration panel ---------------------------------------------------------------
+  function buildPanel(){
+    let h = `<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:17px">Thumb pad calibration</b><button id="cDone">Done</button></div>
+      <div class="help">Changes apply live: keep the game open on your PC and try them. Saved on this phone.</div>`;
+    for (const f of CAL_FIELDS){
+      const [k, label] = f;
+      if (f[2] === 'check') h += `<div class="row"><label><span>${label}</span><input type="checkbox" data-k="${k}" ${cal[k] ? 'checked' : ''}></label></div>`;
+      else if (f[2] === 'select') h += `<div class="row"><label><span>${label}</span></label><select data-k="${k}">${f[3].map(o => `<option value="${o[0]}" ${cal[k]===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></div>`;
+      else h += `<div class="row"><label><span>${label}</span><span id="cv-${k}">${cal[k]}${f[5]}</span></label><input type="range" data-k="${k}" min="${f[2]}" max="${f[3]}" step="${f[4]}" value="${cal[k]}">${f[6] ? `<div class="help">${f[6]}</div>` : ''}</div>`;
+    }
+    h += `<div class="row"><button id="cCopy">Copy calibration</button> <button id="cReset" class="alt">Reset to defaults</button></div>
+      <div class="row"><label><span>Paste a calibration here, then Apply</span></label><textarea id="cTxt" rows="4" placeholder='{"v":1, ...}'></textarea><button id="cApply" class="alt" style="margin-top:6px">Apply pasted</button></div>
+      <div class="help" id="cMsg"></div>`;
+    panel.innerHTML = h;
+    panel.querySelectorAll('[data-k]').forEach(el => {
+      el.oninput = el.onchange = () => {
+        const k = el.dataset.k, f = CAL_FIELDS.find(x => x[0] === k);
+        cal[k] = el.type === 'checkbox' ? el.checked : f[2] === 'select' ? el.value : +el.value;
+        const lab = document.getElementById('cv-' + k); if (lab) lab.textContent = cal[k] + f[5];
+        saveCal();
+      };
+    });
+    const msg = s => document.getElementById('cMsg').textContent = s;
+    document.getElementById('cDone').onclick = () => panel.hidden = true;
+    document.getElementById('cCopy').onclick = async () => {
+      const ok = await copyText(JSON.stringify(cal), document.getElementById('cTxt'));
+      msg(ok ? 'Copied! Paste it to Claude (or into another phone).' : 'Copy blocked: the text is in the box above. Select it and copy.');
+    };
+    document.getElementById('cReset').onclick = () => { cal = {...CAL_DEFAULTS}; saveCal(); buildPanel(); };
+    document.getElementById('cApply').onclick = () => {
+      try { cal = sanitizeCal(JSON.parse(document.getElementById('cTxt').value)); saveCal(); buildPanel(); document.getElementById('cMsg').textContent = 'Applied.'; }
+      catch(_){ msg("That isn't valid calibration text."); }
+    };
+  }
+  function saveCal(){ store.set('saber.phonecal', JSON.stringify(cal)); sendCal(); }
+  document.getElementById('pSet').onclick = () => { buildPanel(); panel.hidden = false; };
+
+  // ---- connect --------------------------------------------------------------------------
+  const onOri = e => { if (e.alpha === null) return; got = true; ori = {a:e.alpha, b:e.beta, g:e.gamma}; };
   document.getElementById('pGo').onclick = async () => {
     try {
       if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'){
@@ -1089,17 +1282,22 @@ function phoneMain(code){
     const p = new Peer(PEERCFG);
     p.on('open', () => {
       pc = p.connect('lsduel-' + code, {metadata:{kind:'phone'}, serialization:'json'});
-      pc.on('open', () => { st.textContent = 'Connected! Hold it like the picture and tap Recenter. Swing away.'; document.getElementById('pGo').style.display = 'none'; });
+      pc.on('open', () => {
+        connected = true; sendCal();
+        st.textContent = 'Connected! Hold it like the picture, rest your thumb on the pad, then tap Recenter (or double-tap the pad).';
+        document.getElementById('pGo').style.display = 'none';
+        diag.style.display = 'none';
+      });
       pc.on('data', d => {
         if (d.t === 'buzz' && navigator.vibrate) navigator.vibrate(d.ms);
-        else if (d.t === 'hand') diag.innerHTML = holdDiagram(d.left);
+        else if (d.t === 'hand'){ left = d.left; diag.innerHTML = holdDiagram(left); }
       });
-      pc.on('close', () => { st.textContent = 'Disconnected. Reload to reconnect.'; });
+      pc.on('close', () => { connected = false; st.textContent = 'Disconnected. Reload to reconnect.'; diag.style.display = ''; });
     });
     p.on('error', e => { st.textContent = 'Error: ' + e.type + (e.type === 'peer-unavailable' ? ' — is the game tab still open?' : ''); });
     setTimeout(() => { if (!got) st.textContent += ' (No motion data yet — the page must be https.)'; }, 2500);
   };
-  document.getElementById('pCal').onclick = () => { if (pc && pc.open) pc.send({t:'cal'}); };
+  document.getElementById('pCal').onclick = () => { send({t:'cal'}); flash('Recentered'); };
 }
 
 // =====================================================================================
