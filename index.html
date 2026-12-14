@@ -653,6 +653,7 @@ function setupPhone(c){
     if (d.t === 'o'){
       phone.R = phoneMatrix(d.a, d.b, d.g); phone.last = performance.now();
       phone.t = {x:+d.tx || 0, y:+d.ty || 0, fr:d.fr || 'joy', au:d.au === undefined ? 1 : +d.au};
+      phone.arm = V(clamp(+d.hx || 0, -1, 1), clamp(+d.hy || 0, -1, 1), clamp(+d.hz || 0, -1, 1));   // sensed real-hand movement
       phone.mv = {f:clamp(+d.mf || 0, -1, 1), s:clamp(+d.ms || 0, -1, 1)}; phone.cr = clamp(+d.cr || 0, 0, 1);
       if (!phone.R0) phone.R0 = phone.R;
     }
@@ -737,6 +738,7 @@ function phoneCtrl(){
     const ay = t.fr === 'phone' ? toLocal(R.y) : V(0, 1, 0);
     h = add(h, add(mul(ax, t.x), mul(ay, t.y)));
   }
+  if (phone.arm) h = add(h, phone.arm);   // real hand movement felt by the phone's accelerometer
   return {h, d: dir};
 }
 const usingPhone = () => phoneConn && phone.R && performance.now() - phone.last < 600;
@@ -1112,7 +1114,8 @@ function holdDiagram(left){
 // and is mirrored to the PC so it can be copied from there too.
 const CAL_DEFAULTS = {v:3, range:80, reachL:50, reachR:30, reachU:35, reachD:35, rot:0, invX:false, invY:false, dead:6, curve:1, smooth:30,
   frame:'joy', center:'touch', release:'spring', auto:100, padX:72, padY:55,
-  moveMode:'off', moveGain:100, moveDead:12, steps:true, stepThresh:15, crouchGain:100, swingGate:150, camGain:100};
+  moveMode:'off', moveGain:100, moveDead:12, steps:true, stepThresh:15, crouchGain:100, swingGate:150, camGain:100,
+  armMode:'sensors', armGain:150, armReturn:5, armGate:300};
 const CAL_FIELDS = [
   ['range',  'Thumb travel for full movement', 30, 200, 5, 'px', 'How far your thumb slides to reach the max hand movement.'],
   ['reachL', 'Hand reach: thumb left',  0, 80, 1, 'cm', 'How far your hand (the saber pivot) moves at full thumb travel in each direction.'],
@@ -1140,6 +1143,11 @@ const CAL_FIELDS = [
   ['crouchGain', 'Crouch sensitivity', 0, 300, 10, '%', 'How much dipping down in real life crouches the character. 0 = off.'],
   ['swingGate', 'Ignore movement while swinging faster than', 40, 400, 10, '°/s', 'Saber swings shake the phone. Above this rotation speed, movement is ignored.'],
   ['camGain',  'Camera movement scale', 20, 400, 10, '%', 'Depends on how far the walls are from the camera.'],
+  ['_armHdr', 'Arm reach from sensors', 'header', 'Push your real hand out and the character\'s arm stretches out too, no thumb needed. The phone feels its own movement, so recenter with your arm in your normal relaxed guard.'],
+  ['armMode', 'Arm reach', 'select', [['sensors','Sensors: move your real hand (the thumb pad adds on top)'],['thumb','Thumb pad only']]],
+  ['armGain', 'Arm reach scale', 50, 300, 10, '%', 'How far the character\'s hand moves for each cm your real hand moves.'],
+  ['armReturn', 'Drift correction', 1, 15, 0.5, 's', 'The sensed reach slowly settles back to your guard pose over about this long. Shorter = less drift, but a held reach fades sooner.'],
+  ['armGate', 'Ignore reach while rotating faster than', 100, 800, 25, '°/s', 'Twisting the phone fools the sensor. Above this rotation speed, reach is held where it is.'],
 ];
 function loadCal(){
   try { return migrateCal(JSON.parse(store.get('saber.phonecal') || '{}')); } catch(_){ return {...CAL_DEFAULTS}; }
@@ -1246,6 +1254,7 @@ function phoneMain(code){
     armed:true, steps:[], lastStep:-1e9,
     cam:{on:false, stream:null, video:null, cv:null, cx:null, prev:null, lastT:0, vf:0, vr:0, vu:0, pu:0, fx:0, fy:0, ok:false, err:''},
     out:{f:0, s:0, cr:0}, walking:false, lastMotion:0,
+    arm:{vf:0, vr:0, vu:0, f:0, r:0, u:0},   // sensed hand movement since recenter (m, m/s), player frame
   };
   const sgn = () => left ? -1 : 1;
   function recenterMove(){
@@ -1255,6 +1264,7 @@ function phoneMain(code){
     let f = mul(R.x, -sgn()); f.z = 0;
     if (len(f) < 0.2){ f = V(R.y.x, R.y.y, 0); }   // phone pointing straight at the monitor: use its long axis
     mover.fwd = norm(f); mover.right = norm(cross(mover.fwd, V(0,0,1))); mover.haveBasis = true;
+    mover.arm = {vf:0, vr:0, vu:0, f:0, r:0, u:0};
     mover.vf = mover.vr = mover.vu = mover.pu = 0; mover.cam.vf = mover.cam.vr = mover.cam.pu = 0;
   }
   const toPlayer = e => ({f:dot(e, mover.fwd), r:dot(e, mover.right), u:e.z});
@@ -1296,6 +1306,16 @@ function phoneMain(code){
       mover.armed = false; mover.lastStep = now; mover.steps.push(now);
     }
     mover.steps = mover.steps.filter(t => now - t < 1600);
+    // ---- arm reach: integrate the phone's own movement twice to get where your hand went
+    const A = mover.arm;
+    if (cal.armMode === 'sensors'){
+      if (mover.gyro > cal.armGate){ const k = Math.exp(-dt/0.06); A.vf *= k; A.vr *= k; A.vu *= k; }   // twisting: hold
+      else { A.vf += p.f*dt; A.vr += p.r*dt; A.vu += p.u*dt; }
+      if (now - (mover.lastShake || 0) > 150){ const k = Math.exp(-dt/0.05); A.vf *= k; A.vr *= k; A.vu *= k; }  // still = not moving
+      const leak = Math.exp(-dt/cal.armReturn);
+      const lim = (k, vk, lo, hi) => { const v = (A[k] + A[vk]*dt)*leak; A[k] = clamp(v, lo, hi); if (A[k] !== v) A[vk] = 0; };
+      lim('f', 'vf', -0.25, 0.7); lim('r', 'vr', -0.6, 0.6); lim('u', 'vu', -0.5, 0.6);
+    } else { A.f = A.r = A.u = 0; }
     mover.lastMotion = now;
   }
 
@@ -1395,9 +1415,11 @@ function phoneMain(code){
   }
   window.__mover = {mover, onMotion, updateMove, recenterMove};   // for testing from the console
   function drawMoveDebug(c){
+    c.textAlign = 'left'; c.font = '12px monospace'; c.fillStyle = '#9fb2cc';
+    const A = mover.arm;
+    if (cal.armMode === 'sensors') c.fillText(`arm reach  fwd ${(A.f*100).toFixed(0)}  right ${(A.r*100).toFixed(0)}  up ${(A.u*100).toFixed(0)} cm${mover.gyro > cal.armGate ? ' (twist: held)' : ''}`, 14, innerHeight - 146);
     if (cal.moveMode === 'off') return;
     const o = mover.out, x0 = 14, y0 = innerHeight - 130;
-    c.textAlign = 'left'; c.font = '12px monospace'; c.fillStyle = '#9fb2cc';
     const cam = mover.cam;
     const lines = [
       `move: ${cal.moveMode}${mover.haveBasis ? '' : ' (recenter first!)'}`,
@@ -1426,8 +1448,8 @@ function phoneMain(code){
     updateMove(now);
     if (ori && now - lastSend > 15){
       lastSend = now;
-      const o = mover.out;
-      send({t:'o', a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100, mf:o.f, ms:o.s, cr:o.cr});
+      const o = mover.out, A = mover.arm, ag = cal.armGain/100, r3 = v => Math.round(v*ag*1000)/1000;
+      send({t:'o', a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100, mf:o.f, ms:o.s, cr:o.cr, hx:r3(A.r), hy:r3(A.u), hz:r3(A.f)});
     }
     drawPad(now);
     requestAnimationFrame(loop);
