@@ -69,7 +69,7 @@
 <div id="phone">
   <div class="hilt"></div>
   <canvas id="pad"></canvas>
-  <div id="ptop"><button id="pGo">Connect &amp; ignite</button><button id="pRestart" class="alt">Restart</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button><button id="pMove" class="alt">Move: off</button></div>
+  <div id="ptop"><button id="pGo">Connect &amp; ignite</button><button id="pReady" style="display:none;background:#1f9d55">READY UP</button><button id="pRestart" class="alt">Restart</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button><button id="pMove" class="alt">Move: off</button></div>
   <div id="pst">Hold the phone like the picture: upright like a hilt, side-on to your monitor. Turn rotation lock on.</div>
   <div id="pdiag"></div>
   <div id="pcal" hidden></div>
@@ -216,6 +216,7 @@ const DUMMY_COLORS = ['#3dff7a','#b05cff','#ffd23a','#ff7a2a','#2affea','#ff4fd8
 
 function resetRound(){
   gameTime = 0; over = null; events = []; netEvents = [];
+  if (MATCH.ph === 'done') matchReset();          // after a match: practice rounds again until both are ready for a rematch
   if (gameMode === 'practice' && role === 'solo'){
     const start = V(0,0,2.3);
     fighters = [makeFighter(0, start, 'You', '#3aa0ff', 6, V(0,0,-1))];
@@ -423,6 +424,15 @@ function kill(F, reason){
   if (gameMode === 'duel'){
     const other = fighters[1-F.idx];
     over = {t: other.alive ? `${other.name.toUpperCase()} WINS` : 'NOBODY WINS', r:`${F.name} ${reason}`, at};
+    if (role === 'host' && MATCH.ph === 'warmup') over.t = 'PRACTICE ROUND: ' + over.t;
+    if (role === 'host' && MATCH.ph === 'match'){
+      const rnd = MATCH.wins[0] + MATCH.wins[1] + 1;
+      if (other.alive){
+        MATCH.wins[other.idx]++;
+        over.t = `${other.name.toUpperCase()} WINS ROUND ${rnd}`;
+        if (MATCH.wins[other.idx] >= WIN_ROUNDS){ MATCH.ph = 'done'; over.t = `${other.name.toUpperCase()} WINS THE MATCH ${Math.max(...MATCH.wins)}–${Math.min(...MATCH.wins)}`; over.at = at + 4000; }
+      } else over.t = `ROUND ${rnd}: NOBODY WINS (replayed)`;
+    }
   } else if (F.idx === 0) over = {t:'YOU DIED', r:`You ${reason}`, at};
   else if (fighters.slice(1).every(d => !d.alive)) over = {t:'ROOM CLEARED', r:'Every dummy is down', at};
 }
@@ -777,19 +787,122 @@ function initPeer(){
   });
   peer.on('error', e => {
     if (e.type === 'unavailable-id'){ peer.destroy(); initPeer(); return; }
+    const lm = e.type === 'peer-unavailable' && String(e.message).match(/lsduel-lobby-.*-(\d+)/);
+    if (lm){ if (LB.state === 'probing' && +lm[1] === LB.slot){ LB.probe = null; lobbyClaim(LB.slot); } return; }   // nobody on that spot: wait there
+    if (LB.state === 'joining'){ LB.state = 'idle'; return; }
     netStatus = e.type === 'peer-unavailable' ? 'no game found with that code' : 'network: ' + e.type;
   });
   peer.on('disconnected', () => { try { peer.reconnect(); } catch(_){} });
 }
+// =====================================================================================
+// Public lobby: everyone is paired up with other real players automatically, with no server of
+// our own. A few well-known meeting ids live on the PeerJS broker: if someone is waiting on one,
+// you knock and they hand you their game code; if it's empty, you wait there yourself.
+// =====================================================================================
+const LOBBY_SLOTS = 4;
+const LOBBY_PREFIX = 'lsduel-lobby-' + (new URLSearchParams(location.hash.slice(1)).get('lobby') || 'v1') + '-';
+const LB = {state:'idle', slot:0, peer:null, probe:null, t:0, handing:0, retryAt:0};
+function lobbyWanted(){ return peerReady && role === 'solo' && !(conn && conn.open) && !CR.active && !pendingJoin; }
+function lobbyRelease(){ if (LB.peer){ const p = LB.peer; LB.peer = null; try { p.destroy(); } catch(_){} } if (LB.probe){ try { LB.probe.close(); } catch(_){} LB.probe = null; } }
+function lobbyProbe(k){
+  LB.state = 'probing'; LB.slot = k; LB.t = performance.now();
+  const c = peer.connect(LOBBY_PREFIX + k, {metadata:{kind:'lobby'}, serialization:'json'});
+  LB.probe = c;
+  c.on('data', d => {
+    if (LB.probe !== c) return;
+    if (d.t === 'goto' && lobbyWanted()){ LB.state = 'joining'; LB.t = performance.now(); LB.probe = null; c.close(); netStatus = 'found a real player, joining…'; joinGame(d.code); }
+    else { LB.probe = null; c.close(); lobbyNext(k); }      // busy: try the next meeting spot
+  });
+}
+function lobbyNext(k){ if (k + 1 < LOBBY_SLOTS) lobbyProbe(k + 1); else { LB.state = 'idle'; LB.retryAt = performance.now() + 4000; } }
+// nobody is on spot k: wait there
+function lobbyClaim(k){
+  LB.state = 'claiming'; LB.slot = k; LB.t = performance.now();
+  const lp = new Peer(LOBBY_PREFIX + k, PEERCFG);
+  LB.peer = lp;
+  lp.on('open', () => { if (LB.peer !== lp) return; LB.state = 'waiting'; LB.t = performance.now(); });
+  lp.on('error', e => {
+    if (LB.peer !== lp) return;
+    LB.peer = null; try { lp.destroy(); } catch(_){}
+    // someone took the spot a moment before us: they're waiting there, so knock
+    if (e.type === 'unavailable-id') lobbyProbe(k); else { LB.state = 'idle'; LB.retryAt = performance.now() + 4000; }
+  });
+  lp.on('disconnected', () => { try { lp.reconnect(); } catch(_){} });
+  lp.on('connection', c => c.on('open', () => {
+    const now = performance.now();
+    if (!lobbyWanted() || now < LB.handing){ c.send({t:'busy'}); setTimeout(() => c.close(), 400); return; }
+    LB.handing = now + 10000;            // hold the spot for 10 s while they join our game
+    c.send({t:'goto', code:myCode}); setTimeout(() => c.close(), 1500);
+  }));
+}
+// called a few times a second
+function lobbyTick(){
+  const now = performance.now();
+  if (!lobbyWanted()){
+    if (LB.state !== 'idle' && LB.state !== 'joining'){ lobbyRelease(); LB.state = 'idle'; }
+    if (LB.state === 'joining' && (role === 'guest' || now - LB.t > 12000)) LB.state = 'idle';
+    return;
+  }
+  if (LB.state === 'joining' && now - LB.t > 12000){ LB.state = 'idle'; LB.retryAt = now + 1000; }
+  if (LB.state === 'idle' && now >= LB.retryAt) lobbyProbe(0);
+  // a knock nobody answers (a stale spot): move on
+  if (LB.state === 'probing' && now - LB.t > 6000){ if (LB.probe){ try { LB.probe.close(); } catch(_){} LB.probe = null; } lobbyNext(LB.slot); }
+  if (LB.state === 'claiming' && now - LB.t > 10000){ lobbyRelease(); LB.state = 'idle'; LB.retryAt = now + 2000; }
+  // waiting on a back-up spot: every 20 s go back and check the first ones, so two waiting players find each other
+  if (LB.state === 'waiting' && LB.slot > 0 && now - LB.t > 20000 && now > LB.handing){ lobbyRelease(); LB.state = 'idle'; }
+}
+setInterval(lobbyTick, 300);
+const lobbyText = () => ({probing:'looking for a real player…', claiming:'looking for a real player…', waiting:'waiting for a real player to join…', joining:'found a real player, joining…'})[LB.state] || 'looking for a real player…';
+
+// =====================================================================================
+// Online match: practice rounds until both players press READY UP on their phones, then best of 7
+// (first to 4 round wins). The host keeps score; the guest sees it in the snapshots.
+// =====================================================================================
+const MATCH = {ph:'warmup', ready:[false, false], wins:[0, 0]};
+const WIN_ROUNDS = 4;
+function matchReset(){ MATCH.ph = 'warmup'; MATCH.ready = [false, false]; MATCH.wins = [0, 0]; }
+function toggleReady(who){
+  if (role !== 'host' || MATCH.ph !== 'warmup') return;
+  MATCH.ready[who] = !MATCH.ready[who];
+  const name = who === 0 ? 'Blue' : 'Red';
+  pushMsg(MATCH.ready[who] ? `${name} is READY.` : `${name} is not ready any more.`);
+  if (MATCH.ready[0] && MATCH.ready[1]){
+    MATCH.ph = 'match'; MATCH.wins = [0, 0];
+    resetRound(); pushMsg('Both players ready! Best of 7: first to 4 round wins.');
+  }
+}
+// your phone's Ready button
+function pressReady(){
+  if (role === 'host') toggleReady(0);
+  else if (role === 'guest' && conn && conn.open) conn.send({t:'ready'});
+}
+// heartbeat: a closed tab or lost connection often isn't reported, so 8 s of silence means the other player is gone
+let netLast = 0;
+function peerLeft(){
+  const c = conn; conn = null; try { c && c.close(); } catch(_){}
+  role = 'solo'; matchReset(); goreClear(); latestSnap = null; resetRound();
+  pushMsg('The other player left. Back to the AI while we find someone new.');
+}
+setInterval(() => {
+  if (!conn || role === 'solo') return;
+  if (conn.open) conn.send({t:'hb'});
+  if (performance.now() - netLast > 8000) peerLeft();
+}, 1000);
 function acceptGuest(c){
   if (conn && conn.open){ c.on('open', () => c.close()); return; }
   conn = c;
-  c.on('open', () => { role = 'host'; closeModal(); resetRound(); pushMsg('Friend connected! You are Blue.'); });
+  c.on('open', () => {
+    role = 'host'; netLast = performance.now(); lobbyRelease(); LB.state = 'idle'; matchReset(); gameMode = 'duel';
+    if (!document.getElementById('qr') || phoneConn) closeModal();     // keep the QR code up if your phone isn't in yet
+    resetRound(); pushMsg('A REAL PLAYER joined! You are Blue. Practice rounds until you both press READY UP on your phones.');
+  });
   c.on('data', d => {
+    netLast = performance.now();
     if (d.t === 'c'){ remote.c = d.c; remote.mv = d.mv; }
     else if (d.t === 'r') restartVote('guest');
+    else if (d.t === 'ready') toggleReady(1);
   });
-  c.on('close', () => { if (conn === c){ conn = null; role = 'solo'; resetRound(); pushMsg('Friend left — back to AI.'); } });
+  c.on('close', () => { if (conn === c) peerLeft(); });
 }
 function joinGame(code){
   code = (code||'').trim().toUpperCase().replace(/^LSDUEL-/, '');
@@ -798,12 +911,12 @@ function joinGame(code){
   if (code === myCode){ netStatus = "that's your own code"; return; }
   const c = peer.connect('lsduel-' + code, {metadata:{kind:'duel'}, serialization:'json'});
   netStatus = 'joining ' + code + '...';
-  c.on('open', () => { conn = c; role = 'guest'; latestSnap = null; trailHist = []; closeModal(); netStatus = 'joined ' + code + ' · you are Red'; });
-  c.on('data', d => { if (d.t === 's'){ latestSnap = d.s; d.s.ev.forEach(handleEvent); } });
-  c.on('close', () => { if (conn === c){ conn = null; role = 'solo'; resetRound(); pushMsg('Disconnected from host — back to AI.'); } });
+  c.on('open', () => { conn = c; role = 'guest'; netLast = performance.now(); latestSnap = null; trailHist = []; goreClear(); if (!document.getElementById('qr') || phoneConn) closeModal(); netStatus = 'playing a real player · you are Red'; });
+  c.on('data', d => { if (conn === c) netLast = performance.now(); if (d.t === 's'){ latestSnap = d.s; d.s.ev.forEach(handleEvent); } });
+  c.on('close', () => { if (conn === c) peerLeft(); });
 }
 function setupPhone(c){
-  phoneConn = c; phone.R0 = null;
+  phoneConn = c; phone.R0 = null; phone.mstate = null;
   c.on('open', () => {
     c.send({t:'hand', left:lefty});
     if (pcFinger) c.send({t:'fingerMap', map:pcFinger.map, min:pcFinger.min, quiet:true});
@@ -821,6 +934,7 @@ function setupPhone(c){
     }
     else if (d.t === 'cal') recenterPhone(true);
     else if (d.t === 'restart'){ if (CR.active) crStop(); else restart(); }
+    else if (d.t === 'ready') pressReady();
     else if (d.t === 'phonecal'){
       phone.cal = d.cal;
       const fm = d.cal && d.cal.fingerMap;       // a calibration done on the phone itself gets remembered here too
@@ -967,7 +1081,8 @@ function snapFighter(F){
     fr:s.free ? [...P3(s.free.a), ...P3(s.free.b)] : null,
   };
 }
-const makeSnap = ev => ({f:fighters.map(snapFighter), ts:timeScale, ev, mode:gameMode,
+const makeSnap = ev => ({f:fighters.map(snapFighter), ts:timeScale, ev, mode:gameMode, online:role !== 'solo',
+  mt: role === 'host' ? {ph:MATCH.ph, rd:MATCH.ready, w:MATCH.wins} : null,
   over: over && {t:over.t, r:over.r, cd:Math.max(0, Math.ceil((RESTART_DELAY - (performance.now() - over.at))/1000))}});
 
 // =====================================================================================
@@ -1362,6 +1477,39 @@ function drawHud(S){
     c.fillText(m.s, Wd/2, Hd - 28 - (messages.length-1-k)*20);
   });
   c.globalAlpha = 1;
+  const me = myIdx(), them = 1 - me, mt = S.mt || (role === 'guest' && latestSnap && latestSnap.mt);
+  // who you're up against, over their head: a real person or the AI
+  const foe = S.f[(S.f[me] || {}).fo];
+  if (foe && S.mode !== 'practice' && !(CR.active)){
+    const hv = new THREE.Vector3(foe.p[0], foe.p[1] + 0.32, foe.p[2]).project(camera);
+    if (hv.z < 1 && Math.abs(hv.x) < 1.2 && Math.abs(hv.y) < 1.2){
+      const x = (hv.x + 1)/2*Wd, y = (1 - hv.y)/2*Hd, txt = S.online ? 'REAL PLAYER' : 'AI';
+      c.font = 'bold 15px system-ui'; const w = c.measureText(txt).width + 18;
+      c.fillStyle = S.online ? '#1f9d55e0' : '#4a5568d0'; c.beginPath(); c.roundRect(x - w/2, y - 20, w, 24, 12); c.fill();
+      c.fillStyle = '#fff'; c.fillText(txt, x, y - 3);
+    }
+  }
+  // online: a clear banner, the score, and the ready-up message
+  if (S.online){
+    c.font = 'bold 15px system-ui'; c.fillStyle = '#5dff9b';
+    c.fillText(`ONLINE · VS A REAL PLAYER · you are ${me === 0 ? 'BLUE' : 'RED'}`, Wd/2, 66);
+  } else if (role === 'solo' && S.mode !== 'practice' && !CR.active){
+    c.font = '14px system-ui'; c.fillStyle = '#9fb2cc';
+    c.fillText(`Public lobby: ${lobbyText()} You're playing the AI until someone joins.`, Wd/2, 66);
+  }
+  if (mt){
+    if (mt.ph === 'warmup' && !S.over){
+      c.fillStyle = '#000b'; c.fillRect(0, Hd/2 - 92, Wd, 118);
+      c.fillStyle = '#ffd24a'; c.font = 'bold 30px system-ui'; c.fillText('PRACTICE ROUNDS', Wd/2, Hd/2 - 52);
+      c.fillStyle = '#fff'; c.font = 'bold 22px system-ui'; c.fillText('Press READY UP on your phone to start the best-of-7 match', Wd/2, Hd/2 - 18);
+      c.font = '17px system-ui';
+      c.fillStyle = mt.rd[me] ? '#5dff9b' : '#ff9a6b'; c.fillText(`You: ${mt.rd[me] ? 'READY ✓' : 'not ready'}`, Wd/2 - 110, Hd/2 + 14);
+      c.fillStyle = mt.rd[them] ? '#5dff9b' : '#ff9a6b'; c.fillText(`Opponent: ${mt.rd[them] ? 'READY ✓' : 'not ready'}`, Wd/2 + 110, Hd/2 + 14);
+    } else if (mt.ph !== 'warmup'){
+      c.font = 'bold 20px system-ui'; c.fillStyle = '#fff';
+      c.fillText(`BEST OF 7 · Round ${Math.min(7, mt.w[0] + mt.w[1] + (S.over ? 0 : 1))} · You ${mt.w[me]} – ${mt.w[them]} Opponent`, Wd/2, 92);
+    }
+  }
   if (S.over){
     c.fillStyle = '#000a'; c.fillRect(0, Hd/2-62, Wd, 100);
     c.fillStyle = '#fff'; c.font = 'bold 34px system-ui';
@@ -1405,8 +1553,13 @@ function frame(now){
     if (over && now - over.at > RESTART_DELAY) resetRound();   // auto next round
   }
   render(S, rdt);
+  // tell the phone whether to show its READY UP button
+  if (phoneConn && phoneConn.open && frameNo % 15 === 0){
+    const mt = S && S.mt, st = JSON.stringify(mt && mt.ph === 'warmup' ? {show:true, ready:!!mt.rd[myIdx()]} : {show:false});
+    if (st !== phone.mstate){ phone.mstate = st; phoneConn.send({t:'mstate', ...JSON.parse(st)}); }
+  }
   const ph = phoneConn ? (usingPhone() ? 'phone saber: active' + (phone.mv && (phone.mv.f || phone.mv.s || phone.cr) ? ` · walk ${phone.mv.f.toFixed(1)},${phone.mv.s.toFixed(1)} crouch ${(phone.cr||0).toFixed(1)}` : '') : 'phone saber: connected, no motion data') : 'phone saber: not connected';
-  const who = role === 'guest' ? 'You are RED — online' : role === 'host' ? 'You are BLUE — online vs friend' : gameMode === 'practice' ? 'Practice room' : 'You are BLUE — vs AI';
+  const who = role === 'guest' ? 'You are RED — vs a REAL PLAYER' : role === 'host' ? 'You are BLUE — vs a REAL PLAYER' : gameMode === 'practice' ? 'Practice room' : 'You are BLUE — vs AI (public lobby: ' + lobbyText() + ')';
   stEl.textContent = `${who}\nnet: ${netStatus}\n${ph}`;
   requestAnimationFrame(frame);
 }
@@ -1826,7 +1979,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13o (phone only, gore)';
+const BUILD = 'build 2026-12-13p (lobby + ready up)';
 function phoneMain(code){
   document.body.insertAdjacentHTML('beforeend', `<div id="pbuild" style="position:fixed;right:6px;bottom:4px;font:11px system-ui;color:#55657d;pointer-events:none">${BUILD}</div>`);
   ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');
@@ -2387,6 +2540,12 @@ function phoneMain(code){
         }
         else if (d.t === 'hand'){ left = d.left; diag.innerHTML = holdDiagram(left); recenterMove(); }
         else if (d.t === 'recal'){ recenterMove(); flash('Recentered'); }
+        else if (d.t === 'mstate'){
+          const b = document.getElementById('pReady');
+          b.style.display = d.show ? '' : 'none';
+          b.textContent = d.ready ? 'READY ✓ (tap to undo)' : 'READY UP';
+          b.style.background = d.ready ? '#2a6dff' : '#1f9d55';
+        }
         // from the PC's calibration room
         else if (d.t === 'setMove' && ['off','finger','motion','camera','both'].includes(d.mode)){ cal.moveMode = d.mode; saveCal(); showMoveBtn(); }
         else if (d.t === 'fingerMap'){ cal = sanitizeCal({...cal, fingerMap:d.map, fingerMin:d.min, fingerUseMap:true}); saveCal(); if (!d.quiet) flash('Finger calibration saved'); }
@@ -2398,6 +2557,7 @@ function phoneMain(code){
   };
   document.getElementById('pCal').onclick = () => { recenterMove(); send({t:'cal'}); flash('Recentered'); };
   document.getElementById('pRestart').onclick = () => { send({t:'restart'}); flash('Restart'); };
+  document.getElementById('pReady').onclick = () => { send({t:'ready'}); };
   const moveBtn = document.getElementById('pMove'), MODES = ['off','finger','motion','camera','both'];
   const showMoveBtn = () => moveBtn.textContent = 'Move: ' + cal.moveMode;
   moveBtn.onclick = () => { cal.moveMode = MODES[(MODES.indexOf(cal.moveMode) + 1) % MODES.length]; saveCal(); showMoveBtn(); };
