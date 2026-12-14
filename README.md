@@ -5,7 +5,9 @@ One file: `index.html`. Graphics are placeholders: stick figures with a visible 
 ## Play
 - **On this PC:** double-click `index.html`, or run `powershell -File serve.ps1` and open http://localhost:8123
 - **Controls:** the mouse moves the saber (the edges of the screen swing the blade out to that side). Hold left click to thrust/stab. The wheel sets blade lean (more forward = pointier, less = more of a blocking edge). WASD moves you. R restarts, V toggles a third-person camera.
-- Everything runs in slow motion (slider, default 0.3×). Your saber chases your mouse at a capped speed. That lag is the "Jedi reflexes" part, and it's the same for both players.
+- Game speed defaults to 1×. Drag the slider down for slow-mo, which applies to both players.
+- **Practice room:** a ring of dummies with their sabers frozen in different guards. You face whichever one is nearest. Their blades still block you.
+- When a round ends (or the practice room is cleared), the next one starts automatically after 3 seconds.
 
 ## Online with a friend (P2P, no server to run)
 Click **Invite a friend** and send them the link or the 5-letter code. They click **Join with code**.

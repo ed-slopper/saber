@@ -37,14 +37,15 @@
 <canvas id="hud"></canvas>
 <div id="status"></div>
 <div id="ui">
-  <button id="bAI">Practice vs AI</button>
+  <button id="bAI">Duel vs AI</button>
+  <button id="bPractice">Practice room (dummies)</button>
   <button id="bHost">Invite a friend</button>
   <button id="bJoin">Join with code</button>
   <button id="bPhone">Use phone as saber</button>
   <button id="bReset">Restart round (R)</button>
   <button id="bView">Toggle view (V)</button>
-  <label>Slow-mo speed <input type="range" id="ts" min="0.1" max="1" step="0.05" value="0.3"><span id="tsv">0.30×</span></label>
-  <label>AI reflexes <input type="range" id="aiSkill" min="0" max="1" step="0.1" value="0.5"></label>
+  <label>Game speed (lower = slow-mo) <input type="range" autocomplete="off" id="ts" min="0.1" max="1" step="0.05" value="1"><span id="tsv">1.00×</span></label>
+  <label>AI reflexes <input type="range" autocomplete="off" id="aiSkill" min="0" max="1" step="0.1" value="0.5"></label>
 </div>
 <div id="help">Mouse = move saber · hold left click = thrust/stab · wheel = blade lean · WASD = move · R restart · V view · C recenter phone</div>
 <div id="modal" hidden><div class="box" id="mbox"></div></div>
@@ -152,34 +153,63 @@ const isTorso = p => p === 'lowerTorso' || p === 'upperTorso';
 // =====================================================================================
 let gameTime = 0, lastSdt = MAX_SUB, stepCount = 0;
 let fighters = [], events = [], netEvents = [], over = null;
-let timeScale = 0.3;
+let timeScale = 1;
+let gameMode = 'duel';           // 'duel' (vs AI / friend) or 'practice' (frozen dummies)
+const RESTART_DELAY = 3000;      // ms after a round ends before the next one starts
 
 function basisOf(F){ const f = F.fwd, r = norm(cross(f, UP)); return {r, u:UP, f}; }
 function toWorld(B, o, l){ return add(o, add(add(mul(B.r, l.x), mul(B.u, l.y)), mul(B.f, l.z))); }
 function toLocal(B, o, w){ const d = sub(w, o); return V(dot(d,B.r), dot(d,B.u), dot(d,B.f)); }
 
-function makeFighter(idx, pos, name, color){
-  const F = {idx, pos, fwd:V(0,0,idx?1:-1), name, color, alive:true, pts:[], sticks:[], pose:[], legsUp:2,
-    heart:{a:2, b:1, t:0.55}, wounds:[], headCool:0, death:'',
+// foe: index of the fighter this one faces. guardCtrl: fixed saber pose for practice dummies.
+function makeFighter(idx, pos, name, color, foe, fwd, guardCtrl){
+  const F = {idx, pos, fwd: fwd || V(0,0,idx?1:-1), foe, name, color, alive:true, pts:[], sticks:[], pose:[], legsUp:2,
+    heart:{a:2, b:1, t:0.55}, wounds:[], headCool:0, death:'', dummy: guardCtrl || null,
     saber:{h:V(), v:V(), d:V(0,1,0), dv:V(), held:true, on:true, hand:6, free:null, dropT:0}};
   for (let j=0;j<16;j++) F.pts.push({x:0,y:0,z:0,px:0,py:0,pz:0,j,pa:-1,pb:-1,pt:0,cut:false,ctl:true});
   const B = basisOf(F);
   computePose(F);
-  F.saber.h = toWorld(B, F.pose[1], V(0.15,-0.1,0.3));
-  F.saber.d = norm(toWorld(B, V(), V(0.1,0.6,0.8)));
+  const g = guardCtrl || {h:V(0.15,-0.1,0.3), d:V(0.1,0.6,0.8)};
+  F.saber.h = toWorld(B, F.pose[1], g.h);
+  F.saber.d = norm(toWorld(B, V(), g.d));
   computePose(F);
   F.pts.forEach((p,i) => { const t = F.pose[i]; p.x=p.px=t.x; p.y=p.py=t.y; p.z=p.pz=t.z; });
   for (const [a,b,part] of BASE_STICKS) F.sticks.push({a, b, part, len:dist(F.pose[a], F.pose[b]), prop:true, cool:0});
   return F;
 }
 
+// Frozen saber poses for the practice dummies (local frame: x right, y up, z forward)
+const DUMMY_GUARDS = [
+  {h:V(0.15,0.2,0.3),   d:V(0,1,0.25)},     // blade straight up
+  {h:V(0.1,0.05,0.35),  d:V(-1,0.1,0.25)},  // horizontal block across the chest
+  {h:V(0.15,-0.25,0.3), d:V(0.3,-0.6,0.8)}, // low guard
+  {h:V(0.1,0,0.4),      d:V(0,0.1,1)},      // point straight at you
+  {h:V(0.05,0.35,0.1),  d:V(0.2,0.6,-0.8)}, // raised overhead, back
+  {h:V(0.2,0,0.3),      d:V(-0.7,0.7,0.3)}, // diagonal
+  {h:V(0.25,-0.3,0.1),  d:V(0,-1,0.1)},     // lowered at the side (open target)
+];
+const DUMMY_SPOTS = [V(-2.6,0,0.2), V(-1.7,0,-1.2), V(-0.55,0,-2.0), V(0.7,0,-2.0), V(1.8,0,-1.1), V(2.7,0,0.3), V(0,0,-0.4)];
+const DUMMY_COLORS = ['#3dff7a','#b05cff','#ffd23a','#ff7a2a','#2affea','#ff4fd8','#ff3a3a'];
+
 function resetRound(){
   gameTime = 0; over = null; events = []; netEvents = [];
-  fighters = [makeFighter(0, V(0,0,1.25), 'Blue', '#3aa0ff'), makeFighter(1, V(0,0,-1.25), 'Red', '#ff3a3a')];
+  if (gameMode === 'practice' && role === 'solo'){
+    const start = V(0,0,2.3);
+    fighters = [makeFighter(0, start, 'You', '#3aa0ff', 6, V(0,0,-1))];
+    DUMMY_SPOTS.forEach((p, k) => {
+      const fwd = sub(start, p); fwd.y = 0;
+      fighters.push(makeFighter(k+1, p, `Dummy ${k+1}`, DUMMY_COLORS[k], 0, norm(fwd), DUMMY_GUARDS[k]));
+    });
+    pushMsg('Practice room — slice up the dummies. Walk up to one to face it.');
+  } else {
+    gameMode = 'duel';
+    fighters = [makeFighter(0, V(0,0,2.2), 'Blue', '#3aa0ff', 1), makeFighter(1, V(0,0,-2.2), 'Red', '#ff3a3a', 0)];
+    pushMsg('Round start — fight!');
+  }
   AI.mode = 'guard'; AI.t = 0; AI.next = 0.8; AI.threatT = 0;
-  trailHist = [[],[]];
-  pushMsg('Round start — fight!');
+  trailHist = [];
 }
+const foeOf = F => fighters[F.foe];
 function pushEv(e){ events.push(e); netEvents.push(e); }
 function pushMsg(s){ pushEv({k:'m', s}); }
 const r3 = v => Math.round(v*1000)/1000;
@@ -236,8 +266,13 @@ function kill(F, reason){
   for (const p of F.pts) p.ctl = false;
   dropSaber(F);
   pushMsg(`${F.name} ${reason}.`);
-  const other = fighters[1-F.idx];
-  if (!over) over = {w: other.alive ? other.name : null, r:`${F.name} ${reason}`};
+  if (over) return;
+  const at = performance.now();
+  if (gameMode === 'duel'){
+    const other = fighters[1-F.idx];
+    over = {t: other.alive ? `${other.name.toUpperCase()} WINS` : 'NOBODY WINS', r:`${F.name} ${reason}`, at};
+  } else if (F.idx === 0) over = {t:'YOU DIED', r:`You ${reason}`, at};
+  else if (fighters.slice(1).every(d => !d.alive)) over = {t:'ROOM CLEARED', r:'Every dummy is down', at};
 }
 
 function dropSaber(F){
@@ -419,19 +454,30 @@ function bodyStep(F, dt, ratio){
 function step(dt, ctrls, moves){
   gameTime += dt; stepCount++;
   const ratio = dt/lastSdt; lastSdt = dt;
-  const [A, Bf] = fighters;
-  // always face each other
+  const N = fighters.length;
+  // practice: you face the nearest standing dummy (switch only when another is clearly closer)
+  if (gameMode === 'practice'){
+    const me = fighters[0], hd = F => Math.hypot(F.pos.x-me.pos.x, F.pos.z-me.pos.z);
+    const alive = fighters.slice(1).filter(F => F.alive);
+    const pool = alive.length ? alive : fighters.slice(1);
+    let best = pool[0]; for (const F of pool) if (hd(F) < hd(best)) best = F;
+    const curF = fighters[me.foe];
+    if (!pool.includes(curF) || hd(best) < hd(curF) - 0.3) me.foe = best.idx;
+  }
+  // fighters face their foe (dummies keep their fixed facing)
   for (const F of fighters){
-    const O = fighters[1-F.idx];
-    if (F.alive){ const d = sub(O.pos, F.pos); d.y = 0; if (len(d) > 0.05) F.fwd = norm(d); }
+    if (!F.alive || F.dummy) continue;
+    const d = sub(foeOf(F).pos, F.pos); d.y = 0; if (len(d) > 0.05) F.fwd = norm(d);
   }
   for (const F of fighters) computePose(F);
 
   const prev = fighters.map(F => ({h:{...F.saber.h}, d:{...F.saber.d}}));
-  const order = stepCount%2 ? [0,1] : [1,0];
+  const order = [...Array(N).keys()]; if (stepCount%2) order.reverse();
   for (const i of order){
-    const F = fighters[i], O = fighters[1-i];
-    updateSaber(F, F.alive ? ctrls[i] : null, dt);
+    const F = fighters[i];
+    updateSaber(F, F.alive ? (F.dummy || ctrls[i]) : null, dt);
+    for (const O of fighters){
+    if (O === F) continue;
     if (bladeActive(F) && bladeActive(O)){
       const mine = bladeOf(F.saber.h, F.saber.d), mineP = bladeOf(prev[i].h, prev[i].d), theirs = bladeOf(O.saber.h, O.saber.d);
       const now = segSeg(mine.b, mine.t, theirs.b, theirs.t), was = segSeg(mineP.b, mineP.t, theirs.b, theirs.t);
@@ -445,10 +491,12 @@ function step(dt, ctrls, moves){
         const push = norm(sub(was.c2, was.c1));
         O.saber.dv = add(O.saber.dv, mul(push, clamp(impact*0.6, 0, 3)));
         spark(lerpV(now.c1, now.c2, 0.5), clamp(impact*3, 3, 24)|0, '#cff', -1);
+        break;
       }
     }
+    }
   }
-  for (const i of [0,1]) bladeVsBody(fighters[i], fighters[1-i], prev[i], dt);
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (i !== j) bladeVsBody(fighters[i], fighters[j], prev[i], dt);
 
   for (const F of fighters){
     if (!F.alive) continue;
@@ -458,9 +506,15 @@ function step(dt, ctrls, moves){
     F.pos = add(F.pos, mul(dir, sp*dt));
     const rr = Math.hypot(F.pos.x, F.pos.z); if (rr > ARENA){ F.pos.x *= ARENA/rr; F.pos.z *= ARENA/rr; }
   }
-  if (A.alive && Bf.alive){
+  // keep standing bodies from overlapping (dummies are planted and don't get pushed)
+  for (let i = 0; i < N; i++) for (let j = i+1; j < N; j++){
+    const A = fighters[i], Bf = fighters[j];
+    if (!A.alive || !Bf.alive) continue;
     const d = sub(Bf.pos, A.pos); d.y = 0; const dl = len(d);
-    if (dl < 0.5){ const n = mul(norm(d), (0.5-dl)/2); A.pos = sub(A.pos, n); Bf.pos = add(Bf.pos, n); }
+    if (dl >= 0.5) continue;
+    const n = norm(dl > 1e-4 ? d : V(1,0,0)), gap = 0.5 - dl;
+    const wa = A.dummy ? 0 : 1, wb = Bf.dummy ? 0 : 1; if (!(wa+wb)) continue;
+    A.pos = sub(A.pos, mul(n, gap*wa/(wa+wb))); Bf.pos = add(Bf.pos, mul(n, gap*wb/(wa+wb)));
   }
   for (const F of fighters) bodyStep(F, dt, ratio);
 }
@@ -563,7 +617,7 @@ function joinGame(code){
   if (code === myCode){ netStatus = "that's your own code"; return; }
   const c = peer.connect('lsduel-' + code, {metadata:{kind:'duel'}, serialization:'json'});
   netStatus = 'joining ' + code + '...';
-  c.on('open', () => { conn = c; role = 'guest'; latestSnap = null; trailHist = [[],[]]; closeModal(); netStatus = 'joined ' + code + ' · you are Red'; });
+  c.on('open', () => { conn = c; role = 'guest'; latestSnap = null; trailHist = []; closeModal(); netStatus = 'joined ' + code + ' · you are Red'; });
   c.on('data', d => { if (d.t === 's'){ latestSnap = d.s; d.s.ev.forEach(handleEvent); } });
   c.on('close', () => { if (conn === c){ conn = null; role = 'solo'; resetRound(); pushMsg('Disconnected from host — back to AI.'); } });
 }
@@ -630,7 +684,7 @@ const P3 = p => [r3(p.x), r3(p.y), r3(p.z)];
 function snapFighter(F){
   const s = F.saber;
   return {
-    n:F.name, col:F.color, al:F.alive,
+    n:F.name, col:F.color, al:F.alive, fo:F.foe,
     p:F.pts.flatMap(P3),
     st:F.sticks.flatMap(s => [s.a, s.b, partR(s.part)]),
     cu:F.pts.map((p,i) => p.cut ? i : -1).filter(i => i >= 0),
@@ -640,7 +694,8 @@ function snapFighter(F){
     fr:s.free ? [...P3(s.free.a), ...P3(s.free.b)] : null,
   };
 }
-const makeSnap = ev => ({f:fighters.map(snapFighter), ts:timeScale, over, ev});
+const makeSnap = ev => ({f:fighters.map(snapFighter), ts:timeScale, ev, mode:gameMode,
+  over: over && {t:over.t, r:over.r, cd:Math.max(0, Math.ceil((RESTART_DELAY - (performance.now() - over.at))/1000))}});
 
 // =====================================================================================
 // Rendering (Three.js)
@@ -672,7 +727,9 @@ function pool(make){ const items = []; let used = 0; return {
   get(){ if (used >= items.length){ const m = make(); scene.add(m); items.push(m); } const m = items[used++]; m.visible = true; return m; },
   end(){ for (let i = used; i < items.length; i++) items[i].visible = false; } }; }
 
-const fviews = [0,1].map(i => ({
+const fviews = [];
+const viewOf = i => fviews[i] || (fviews[i] = makeView(i));
+const makeView = i => ({
   limbs: pool(() => new THREE.Mesh(cylGeo, bodyMat)),
   dots: pool(() => new THREE.Mesh(sphGeo, burnMat)),
   head: (() => { const m = new THREE.Mesh(sphGeo, bodyMat); scene.add(m); return m; })(),
@@ -680,8 +737,9 @@ const fviews = [0,1].map(i => ({
   heart: (() => { const m = new THREE.Mesh(sphGeo, heartMat); m.renderOrder = -1; scene.add(m); return m; })(),
   hilt: (() => { const m = new THREE.Mesh(cylGeo, hiltMat); scene.add(m); return m; })(),
   core: (() => { const m = new THREE.Mesh(cylGeo, coreMat); scene.add(m); return m; })(),
-  glow: (() => { const m = new THREE.Mesh(cylGeo, new THREE.MeshBasicMaterial({color:i?0xff3a3a:0x3aa0ff, transparent:true, opacity:0.35, blending:THREE.AdditiveBlending, depthWrite:false})); scene.add(m); return m; })(),
-  light: (() => { const l = new THREE.PointLight(i?0xff3a3a:0x3aa0ff, 1.2, 3); scene.add(l); return l; })(),
+  glow: (() => { const m = new THREE.Mesh(cylGeo, new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, opacity:0.35, blending:THREE.AdditiveBlending, depthWrite:false})); scene.add(m); return m; })(),
+  // only the first two fighters get a real light (keeps the light count fixed, so no shader recompiles)
+  light: i < 2 ? (() => { const l = new THREE.PointLight(0xffffff, 0, 3); scene.add(l); return l; })() : null,
   trail: (() => {
     const g = new THREE.BufferGeometry(), N = 12;
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N*6*3), 3));
@@ -689,7 +747,9 @@ const fviews = [0,1].map(i => ({
     const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({vertexColors:true, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide}));
     m.frustumCulled = false; scene.add(m); return m;
   })(),
-}));
+});
+viewOf(0); viewOf(1);
+function hideView(fv){ fv.limbs.begin(); fv.limbs.end(); fv.dots.begin(); fv.dots.end(); for (const k of ['head','brain','heart','hilt','core','glow','trail']) fv[k].visible = false; if (fv.light) fv.light.intensity = 0; }
 const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), Y = new THREE.Vector3(0,1,0);
 function placeCyl(m, a, b, r){
   tmpA.set(a[0],a[1],a[2]); tmpB.set(b[0],b[1],b[2]);
@@ -707,7 +767,7 @@ sparkGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX
 sparkGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAXP*3), 3));
 const sparkPts = new THREE.Points(sparkGeo, new THREE.PointsMaterial({size:0.025, vertexColors:true, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false}));
 sparkPts.frustumCulled = false; scene.add(sparkPts);
-let particles = [], messages = [], trailHist = [[],[]];
+let particles = [], messages = [], trailHist = [];
 
 function handleEvent(e){
   if (e.k === 'm'){ messages.push({s:e.s, t:performance.now()}); if (messages.length > 5) messages.shift(); }
@@ -722,7 +782,7 @@ function handleEvent(e){
 }
 
 function drawFighter(f, i, isMe){
-  const fv = fviews[i], P = k => [f.p[3*k], f.p[3*k+1], f.p[3*k+2]];
+  const fv = viewOf(i), P = k => [f.p[3*k], f.p[3*k+1], f.p[3*k+2]];
   const fp = isMe && view === 'fp';
   const mat = f.al ? bodyMat : deadMat;
   fv.limbs.begin();
@@ -752,14 +812,16 @@ function drawFighter(f, i, isMe){
   } else if (f.fr){ fv.hilt.visible = true; placeCyl(fv.hilt, f.fr.slice(0,3), f.fr.slice(3), 0.018); }
   else fv.hilt.visible = false;
   const on = s.held && s.on;
-  fv.core.visible = fv.glow.visible = on; fv.light.visible = on; fv.trail.visible = on;
-  const hist = trailHist[i];
+  fv.core.visible = fv.glow.visible = on; fv.trail.visible = on;
+  fv.glow.material.color.set(f.col);
+  if (fv.light){ fv.light.intensity = on ? 1.2 : 0; fv.light.color.set(f.col); }
+  const hist = trailHist[i] || (trailHist[i] = []);
   if (!on){ hist.length = 0; return; }
   const b0 = [s.h[0]+d[0]*0.05, s.h[1]+d[1]*0.05, s.h[2]+d[2]*0.05];
   const t0 = [b0[0]+d[0]*BLADE, b0[1]+d[1]*BLADE, b0[2]+d[2]*BLADE];
   placeCyl(fv.core, b0, t0, 0.009);
   placeCyl(fv.glow, b0, t0, 0.028);
-  fv.light.position.set((b0[0]+t0[0])/2, (b0[1]+t0[1])/2, (b0[2]+t0[2])/2);
+  if (fv.light) fv.light.position.set((b0[0]+t0[0])/2, (b0[1]+t0[1])/2, (b0[2]+t0[2])/2);
   // motion trail ribbon
   hist.unshift([b0, t0]); if (hist.length > 13) hist.pop();
   const pos = fv.trail.geometry.attributes.position.array, col = fv.trail.geometry.attributes.color.array;
@@ -787,8 +849,9 @@ function render(S, rdt){
   if (!S){ renderer.render(scene, camera); drawHud(null); return; }
   const me = myIdx();
   S.f.forEach((f, i) => drawFighter(f, i, i === me));
+  for (let i = S.f.length; i < fviews.length; i++) hideView(fviews[i]);
   // camera
-  const mf = S.f[me], of = S.f[1-me];
+  const mf = S.f[me], of = S.f[mf.fo] || S.f[1-me];
   const eye = new THREE.Vector3(mf.p[0], mf.p[1], mf.p[2]);
   const look = new THREE.Vector3(of.p[6], of.p[7], of.p[8]); // opponent chest
   if (view === 'fp'){
@@ -828,7 +891,8 @@ function drawHud(S){
     c.beginPath(); c.arc(mouse.px, mouse.py, mouse.down ? 11 : 8, 0, Math.PI*2); c.stroke();
   }
   c.fillStyle = '#8fb6ff'; c.font = '13px system-ui';
-  c.fillText(`SLOW-MO ${S.ts.toFixed(2)}×   ·   blade lean ${lean.toFixed(2)}`, Wd/2, 20);
+  const left = S.mode === 'practice' ? `   ·   dummies standing: ${S.f.slice(1).filter(f => f.al).length}/${S.f.length-1}` : '';
+  c.fillText(`SPEED ${S.ts.toFixed(2)}×   ·   blade lean ${lean.toFixed(2)}${left}`, Wd/2, 20);
   const now = performance.now();
   c.font = '15px system-ui';
   messages.forEach((m, k) => {
@@ -840,8 +904,8 @@ function drawHud(S){
   if (S.over){
     c.fillStyle = '#000a'; c.fillRect(0, Hd/2-62, Wd, 100);
     c.fillStyle = '#fff'; c.font = 'bold 34px system-ui';
-    c.fillText(S.over.w ? `${S.over.w.toUpperCase()} WINS` : 'NOBODY WINS', Wd/2, Hd/2-20);
-    c.font = '16px system-ui'; c.fillText(`${S.over.r}. Press R for a rematch.`, Wd/2, Hd/2+12);
+    c.fillText(S.over.t, Wd/2, Hd/2-20);
+    c.font = '16px system-ui'; c.fillText(`${S.over.r}. Next round in ${S.over.cd}…`, Wd/2, Hd/2+12);
   }
 }
 
@@ -865,6 +929,7 @@ function frame(now){
     for (let k = 0; k < n; k++){
       let c1, m1;
       if (role === 'host'){ c1 = remote.c; m1 = remote.mv; }
+      else if (gameMode === 'practice'){ c1 = null; m1 = null; }
       else { const a = aiThink(fighters[1], fighters[0], sdt); c1 = a.c; m1 = a.mv; }
       step(sdt, [myC, c1], [mv, m1]);
     }
@@ -873,10 +938,11 @@ function frame(now){
     S = makeSnap(ev);
     if (role === 'host' && conn && conn.open && frameNo % 2 === 0) conn.send({t:'s', s:makeSnap(netEvents.splice(0))});
     if (role !== 'host') netEvents.length = 0;
+    if (over && now - over.at > RESTART_DELAY) resetRound();   // auto next round
   }
   render(S, rdt);
   const ph = phoneConn ? (usingPhone() ? 'phone saber: active' : 'phone saber: connected, no motion data') : 'phone saber: not connected';
-  const who = role === 'guest' ? 'You are RED — online' : role === 'host' ? 'You are BLUE — online vs friend' : 'You are BLUE — vs AI';
+  const who = role === 'guest' ? 'You are RED — online' : role === 'host' ? 'You are BLUE — online vs friend' : gameMode === 'practice' ? 'Practice room' : 'You are BLUE — vs AI';
   stEl.textContent = `${who}\nnet: ${netStatus}\n${ph}`;
   requestAnimationFrame(frame);
 }
@@ -890,7 +956,9 @@ function closeModal(){ modal.hidden = true; }
 const baseUrl = () => location.href.split('#')[0];
 const isHttps = () => location.protocol === 'https:';
 function qrSvg(text){ if (typeof qrcode === 'undefined') return ''; const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag(4, 2); }
-document.getElementById('bAI').onclick = () => { if (conn){ try { conn.close(); } catch(_){} conn = null; } role = 'solo'; resetRound(); };
+function leaveOnline(){ if (conn){ const c = conn; conn = null; try { c.close(); } catch(_){} } role = 'solo'; }
+document.getElementById('bAI').onclick = () => { leaveOnline(); gameMode = 'duel'; resetRound(); };
+document.getElementById('bPractice').onclick = () => { leaveOnline(); gameMode = 'practice'; resetRound(); };
 document.getElementById('bHost').onclick = () => {
   if (!peerReady){ openModal('<p>Still connecting to the matchmaking broker… try again in a second.</p>'); return; }
   const link = baseUrl() + '#join=' + myCode;
