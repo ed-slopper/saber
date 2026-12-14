@@ -644,7 +644,7 @@ function setupPhone(c){
   c.on('data', d => {
     if (d.t === 'o'){
       phone.R = phoneMatrix(d.a, d.b, d.g); phone.last = performance.now();
-      phone.t = {x:+d.tx || 0, y:+d.ty || 0, fr:d.fr || 'phone', au:d.au === undefined ? 1 : +d.au};
+      phone.t = {x:+d.tx || 0, y:+d.ty || 0, fr:d.fr || 'joy', au:d.au === undefined ? 1 : +d.au};
       if (!phone.R0) phone.R0 = phone.R;
     }
     else if (d.t === 'cal') recenterPhone();
@@ -713,13 +713,15 @@ function phoneCtrl(){
   // an earth-space vector → the phone's recenter-pose frame → player frame (X right, Y up, Z back) → game local (z forward)
   const toLocal = e => { const w = V(dot(R0.x, e), dot(R0.y, e), dot(R0.z, e)); return V(-s*w.z, w.y, -s*w.x); };
   const dir = norm(toLocal(R.y));                      // phone's long axis = blade direction
-  const t = phone.t || {x:0, y:0, fr:'phone', au:1};
+  const t = phone.t || {x:0, y:0, fr:'joy', au:1};
   const au = t.au;
   let h = V(s*0.12 + dir.x*0.25*au, -0.1 + dir.y*0.25*au, 0.22 + Math.max(0, dir.z)*0.22*au);
   // thumb pad: moves the hand (the saber's pivot). x = toward the phone's right edge, y = toward its top.
   if (t.x || t.y){
-    const ax = t.fr === 'fixed' ? V(0, 0, -s) : toLocal(R.x);   // fixed: across = forward/back
-    const ay = t.fr === 'fixed' ? V(0, 1, 0)  : toLocal(R.y);   // fixed: along = up/down
+    // joy: thumb across = left/right, along = up/down (like a joystick, whatever way the phone faces)
+    // fixed: across = forward/back, along = up/down.  phone: axes turn with the phone.
+    const ax = t.fr === 'joy' ? V(1, 0, 0) : t.fr === 'fixed' ? V(0, 0, -s) : toLocal(R.x);
+    const ay = t.fr === 'phone' ? toLocal(R.y) : V(0, 1, 0);
     h = add(h, add(mul(ax, t.x), mul(ay, t.y)));
   }
   return {h, d: dir};
@@ -1093,8 +1095,8 @@ function holdDiagram(left){
 // =====================================================================================
 // Thumb-pad calibration. Lives on the phone (localStorage), is copied/pasted as JSON,
 // and is mirrored to the PC so it can be copied from there too.
-const CAL_DEFAULTS = {v:1, range:80, gain:25, rot:0, invX:false, invY:false, dead:6, curve:1, smooth:30,
-  frame:'phone', center:'touch', release:'spring', auto:100, padX:72, padY:55};
+const CAL_DEFAULTS = {v:2, range:80, gain:25, rot:0, invX:false, invY:false, dead:6, curve:1, smooth:30,
+  frame:'joy', center:'touch', release:'spring', auto:100, padX:72, padY:55};
 const CAL_FIELDS = [
   ['range',  'Thumb travel for full movement', 30, 200, 5, 'px', 'How far your thumb slides to reach the max hand movement.'],
   ['gain',   'Hand movement at full travel', 0, 60, 1, 'cm', 'How far the saber pivot (your hand) moves at full thumb travel.'],
@@ -1104,14 +1106,20 @@ const CAL_FIELDS = [
   ['dead',   'Deadzone', 0, 40, 1, '%', 'Small thumb wobbles inside this are ignored.'],
   ['curve',  'Response curve', 0.5, 3, 0.1, '', '1 = linear. Above 1 = finer near the center, faster at the edge.'],
   ['smooth', 'Smoothing', 0, 90, 5, '%', 'Higher = steadier but laggier.'],
-  ['frame',  'Thumb directions', 'select', [['phone','Move with the phone (tilt the phone, the slide turns too)'],['fixed','Fixed: along = up/down, across = forward/back']]],
+  ['frame',  'Thumb directions', 'select', [['joy','Joystick: left/right = left/right, up/down = up/down'],['phone','Move with the phone (tilt the phone, the slide turns too)'],['fixed','Fixed: along = up/down, across = forward/back']]],
   ['center', 'Center point', 'select', [['touch','Wherever my thumb lands'],['pad','The middle of the pad circle']]],
   ['release','When thumb lifts', 'select', [['spring','Hand springs back to center'],['hold','Hand stays where I left it']]],
   ['auto',   'Automatic reach from tilt', 0, 100, 5, '%', 'The hand also moves on its own based on where the blade points. 0 = thumb only.'],
   ['padX',   'Pad position across the screen', 10, 90, 1, '%', 'Mirrored automatically in left-handed mode.'],
   ['padY',   'Pad position down the screen', 10, 90, 1, '%', ''],
 ];
-function loadCal(){ try { return {...CAL_DEFAULTS, ...JSON.parse(store.get('saber.phonecal') || '{}')}; } catch(_){ return {...CAL_DEFAULTS}; } }
+function loadCal(){
+  try {
+    const saved = JSON.parse(store.get('saber.phonecal') || '{}');
+    if (!(saved.v >= 2)) delete saved.frame;   // v1 defaulted to "move with the phone"; joystick is the new default
+    return sanitizeCal({...CAL_DEFAULTS, ...saved});
+  } catch(_){ return {...CAL_DEFAULTS}; }
+}
 function sanitizeCal(obj){
   const out = {...CAL_DEFAULTS};
   for (const f of CAL_FIELDS){
