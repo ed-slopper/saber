@@ -1023,7 +1023,7 @@ function acceptGuest(c){
   });
   c.on('data', d => {
     netLast = performance.now();
-    if (d.t === 'c'){ remote.c = d.c; remote.mv = d.mv; }
+    if (d.t === 'c'){ remote.c = d.c; remote.mv = d.mv; remote.ml = d.ml === undefined ? -1 : clamp(+d.ml, -1, 1); }
     else if (d.t === 'r') restartVote('guest');
     else if (d.t === 'ready') toggleReady(1);
     else if (d.t === 'name'){ remoteName = cleanName(d.n) || 'Opponent'; if (fighters[1]) fighters[1].name = remoteName; }
@@ -1055,6 +1055,7 @@ function setupPhone(c){
     if (d.t === 'o'){
       phone.R = phoneMatrix(d.a, d.b, d.g); phone.last = performance.now();
       phone.t = {x:+d.tx || 0, y:+d.ty || 0, fr:d.fr || 'joy', au:d.au === undefined ? 1 : +d.au};
+      phone.ml = d.ml === undefined ? -1 : clamp(+d.ml, -1, 1);   // your phone's mic level (-1 = mic off)
       phone.mv = {f:clamp(+d.mf || 0, -1, 1), s:clamp(+d.ms || 0, -1, 1)};
       phone.fj = Array.isArray(d.fj) && d.fj.length === 5 ? d.fj.map(x => clamp(+x || 0, -1, 1)) : null;   // raw finger-camera reading
       phone.cr = clamp(+d.cr || 0, 0, 1);
@@ -1216,7 +1217,8 @@ function snapFighter(F){
     fr2:F.saber2 && F.saber2.free ? [...P3(F.saber2.free.a), ...P3(F.saber2.free.b)] : null,
   };
 }
-const makeSnap = ev => ({f:fighters.map(snapFighter), ts:timeScale, ev, mode:gameMode, online:role !== 'solo',
+const myMicLvl = () => usingPhone() && phone.ml !== undefined ? phone.ml : -1;
+const makeSnap = ev => ({f:fighters.map(snapFighter), ts:timeScale, ev, mode:gameMode, online:role !== 'solo', vl:role === 'host' ? myMicLvl() : -1,
   mt: matchOn() ? {ph:MATCH.ph, rd:MATCH.ready, w:MATCH.wins} : null,
   over: over && {t:over.t, r:over.r, cd:Math.max(0, Math.ceil((RESTART_DELAY - (performance.now() - over.at))/1000))}});
 
@@ -1268,7 +1270,7 @@ const streakMat = new THREE.MeshBasicMaterial({color:0x0a0607});
 // robes: cloth capes and hoods
 const robeMats = {
   light: new THREE.MeshStandardMaterial({color:0x4e3524, roughness:0.95, side:THREE.DoubleSide}),
-  dark:  new THREE.MeshStandardMaterial({color:0x0e0d10, roughness:0.9, side:THREE.DoubleSide}),
+  dark:  new THREE.MeshStandardMaterial({color:0x7a2430, roughness:0.85, emissive:0x220609, side:THREE.DoubleSide}),
   dead:  new THREE.MeshStandardMaterial({color:0x2a2420, roughness:1, side:THREE.DoubleSide}),
 };
 // a hood: part of a sphere, open at the front
@@ -1349,7 +1351,7 @@ const emberMat = new THREE.MeshBasicMaterial({color:0xff6a1a, transparent:true, 
 // clothing: dark grey tinted with the fighter's team color
 const DARK_COL = '#ff3a3a';      // the red duelist gets the scary dark look
 function suitMats(col){
-  const c = col === DARK_COL ? new THREE.Color(0x151317) : new THREE.Color(0x30343b).lerp(new THREE.Color(col), 0.3);
+  const c = col === DARK_COL ? new THREE.Color(0x4d4452) : new THREE.Color(0x30343b).lerp(new THREE.Color(col), 0.3);
   return {live:new THREE.MeshStandardMaterial({color:c, roughness:0.82}), dead:new THREE.MeshStandardMaterial({color:c.clone().multiplyScalar(0.45), roughness:0.95})};
 }
 const tmpM4 = new THREE.Matrix4(), vX = new THREE.Vector3(), vY = new THREE.Vector3(), vZ = new THREE.Vector3();
@@ -1755,10 +1757,28 @@ function drawHud(S, meArg, x0 = 0, part = 0){
 }
 // ---- corner panel: what the phone is sending right now -----------------------------------
 let showInputs = store.get('saber.inputs') !== '0';
-// voice levels for the panel: your phone mic and the other player's voice
+// voice levels for the panel: your phone mic and the other player's voice. Read from the connection's own
+// stats (incoming audio level), which works without the page ever being clicked and for network audio
+// (Web Audio would need a click first, and Chrome feeds it silence for a remote stream).
+const VLEVEL = {me:0, them:0, meOk:false, themOk:false};
+async function callLevel(call){
+  const pc = call && call.peerConnection; if (!pc) return null;
+  let lv = null;
+  try { (await pc.getStats()).forEach(r => { if ((r.type === 'inbound-rtp' || r.type === 'track') && (r.kind === 'audio' || r.mediaType === 'audio') && typeof r.audioLevel === 'number') lv = Math.max(lv || 0, r.audioLevel); }); } catch(_){}
+  return lv;
+}
+setInterval(async () => {
+  for (const [key, call] of [['me', VOICE.micCall], ['them', VOICE.inCall]]){
+    const lv = await callLevel(call);
+    VLEVEL[key + 'Ok'] = lv !== null;
+    const v = lv === null ? 0 : clamp(Math.sqrt(lv)*1.6, 0, 1);       // speech is quiet on this scale: stretch it
+    VLEVEL[key] = Math.max(v, VLEVEL[key]*0.6);
+  }
+}, 120);
 const VMETER = {ac:null};
 function micLevel(stream, key){
   if (!stream) return -1;
+  if (VLEVEL[key + 'Ok']) return VLEVEL[key];          // live level from the connection
   try {
     let m = VMETER[key];
     if (!m || m.s !== stream){
@@ -1844,8 +1864,10 @@ function drawPhoneInputs(c, Hd){
   c.fillStyle = '#c58cff'; c.fillRect(fx + fs + 8, fy + fs - cr*fs*2, 6, cr*fs*2);
   c.fillStyle = '#9fb0c8'; c.fillText(on ? 'finger: walking' : 'finger (walk)', fx, H - 8);
   if (curSlot === 1){   // voice: your mic, and the other player's
-    drawMicMeter(c, 312, 26, 70, micLevel(VOICE.mic, 'me'), 'you', '#2fe07a');
-    drawMicMeter(c, 346, 26, 70, micLevel(VOICE.inCall ? VOICE.el.srcObject : null, 'them'), role === 'solo' ? 'them' : (remoteName || 'them').slice(0, 7), '#ff8a5a');
+    // levels measured on each player's own phone (works without the PC ever playing or clicking anything)
+    const them = role === 'host' ? (remote.ml === undefined ? -1 : remote.ml) : role === 'guest' ? (latestSnap && latestSnap.vl !== undefined ? latestSnap.vl : -1) : -1;
+    drawMicMeter(c, 312, 26, 70, myMicLvl(), 'you', '#2fe07a');
+    drawMicMeter(c, 346, 26, 70, them, role === 'solo' ? 'them' : (remoteName || 'them').slice(0, 7), '#ff8a5a');
   }
   c.restore();
 }
@@ -1922,7 +1944,7 @@ function frame(now){
   const myC = localCtrl(); { const o = offCtrl(3); if (o) myC.c2 = o; }
   let S;
   if (role === 'guest'){
-    if (conn && conn.open) conn.send({t:'c', c:myC, mv});
+    if (conn && conn.open) conn.send({t:'c', c:myC, mv, ml:myMicLvl()});
     S = latestSnap;
   } else {
     AI.skill = +document.getElementById('aiSkill').value;
@@ -2432,7 +2454,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13y (iPhone mic fix)';
+const BUILD = 'build 2026-12-13z (mic meter + brighter robe)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
@@ -2839,7 +2861,7 @@ function phoneMain(code){
       lastSend = now;
       const o = mover.out;
       const FF = cal.moveMode === 'finger' && mover.cam.finger, q = v => Math.round(v*1000)/1000;
-      send({t:'o', a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100, mf:o.f, ms:o.s, cr:o.cr,
+      send({t:'o', ml:window.__micLvl === undefined ? -1 : Math.round(window.__micLvl*100)/100, a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100, mf:o.f, ms:o.s, cr:o.cr,
         fj: FF ? [q(FF.jx), q(FF.jy), q(FF.frac), q(FF.mdark), FF.on ? 1 : 0] : null});
     }
     drawPad(now);
@@ -3040,6 +3062,16 @@ function phoneMain(code){
     const micNote = t => { const el = document.getElementById('pmicnote'); el.textContent = t; el.hidden = !t; };
     const gotMic = s => {
       micStream = s; micStream.getAudioTracks().forEach(t => t.enabled = micOn);
+      try {
+        const ac = window.__micAC, an = ac.createAnalyser(); an.fftSize = 512; ac.createMediaStreamSource(s).connect(an);
+        const buf = new Uint8Array(512); window.__micLvl = 0;
+        setInterval(() => {
+          if (ac.state === 'suspended') ac.resume().catch(() => {});
+          an.getByteTimeDomainData(buf); let sum = 0; for (const v of buf){ const x = (v - 128)/128; sum += x*x; }
+          const lv = micOn ? clamp(Math.sqrt(sum/buf.length)*6, 0, 1) : 0;
+          window.__micLvl = Math.max(lv, window.__micLvl*0.75);
+        }, 50);
+      } catch(_){ window.__micLvl = 0; }
       if (!micCall || !micCall.open) micCall = p.call('lsduel-' + code, micStream, {metadata:{kind:'mic'}});
       micNote(''); flash('Mic on'); showMic();
     };
@@ -3048,6 +3080,8 @@ function phoneMain(code){
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ micNote(micHelp(null)); return; }
       micBtn.textContent = '🎤 Asking…';
       window.__micWanted = true;
+      // made right in the tap, so iPhone lets it run; it measures the mic level for the PC's meter
+      try { if (!window.__micAC) window.__micAC = new (window.AudioContext || window.webkitAudioContext)(); window.__micAC.resume(); } catch(_){}
       try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch(_){}
       navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}})
         .catch(e => (e && (e.name === 'OverconstrainedError' || e.name === 'TypeError')) ? navigator.mediaDevices.getUserMedia({audio:true}) : Promise.reject(e))
