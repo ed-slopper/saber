@@ -1232,7 +1232,7 @@ const CAL_FIELDS = [
   ['crouchGain', 'Crouch sensitivity', 0, 300, 10, '%', 'How much dipping down in real life crouches the character. 0 = off.'],
   ['swingGate', 'Ignore movement while swinging faster than', 40, 400, 10, '°/s', 'Saber swings shake the phone. Above this rotation speed, movement is ignored.'],
   ['camGain',  'Camera movement scale', 20, 400, 10, '%', 'Depends on how far the walls are from the camera.'],
-  ['_fingerHdr', 'Finger joystick (back camera)', 'header', 'Rest your index finger on the back camera to walk (on phones with several back lenses, the main one; the red grid shows when it sees your finger). Lift it off to stop. Slide it toward one edge of the lens to steer that way. Keep the lens uncovered when you pick this mode, so it can learn what "uncovered" looks like.'],
+  ['_fingerHdr', 'Finger joystick (back camera)', 'header', 'Press a finger on the back camera like a joystick: the darker part of the image is where your finger presses, and you walk that way. Lift it off to stop. Keep the lens uncovered when you pick this mode, so it can learn what "uncovered" looks like.'],
   ['fingerFull', 'Finger fully over the lens', 'select', [['forward','Walk forward'],['stop','Stand still (only steer by sliding)']]],
   ['fingerMin', 'How much of the lens counts as "finger on"', 5, 80, 5, '%', 'Lower = more sensitive.'],
   ['fingerRot', 'Rotate finger directions', 'select', [['0','0°'],['90','90°'],['180','180°'],['270','270°']]],
@@ -1266,7 +1266,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13c (back camera)';
+const BUILD = 'build 2026-12-13d (darkness joystick)';
 function phoneMain(code){
   document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;right:6px;bottom:4px;font:11px system-ui;color:#55657d;pointer-events:none">${BUILD}</div>`);
   ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');
@@ -1414,8 +1414,10 @@ function phoneMain(code){
     const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
     const back = cams.filter(d => /back|rear|environment|world/i.test(d.label) && !/front/i.test(d.label));
     // prefer the main lens ("Back Camera") over ultra wide / telephoto / dual / triple
+    // the camera we were wrongly given, so we can avoid it when the names don't help
+    const frontId = s && s.getVideoTracks()[0] && s.getVideoTracks()[0].getSettings ? s.getVideoTracks()[0].getSettings().deviceId : null;
     const pick = back.find(d => /^back camera$/i.test(d.label.trim())) || back.find(d => !/ultra|tele|dual|triple|wide/i.test(d.label)) || back[0]
-      || (cams.length > 1 ? cams[cams.length - 1] : null);
+      || cams.find(d => d.deviceId && d.deviceId !== frontId && !/front|face ?time|selfie/i.test(d.label));
     if (pick){
       if (s) s.getTracks().forEach(t => t.stop());
       return await gum({deviceId:{exact:pick.deviceId}});
@@ -1431,6 +1433,8 @@ function phoneMain(code){
       c.stream = await openBackCamera();
       const tr = c.stream.getVideoTracks()[0];
       c.label = (tr && tr.label) || '?';
+      const st = tr && tr.getSettings ? tr.getSettings() : {};
+      c.front = st.facingMode === 'user' || /front|face ?time|selfie/i.test(c.label);
       c.video = document.createElement('video');
       c.video.setAttribute('playsinline', ''); c.video.muted = true; c.video.srcObject = c.stream;
       await c.video.play();
@@ -1482,18 +1486,20 @@ function phoneMain(code){
     c.pu = (c.pu + c.vu*dtc)*Math.exp(-dtc/4);
   }
 
-  // ---- finger joystick: is a finger over the back camera, and where? ----------------------
-  // The image is cut into an 8x6 grid. A cell is "covered" when it is flat (a finger on the lens is a
-  // blur) and either much darker than it was uncovered or skin-red (light shining through the finger).
+  // ---- finger joystick on the back camera -------------------------------------------------
+  // The darker a part of the image, the more your finger is pressing there. The darkness-weighted
+  // center of the image is the joystick: you walk toward the side you press. The image is an 8x6
+  // grid; each cell is compared both with how bright it was uncovered (learned while the finger is
+  // off) and with the brightest cell in the same frame (the phone brightens a covered lens over time).
   function fingerStep(now){
     const c = mover.cam;
     if (!c.on || c.video.readyState < 2) return;
-    const W = 64, H = 48, GX = 8, GY = 6, CW = W/GX, CH = H/GY;
+    const W = 64, H = 48, GX = 8, GY = 6, CW = W/GX, CH = H/GY, N = GX*GY;
     c.cx.drawImage(c.video, 0, 0, W, H);
     const d = c.cx.getImageData(0, 0, W, H).data;
-    if (!c.base) c.base = new Float32Array(GX*GY).fill(-1);
-    const grid = [];
-    let n = 0, sx = 0, sy = 0;
+    if (!c.base) c.base = new Float32Array(N).fill(-1);
+    const lum = new Float32Array(N), cov = [];
+    let n = 0, lmax = 1;
     for (let gy = 0; gy < GY; gy++) for (let gx = 0; gx < GX; gx++){
       let r = 0, g = 0, b = 0, l2 = 0;
       for (let y = gy*CH; y < (gy+1)*CH; y++) for (let x = gx*CW; x < (gx+1)*CW; x++){
@@ -1501,34 +1507,47 @@ function phoneMain(code){
         r += d[i]; g += d[i+1]; b += d[i+2]; l2 += L*L;
       }
       const k = CW*CH; r /= k; g /= k; b /= k;
-      const lum = r*0.3 + g*0.59 + b*0.11, sd = Math.sqrt(Math.max(0, l2/k - lum*lum));
-      const ci = gy*GX + gx, base = c.base[ci];
-      const flat = sd < 12, dark = base > 0 ? lum < base*0.45 || lum < 18 : lum < 18, red = r > 40 && r > g*1.45 && r > b*1.3;
-      const cov = flat && (dark || red);
-      if (!cov) c.base[ci] = base < 0 ? lum : base + (lum - base)*0.05;   // learn what this cell looks like uncovered
-      grid.push(cov);
-      if (cov){ n++; sx += (gx + 0.5)/GX*2 - 1; sy += (gy + 0.5)/GY*2 - 1; }
+      const ci = gy*GX + gx, L = r*0.3 + g*0.59 + b*0.11, sd = Math.sqrt(Math.max(0, l2/k - L*L)), base = c.base[ci];
+      lum[ci] = L; lmax = Math.max(lmax, L);
+      // covered = a blur (a finger on the lens is out of focus) that is dark, or skin-red from light through the finger
+      const v = sd < 14 && ((base > 0 ? L < base*0.5 : false) || L < 22 || (r > 40 && r > g*1.45 && r > b*1.3));
+      cov.push(v); if (v) n++;
     }
-    const frac = n/(GX*GY), was = c.finger && c.finger.on;
-    const on = frac >= cal.fingerMin/100*(was ? 0.6 : 1);   // a little hysteresis so it doesn't flicker
-    c.finger = {on, frac, cx: n ? sx/n : 0, cy: n ? sy/n : 0, grid};
+    const frac = n/N, was = c.finger && c.finger.on;
+    const on = frac >= cal.fingerMin/100*(was ? 0.6 : 1);   // hysteresis so it doesn't flicker
+    // darkness of every cell (0..1) and the darkness-weighted center
+    const dark = new Float32Array(N);
+    let sw = 0, sx = 0, sy = 0;
+    for (let ci = 0; ci < N; ci++){
+      const base = c.base[ci] > 0 ? c.base[ci] : lmax;
+      const vsBase = clamp(1 - lum[ci]/Math.max(base, 1), 0, 1), vsFrame = clamp(1 - lum[ci]/lmax, 0, 1);
+      const w = Math.pow(0.5*vsBase + 0.5*vsFrame, 2);
+      dark[ci] = w; sw += w;
+      sx += w*(((ci % GX) + 0.5)/GX*2 - 1); sy += w*((Math.floor(ci/GX) + 0.5)/GY*2 - 1);
+      if (!on && !cov[ci]) c.base[ci] = c.base[ci] < 0 ? lum[ci] : c.base[ci] + (lum[ci] - c.base[ci])*0.05;   // learn "uncovered"
+    }
+    let jx = sw > 1e-3 ? sx/sw : 0, jy = sw > 1e-3 ? -sy/sw : 0;   // joystick: +x = image right, +y = image up
+    const P = c.finger || {jx:0, jy:0};
+    const k = on ? 0.35 : 1;                                        // smooth while pressed
+    jx = P.jx + (jx - P.jx)*k; jy = P.jy + (jy - P.jy)*k;
+    c.finger = {on, frac, jx, jy, dark, cov};
     c.ok = true;
   }
   function fingerWalk(){
     const F = mover.cam.finger;
     if (!F || !F.on) return {f:0, s:0};
-    // image: x right, y down. Up in the image = forward, left/right = strafe (rotate/flip in Calibrate).
-    let x = F.cx, y = -F.cy;
+    let x = F.jx, y = F.jy;
     if (cal.fingerFlip) x = -x;
     const a = (+cal.fingerRot)*Math.PI/180, ca = Math.cos(a), sa = Math.sin(a);
     [x, y] = [x*ca - y*sa, x*sa + y*ca];
-    // the finger sits where the covered area is; the uncovered side is where it slid away from
-    const off = Math.hypot(x, y)*cal.fingerSteer/100*2.2, full = F.frac > 0.85 || off < 0.25;
-    let f, s;
-    if (full){ if (cal.fingerFull === 'stop') return {f:0, s:0}; f = 1; s = 0; }
-    else { const m = Math.hypot(x, y); f = y/m; s = x/m; if (cal.fingerFull === 'forward' && off < 1){ f = f*off + (1 - off); s *= off; const mm = Math.hypot(f, s); f /= mm; s /= mm; } }
+    // how far the dark spot is off-center: ~0.6 is pressing right at an edge
+    const m = Math.hypot(x, y), stick = Math.min(1, m/0.45*cal.fingerSteer/100);
     const g = Math.min(1, cal.moveGain/100);
-    return {f: f*g, s: s*g};
+    if (stick < 0.2){                                               // pressing evenly over the whole lens
+      return cal.fingerFull === 'stop' ? {f:0, s:0} : {f:g, s:0};
+    }
+    const sp = g*Math.min(1, 0.35 + stick);                         // press harder to one side = faster
+    return {f: y/m*sp, s: x/m*sp};
   }
   function updateMove(now){
     const mode = cal.moveMode;
@@ -1583,7 +1602,14 @@ function phoneMain(code){
     if (cal.moveMode === 'finger'){
       const F = cam.finger, o2 = mover.out;
       c.fillText(cam.err || (!cam.on ? 'back camera starting…' : F ? `[${cam.label}] finger ${F.on ? 'ON' : 'off'}  covered ${(F.frac*100).toFixed(0)}%  walk f ${o2.f.toFixed(2)} s ${o2.s.toFixed(2)}` : 'waiting for camera…'), x0, y0);
-      if (F){ const gs = 9; for (let i = 0; i < F.grid.length; i++){ c.fillStyle = F.grid[i] ? '#ff5a6e' : '#1d2c44'; c.fillRect(x0 + (i % 8)*gs, y0 + 10 + Math.floor(i/8)*gs, gs - 1, gs - 1); } }
+      if (cam.front){ c.fillStyle = '#ff5a6e'; c.fillText('This is the SELFIE camera. Tell Claude the name in [brackets].', x0, y0 - 16); }
+      if (F){
+        // darkness map: brighter red = darker there = where the finger presses. Blue dot = the joystick.
+        const gs = 11;
+        for (let i = 0; i < F.dark.length; i++){ const v = F.dark[i]; c.fillStyle = F.cov[i] ? `rgb(${80 + v*175},40,60)` : `rgb(${29 + v*120},44,68)`; c.fillRect(x0 + (i % 8)*gs, y0 + 10 + Math.floor(i/8)*gs, gs - 1, gs - 1); }
+        const mx = x0 + 4*gs, my = y0 + 10 + 3*gs;
+        c.fillStyle = F.on ? '#5fb0ff' : '#5f6f86'; c.beginPath(); c.arc(mx + F.jx*4*gs, my - F.jy*3*gs, 4, 0, 7); c.fill();
+      }
     } else {
     const lines = [
       `move: ${cal.moveMode}${mover.haveBasis ? '' : ' (recenter first!)'}`,
