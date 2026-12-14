@@ -1056,6 +1056,7 @@ function setupPhone(c){
       phone.R = phoneMatrix(d.a, d.b, d.g); phone.last = performance.now();
       phone.t = {x:+d.tx || 0, y:+d.ty || 0, fr:d.fr || 'joy', au:d.au === undefined ? 1 : +d.au};
       phone.ml = d.ml === undefined ? -1 : clamp(+d.ml, -1, 1);   // your phone's mic level (-1 = mic off)
+      phone.mx = typeof d.mx === 'string' ? d.mx.slice(0, 20) : '';   // the phone's sound-processing state, for troubleshooting
       phone.mv = {f:clamp(+d.mf || 0, -1, 1), s:clamp(+d.ms || 0, -1, 1)};
       phone.fj = Array.isArray(d.fj) && d.fj.length === 5 ? d.fj.map(x => clamp(+x || 0, -1, 1)) : null;   // raw finger-camera reading
       phone.cr = clamp(+d.cr || 0, 0, 1);
@@ -1867,6 +1868,7 @@ function drawPhoneInputs(c, Hd){
     // levels measured on each player's own phone (works without the PC ever playing or clicking anything)
     const them = role === 'host' ? (remote.ml === undefined ? -1 : remote.ml) : role === 'guest' ? (latestSnap && latestSnap.vl !== undefined ? latestSnap.vl : -1) : -1;
     drawMicMeter(c, 312, 26, 70, myMicLvl(), 'you', '#2fe07a');
+    if (phone.mx && phone.mx !== 'running' && myMicLvl() >= 0){ c.save(); c.fillStyle = '#ffb35c'; c.font = '10px system-ui,sans-serif'; c.textAlign = 'left'; c.fillText('phone mic: ' + phone.mx, 250, 12); c.restore(); }
     drawMicMeter(c, 346, 26, 70, them, role === 'solo' ? 'them' : (remoteName || 'them').slice(0, 7), '#ff8a5a');
   }
   c.restore();
@@ -2454,7 +2456,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13z (mic meter + brighter robe)';
+const BUILD = 'build 2026-12-14a (mic meter fix 2)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
@@ -2861,7 +2863,7 @@ function phoneMain(code){
       lastSend = now;
       const o = mover.out;
       const FF = cal.moveMode === 'finger' && mover.cam.finger, q = v => Math.round(v*1000)/1000;
-      send({t:'o', ml:window.__micLvl === undefined ? -1 : Math.round(window.__micLvl*100)/100, a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100, mf:o.f, ms:o.s, cr:o.cr,
+      send({t:'o', ml:!window.__micActive ? -1 : Math.round((window.__micLvl || 0)*100)/100, mx:window.__micActive ? (window.__micState || '') : '', a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100, mf:o.f, ms:o.s, cr:o.cr,
         fj: FF ? [q(FF.jx), q(FF.jy), q(FF.frac), q(FF.mdark), FF.on ? 1 : 0] : null});
     }
     drawPad(now);
@@ -3060,18 +3062,50 @@ function phoneMain(code){
       return 'Mic error: ' + (n || '') + ' ' + ((e && e.message) || '');
     };
     const micNote = t => { const el = document.getElementById('pmicnote'); el.textContent = t; el.hidden = !t; };
+    // ---- mic level meter (measured here on the phone, sent to the PC with the motion data) ----
+    // iPhone quirks: sound processing can sit "suspended"/"interrupted", or hear pure silence when it was made
+    // before the mic or at a different sample rate. So: resume it on any touch, and if it hears exact
+    // silence for 2 s, rebuild it at the mic's own sample rate.
+    let meter = null; window.__micLvl = 0; window.__micState = 'starting';
+    const buildMeter = (s, ac) => {
+      const an = ac.createAnalyser(); an.fftSize = 1024; ac.createMediaStreamSource(s).connect(an);
+      return {ac, an, buf:new Float32Array(1024), flatSince:performance.now(), rebuilt:0};
+    };
+    var startMeter = s => {
+      try {
+        let ac = window.__micAC;
+        if (!ac || ac.state === 'closed') ac = window.__micAC = new (window.AudioContext || window.webkitAudioContext)();
+        meter = buildMeter(s, ac); ac.resume().catch(() => {});
+      } catch(e){ window.__micState = 'error ' + (e && e.name); }
+    };
+    const wakeMeter = () => { if (meter && meter.ac.state !== 'running') meter.ac.resume().catch(() => {}); };
+    addEventListener('touchstart', wakeMeter, {passive:true}); addEventListener('pointerdown', wakeMeter);
+    setInterval(() => {
+      if (!meter || !micStream) return;
+      const m = meter; window.__micState = m.ac.state;
+      if (m.ac.state !== 'running'){ m.ac.resume().catch(() => {}); window.__micLvl *= 0.75; return; }
+      m.an.getFloatTimeDomainData(m.buf);
+      let sum = 0, peak = 0; for (const x of m.buf){ sum += x*x; if (Math.abs(x) > peak) peak = Math.abs(x); }
+      const now = performance.now();
+      if (peak > 0) m.flatSince = now;
+      else if (micOn && now - m.flatSince > 2000 && m.rebuilt < 3){   // exact silence: rebuild at the mic's sample rate
+        try {
+          const tr = micStream.getAudioTracks()[0], sr = tr && tr.getSettings ? tr.getSettings().sampleRate : 0;
+          try { m.ac.close(); } catch(_){}
+          const AC = window.AudioContext || window.webkitAudioContext, ac = sr ? new AC({sampleRate:sr}) : new AC();
+          window.__micAC = ac; meter = buildMeter(micStream, ac); meter.rebuilt = m.rebuilt + 1; ac.resume().catch(() => {});
+          window.__micState = 'rebuilt ' + meter.rebuilt;
+        } catch(e){ window.__micState = 'rebuild failed'; }
+        return;
+      }
+      const lv = micOn ? clamp(Math.sqrt(sum/m.buf.length)*7, 0, 1) : 0;
+      window.__micLvl = Math.max(lv, window.__micLvl*0.75);
+      // fill the mic button with your level, so you can see the phone hears you
+      if (micOn){ const p = Math.round(window.__micLvl*100); micBtn.style.background = `linear-gradient(90deg, #2fe07a ${p}%, #1f6d45 ${p}%)`; }
+    }, 50);
     const gotMic = s => {
       micStream = s; micStream.getAudioTracks().forEach(t => t.enabled = micOn);
-      try {
-        const ac = window.__micAC, an = ac.createAnalyser(); an.fftSize = 512; ac.createMediaStreamSource(s).connect(an);
-        const buf = new Uint8Array(512); window.__micLvl = 0;
-        setInterval(() => {
-          if (ac.state === 'suspended') ac.resume().catch(() => {});
-          an.getByteTimeDomainData(buf); let sum = 0; for (const v of buf){ const x = (v - 128)/128; sum += x*x; }
-          const lv = micOn ? clamp(Math.sqrt(sum/buf.length)*6, 0, 1) : 0;
-          window.__micLvl = Math.max(lv, window.__micLvl*0.75);
-        }, 50);
-      } catch(_){ window.__micLvl = 0; }
+      startMeter(s); window.__micActive = true;
       if (!micCall || !micCall.open) micCall = p.call('lsduel-' + code, micStream, {metadata:{kind:'mic'}});
       micNote(''); flash('Mic on'); showMic();
     };
