@@ -1224,7 +1224,7 @@ const CAL_FIELDS = [
   ['padX',   'Pad position across the screen', 10, 90, 1, '%', 'Mirrored automatically in left-handed mode.'],
   ['padY',   'Pad position down the screen', 10, 90, 1, '%', ''],
   ['_moveHdr', 'Moving around (experimental)', 'header', 'Walk and crouch in real life to move your character. Phones cannot track position exactly, so this guesses from motion. Watch the live readout at the bottom of the pad screen.'],
-  ['moveMode', 'Movement source', 'select', [['off','Off (keyboard WASD only)'],['finger','Finger joystick: finger on the front camera walks, lift it to stop'],['motion','Motion sensors: steps + body shifts + crouch'],['camera','Camera: watch the room slide past (rear camera)'],['both','Both: camera for direction, motion sensors for steps']]],
+  ['moveMode', 'Movement source', 'select', [['off','Off (keyboard WASD only)'],['finger','Finger joystick: finger on a back camera walks, lift it to stop'],['motion','Motion sensors: steps + body shifts + crouch'],['camera','Camera: watch the room slide past (rear camera)'],['both','Both: camera for direction, motion sensors for steps']]],
   ['moveGain', 'Walk sensitivity', 20, 300, 10, '%', 'How strongly your real movement moves the character.'],
   ['moveDead', 'Walk deadzone', 0, 50, 1, 'cm/s', 'Movement slower than this is ignored (stops drifting).'],
   ['steps',   'Stepping in place walks forward', 'check'],
@@ -1232,7 +1232,7 @@ const CAL_FIELDS = [
   ['crouchGain', 'Crouch sensitivity', 0, 300, 10, '%', 'How much dipping down in real life crouches the character. 0 = off.'],
   ['swingGate', 'Ignore movement while swinging faster than', 40, 400, 10, '°/s', 'Saber swings shake the phone. Above this rotation speed, movement is ignored.'],
   ['camGain',  'Camera movement scale', 20, 400, 10, '%', 'Depends on how far the walls are from the camera.'],
-  ['_fingerHdr', 'Finger joystick (front camera)', 'header', 'Rest a finger on the front (selfie) camera to walk. Lift it off to stop. Slide it toward one edge of the lens to steer that way. Keep the lens uncovered when you pick this mode, so it can learn what "uncovered" looks like.'],
+  ['_fingerHdr', 'Finger joystick (back camera)', 'header', 'Rest your index finger on the back camera to walk (on phones with several back lenses, the main one; the red grid shows when it sees your finger). Lift it off to stop. Slide it toward one edge of the lens to steer that way. Keep the lens uncovered when you pick this mode, so it can learn what "uncovered" looks like.'],
   ['fingerFull', 'Finger fully over the lens', 'select', [['forward','Walk forward'],['stop','Stand still (only steer by sliding)']]],
   ['fingerMin', 'How much of the lens counts as "finger on"', 5, 80, 5, '%', 'Lower = more sensitive.'],
   ['fingerRot', 'Rotate finger directions', 'select', [['0','0°'],['90','90°'],['180','180°'],['270','270°']]],
@@ -1455,7 +1455,7 @@ function phoneMain(code){
     c.pu = (c.pu + c.vu*dtc)*Math.exp(-dtc/4);
   }
 
-  // ---- finger joystick: is a finger over the front camera, and where? ----------------------
+  // ---- finger joystick: is a finger over the back camera, and where? ----------------------
   // The image is cut into an 8x6 grid. A cell is "covered" when it is flat (a finger on the lens is a
   // blur) and either much darker than it was uncovered or skin-red (light shining through the finger).
   function fingerStep(now){
@@ -1505,7 +1505,7 @@ function phoneMain(code){
   }
   function updateMove(now){
     const mode = cal.moveMode;
-    const facing = mode === 'finger' ? 'user' : 'environment';
+    const facing = 'environment';   // every mode uses the back camera
     const wantCam = mode === 'camera' || mode === 'both' || mode === 'finger';
     if (wantCam && mover.cam.on && mover.cam.facing !== facing) stopCamera();
     if (wantCam && !mover.cam.on && connected) startCamera(facing);
@@ -1555,7 +1555,7 @@ function phoneMain(code){
     const cam = mover.cam;
     if (cal.moveMode === 'finger'){
       const F = cam.finger, o2 = mover.out;
-      c.fillText(cam.err || (!cam.on ? 'front camera starting…' : F ? `finger ${F.on ? 'ON' : 'off'}  covered ${(F.frac*100).toFixed(0)}%  walk f ${o2.f.toFixed(2)} s ${o2.s.toFixed(2)}` : 'waiting for camera…'), x0, y0);
+      c.fillText(cam.err || (!cam.on ? 'back camera starting…' : F ? `finger ${F.on ? 'ON' : 'off'}  covered ${(F.frac*100).toFixed(0)}%  walk f ${o2.f.toFixed(2)} s ${o2.s.toFixed(2)}` : 'waiting for camera…'), x0, y0);
       if (F){ const gs = 9; for (let i = 0; i < F.grid.length; i++){ c.fillStyle = F.grid[i] ? '#ff5a6e' : '#1d2c44'; c.fillRect(x0 + (i % 8)*gs, y0 + 10 + Math.floor(i/8)*gs, gs - 1, gs - 1); } }
     } else {
     const lines = [
