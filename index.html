@@ -43,6 +43,7 @@
   #pdiag{position:relative;z-index:2;pointer-events:none}
   #pcal{position:absolute;inset:0;z-index:5;background:#0b0f16f2;overflow-y:auto;padding:12px 16px 40px;font-size:14px}
   #pcal[hidden]{display:none}
+  #pdualq[hidden]{display:none !important}
   #pcal .row{margin:10px 0}
   #pcal .row label{display:flex;justify-content:space-between;font-size:13px;color:#b9c6d8}
   #pcal input[type=range],#pcal select,#pcal textarea{width:100%;box-sizing:border-box}
@@ -82,12 +83,19 @@
 <div id="phone">
   <div class="hilt"></div>
   <canvas id="pad"></canvas>
-  <div id="ptop"><input id="pName" maxlength="16" autocomplete="off" placeholder="Type your name" style="font-size:17px;padding:10px;border-radius:10px;border:0;width:62%"><button id="pGo">Connect &amp; ignite</button><button id="pReady" style="display:none;background:#1f9d55">READY UP</button><button id="pRestart" class="alt">Restart</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button><button id="pMove" class="alt">Move: off</button></div>
+  <div id="ptop"><input id="pName" maxlength="16" autocomplete="off" placeholder="Type your name" style="font-size:17px;padding:10px;border-radius:10px;border:0;width:62%"><button id="pGo">Connect &amp; ignite</button><button id="pReady" style="display:none;background:#1f9d55">READY UP</button><button id="pDual" class="alt" style="display:none">Dual wield</button><button id="pRestart" class="alt">Restart</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button><button id="pMove" class="alt">Move: off</button></div>
   <div id="pstats"></div>
   <div id="ptip"><b>Use Wi‑Fi</b> (or a very strong cell signal): a weak connection makes your saber lag.</div>
   <div id="pst">Hold the phone like the picture: upright like a hilt, side-on to your monitor. Turn rotation lock on.</div>
   <div id="pdiag"></div>
   <div id="pcal" hidden></div>
+  <div id="pdualq" hidden style="position:fixed;inset:0;z-index:20;background:rgba(5,8,14,.96);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:18px;text-align:center">
+    <h3 style="margin:0">Dual wield</h3>
+    <div style="font-size:15px">Scan this with your <b>second phone</b>. It becomes the saber in your other hand.</div>
+    <div id="pdualqr" style="background:#fff;padding:8px;border-radius:10px"></div>
+    <div style="font-size:12.5px;opacity:.8">Hold it the mirror way round in your other hand, then tap Recenter on either phone.</div>
+    <button id="pDualClose" class="alt">Close</button>
+  </div>
 </div>
 
 <script>
@@ -349,6 +357,10 @@ function sfxSwing(i, speed, near){
   v.bp.frequency.setTargetAtTime(clamp(250 + s*85, 250, 2600), t, 0.03);  // faster = higher "shwoo"
 }
 
+// dual wield: F.saber2 is an optional second saber in the other hand. Code written for "the saber"
+// runs for the second one inside withSaber(F, F.saber2, ...).
+const sabersOf = F => F.saber2 ? [F.saber, F.saber2] : [F.saber];
+function withSaber(F, s, fn){ const o = F.saber; F.saber = s; try { return fn(); } finally { F.saber = o; } }
 function computePose(F){
   const B = basisOf(F), o = F.pos, L = l => toWorld(B, o, l), p = F.pose;
   let py = 0.86 - (F.crouch || 0)*0.32;
@@ -368,8 +380,9 @@ function computePose(F){
   const fwdPole = B.f;
   let k = ik(p[10], L(V(0.14,0,0.2)), TH, SH, fwdPole); p[11]=k.m; p[12]=k.e;
   k = ik(p[13], L(V(-0.14,0,-0.15)), TH, SH, fwdPole); p[14]=k.m; p[15]=k.e;
-  const hR = (s.held && s.hand===6) ? s.h : L(V(0.24, py+0.12, 0.12));
-  const hL = (s.held && s.hand===9) ? s.h : L(V(-0.24, py+0.12, 0.12));
+  const s2 = F.saber2, inHand = h => (s.held && s.hand===h) ? s.h : (s2 && s2.held && s2.hand===h) ? s2.h : null;
+  const hR = inHand(6) || L(V(0.24, py+0.12, 0.12));
+  const hL = inHand(9) || L(V(-0.24, py+0.12, 0.12));
   k = ik(p[4], hR, UA, FA, add(mul(B.r,0.6), mul(B.u,-1))); p[5]=k.m; p[6]=k.e;
   k = ik(p[7], hL, UA, FA, add(mul(B.r,-0.6), mul(B.u,-1))); p[8]=k.m; p[9]=k.e;
 }
@@ -427,6 +440,7 @@ function updateTopology(F){
   }
   F.legsUp = (F.pts[12].ctl?1:0) + (F.pts[15].ctl?1:0);
   if (F.saber.held && !F.pts[F.saber.hand].ctl) dropSaber(F);
+  if (F.saber2 && F.saber2.held && !F.pts[F.saber2.hand].ctl) withSaber(F, F.saber2, () => dropSaber(F));
   if (F.alive && (!F.pts[0].ctl || !F.pts[1].ctl)) kill(F, 'lost their head');
 }
 
@@ -479,7 +493,7 @@ function updateSaber(F, c, dt){
     const B = basisOf(F);
     const cc = c || {h:V(0.15,-0.1,0.3), d:V(0.1,0.6,0.8)};
     // handedness: move the saber to the preferred hand if both hands still work
-    if (cc.lh !== undefined){
+    if (cc.lh !== undefined && !s.second){
       const want = cc.lh ? 9 : 6;
       if (want !== s.hand && F.pts[6].ctl && F.pts[9].ctl) s.hand = want;
     }
@@ -503,9 +517,10 @@ function updateSaber(F, c, dt){
   if (!s.free) return;
   const {a, b} = s.free;
   const other = s.hand === 6 ? 9 : 6, oh = F.pts[other];
-  if (F.alive && oh.ctl && gameTime - s.dropT > 0.8){
+  if (F.alive && oh.ctl && !s.second && gameTime - s.dropT > 0.8){
     const to = sub(oh, a), dl = len(to), step = 6*dt;
     if (dl < step + 0.01){
+      if (F.saber2 && F.saber2 !== s && F.saber2.held && F.saber2.hand === other) withSaber(F, F.saber2, () => dropSaber(F));   // that hand was holding the second saber
       s.held = true; s.on = true; s.hand = other;
       s.h = V(oh.x, oh.y, oh.z); s.v = V(); s.dv = V(); s.d = norm(sub(b, a));
       s.free = null;
@@ -688,34 +703,49 @@ function step(dt, ctrls, moves, sabScale){
     const d = sub(foeOf(F).pos, F.pos); d.y = 0; if (len(d) > 0.05) F.fwd = norm(d);
   }
   for (const F of fighters){ const c = F.dummy ? null : ctrls[F.idx]; const want = F.alive && c ? clamp(+c.cr || 0, 0, 1) : 0; F.crouch = (F.crouch || 0) + (want - (F.crouch || 0))*Math.min(1, dt*10); }
+  // dual wield: the second saber appears while a second phone drives the off hand, and goes when it stops
+  for (const F of fighters){
+    const c = F.dummy ? null : ctrls[F.idx], want = !!(c && c.c2);
+    if (want && !F.saber2 && F.alive && F.saber.held){
+      const hand = F.saber.hand === 6 ? 9 : 6, hp = F.pts[hand];
+      if (hp.ctl){ F.saber2 = {h:V(hp.x, hp.y, hp.z), v:V(), d:{...F.saber.d}, dv:V(), held:true, on:true, hand, free:null, dropT:0, second:true}; pushMsg(`${F.name} ignites a second saber!`); }
+    } else if (!want && F.saber2 && F.saber2.held && F.alive) F.saber2 = null;
+    if (F.saber2 && F.saber2.held && F.saber.held) F.saber2.hand = F.saber.hand === 6 ? 9 : 6;
+  }
   for (const F of fighters) computePose(F);
 
-  const prev = fighters.map(F => ({h:{...F.saber.h}, d:{...F.saber.d}}));
+  const prev = fighters.map(F => sabersOf(F).map(s => ({h:{...s.h}, d:{...s.d}})));
   const order = [...Array(N).keys()]; if (stepCount%2) order.reverse();
   for (const i of order){
-    const F = fighters[i];
-    updateSaber(F, F.alive ? (F.dummy || ctrls[i]) : null, dt*((sabScale && sabScale[i]) || 1));
-    for (const O of fighters){
+    const F = fighters[i], cF = F.alive ? (F.dummy || ctrls[i]) : null;
+    sabersOf(F).forEach((own, k) => withSaber(F, own, () => {
+    updateSaber(F, k ? (cF && cF.c2) || null : cF, dt*((sabScale && sabScale[i]) || 1));
+    clash: for (const O of fighters){
     if (O === F) continue;
+    for (const os of sabersOf(O)) withSaber(O, os, () => {
     if (bladeActive(F) && bladeActive(O) && !F.coach && !O.coach){
-      const mine = bladeOf(F.saber.h, F.saber.d), mineP = bladeOf(prev[i].h, prev[i].d), theirs = bladeOf(O.saber.h, O.saber.d);
+      const pv = prev[i][k], mine = bladeOf(F.saber.h, F.saber.d), mineP = bladeOf(pv.h, pv.d), theirs = bladeOf(O.saber.h, O.saber.d);
       const now = segSeg(mine.b, mine.t, theirs.b, theirs.t), was = segSeg(mineP.b, mineP.t, theirs.b, theirs.t);
       const gap = 0.04;
       const crossed = was.d < 0.25 && dot(sub(was.c1, was.c2), sub(now.c1, now.c2)) < 0;
       if ((now.d < gap && was.d >= gap) || crossed){
         const s = F.saber;
         const impact = len(s.v) + len(s.dv)*BLADE*now.s;
-        s.h = prev[i].h; s.d = prev[i].d;
+        s.h = pv.h; s.d = pv.d;
         s.v = mul(s.v, -0.25); s.dv = mul(s.dv, -0.35);
         const push = norm(sub(was.c2, was.c1));
         O.saber.dv = add(O.saber.dv, mul(push, clamp(impact*0.6, 0, 3)));
         spark(lerpV(now.c1, now.c2, 0.5), clamp(impact*3, 3, 24)|0, '#cff', -1);
-        break;
       }
     }
+    });
     }
+    }));
   }
-  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (i !== j) bladeVsBody(fighters[i], fighters[j], prev[i], dt*((sabScale && sabScale[i]) || 1));
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (i !== j){
+    const F = fighters[i];
+    sabersOf(F).forEach((s, k) => { if (prev[i][k]) withSaber(F, s, () => bladeVsBody(F, fighters[j], prev[i][k], dt*((sabScale && sabScale[i]) || 1))); });
+  }
 
   for (const F of fighters){
     if (!F.alive) continue;
@@ -804,10 +834,22 @@ const remote = {c:null, mv:{f:0,s:0}};
 let phone = {R:null, R0:null, last:0, t:null, cal:null};
 // split screen: player 2's phone. Code written for "the phone" runs for player 2 inside withSlot(2, ...)
 let phone2 = {R:null, R0:null, last:0, t:null, cal:null}, phone2Conn = null, curSlot = 1;
+const OFFHAND = {3:{p:{R:null, R0:null, last:0, t:null, cal:null}, c:null}, 4:{p:{R:null, R0:null, last:0, t:null, cal:null}, c:null}};
 function withSlot(slot, fn){
-  if (slot !== 2) return fn();
-  const p = phone, pc = phoneConn, cs = curSlot; phone = phone2; phoneConn = phone2Conn; curSlot = 2;
-  try { return fn(); } finally { phone2 = phone; phone2Conn = phoneConn; phone = p; phoneConn = pc; curSlot = cs; }
+  if (slot !== 2 && slot !== 3 && slot !== 4) return fn();
+  const p = phone, pc = phoneConn, cs = curSlot, X = OFFHAND[slot];
+  if (X){ phone = X.p; phoneConn = X.c; } else { phone = phone2; phoneConn = phone2Conn; }
+  curSlot = slot;
+  try { return fn(); } finally { if (X){ X.p = phone; X.c = phoneConn; } else { phone2 = phone; phone2Conn = phoneConn; } phone = p; phoneConn = pc; curSlot = cs; }
+}
+const ownerSlot = s => s > 2 ? s - 2 : s;     // which player a phone belongs to
+// the off hand's controls: same as the main hand's, mirrored to the other side of the body
+function offCtrl(slot){
+  return withSlot(slot, () => {
+    if (!usingPhone()) return null;
+    const L = lefty; lefty = !L;
+    try { const c = localCtrl(); delete c.lh; delete c.cr; return c; } finally { lefty = L; }
+  });
 }
 // player names (typed in by the players); remoteName = the online opponent's
 const cleanName = s => String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 16);
@@ -824,10 +866,11 @@ function initPeer(){
   peer.on('connection', c => {
     const kind = c.metadata && c.metadata.kind;
     if (kind === 'phone'){
-      if (c.metadata.slot === 2){
-        // player 2's phone: same code as player 1's, run with player 2's phone swapped in
-        const px = {metadata:c.metadata, get open(){ return c.open; }, send: m => c.send(m), close: () => c.close(), on: (ev, cb) => c.on(ev, (...a) => withSlot(2, () => cb(...a)))};
-        withSlot(2, () => setupPhone(px));
+      const sl = [2, 3, 4].includes(c.metadata.slot) ? c.metadata.slot : 1;
+      if (sl !== 1){
+        // player 2's phone, or an off-hand phone (dual wield): same code as player 1's, run with that phone swapped in
+        const px = {metadata:c.metadata, get open(){ return c.open; }, send: m => c.send(m), close: () => c.close(), on: (ev, cb) => c.on(ev, (...a) => withSlot(sl, () => cb(...a)))};
+        withSlot(sl, () => setupPhone(px));
       } else setupPhone(c);
     } else if (kind === 'duel') acceptGuest(c); else c.close();
   });
@@ -971,7 +1014,8 @@ function joinGame(code){
 function setupPhone(c){
   phoneConn = c; phone.R0 = null; phone.mstate = null;
   c.on('open', () => {
-    c.send({t:'hand', left:lefty});
+    c.send({t:'hand', left:curSlot > 2 ? !lefty : lefty, off:curSlot > 2});
+    if (curSlot > 2){ pushMsg(`${nameOf(ownerSlot(curSlot))}'s second phone connected: dual wield!`); withSlot(ownerSlot(curSlot), () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'dual', on:true}); }); }
     if (pcFinger && curSlot === 1) c.send({t:'fingerMap', map:pcFinger.map, min:pcFinger.min, quiet:true});
     if (document.getElementById('qr')) closeModal();          // the QR window isn't needed once the phone is in
     pushMsg('Phone saber connected. Hold it as shown on the phone, then tap Recenter.');
@@ -987,15 +1031,16 @@ function setupPhone(c){
     }
     else if (d.t === 'cal') recenterPhone(true);
     else if (d.t === 'restart'){ if (CR.active) crStop(); else restart(); }
-    else if (d.t === 'ready') pressReady(curSlot);
-    else if (d.t === 'pname'){ const n = cleanName(d.n); if (n) setName(curSlot, n); }
+    else if (d.t === 'ready') pressReady(ownerSlot(curSlot));
+    else if (d.t === 'pname'){ const n = cleanName(d.n); if (n && curSlot <= 2) setName(curSlot, n); }
     else if (d.t === 'phonecal'){
       phone.cal = d.cal;
       const fm = d.cal && d.cal.fingerMap;       // a calibration done on the phone itself gets remembered here too
       if (curSlot === 1 && fm && Object.keys(fm).length && JSON.stringify(fm) !== JSON.stringify(pcFinger && pcFinger.map)) savePcFinger(fm, +d.cal.fingerMin || 25);
     }
   });
-  c.on('close', () => { if (phoneConn === c) phoneConn = null; });
+  c.on('close', () => { if (phoneConn === c){ phoneConn = null;
+    if (curSlot > 2){ pushMsg('Second phone disconnected: back to one saber.'); withSlot(ownerSlot(curSlot), () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'dual', on:false}); }); } } });
 }
 // Device→earth rotation (W3C DeviceOrientation: R = Rz(alpha)·Rx(beta)·Ry(gamma)), returned as the 3 device axes in earth space
 function phoneMatrix(a, b, g){
@@ -1006,10 +1051,13 @@ function phoneMatrix(a, b, g){
     z: V(cG*sA*sB + cA*sG, sA*sG - cA*cG*sB, cB*cG),
   };
 }
+let recenterBoth = false;
 function recenterPhone(fromPhone){
   if (!phone.R) return;
   phone.R0 = phone.R; pushMsg('Phone recentered.');
-  if (!fromPhone && phoneConn && phoneConn.open) phoneConn.send({t:'recal'});   // phone resets its walking direction too
+  if (!fromPhone && phoneConn && phoneConn.open) phoneConn.send({t:'recal'});
+  // Recenter on either phone sets both hands
+  if (!recenterBoth){ recenterBoth = true; try { const o = curSlot <= 2 ? curSlot + 2 : curSlot - 2; withSlot(o, () => { if (phone.R){ phone.R0 = phone.R; if (phoneConn && phoneConn.open) phoneConn.send({t:'recal'}); } }); } finally { recenterBoth = false; } }   // phone resets its walking direction too
 }
 let lastBuzz = 0;
 function buzzPhone(ms, kind, amt){
@@ -1133,6 +1181,8 @@ function snapFighter(F){
     ht:P3(attPos(F, F.heart)),
     sb:{h:P3(s.h), d:P3(s.d), on:s.held && s.on, held:s.held},
     fr:s.free ? [...P3(s.free.a), ...P3(s.free.b)] : null,
+    sb2:F.saber2 ? {h:P3(F.saber2.h), d:P3(F.saber2.d), on:F.saber2.held && F.saber2.on, held:F.saber2.held} : null,
+    fr2:F.saber2 && F.saber2.free ? [...P3(F.saber2.free.a), ...P3(F.saber2.free.b)] : null,
   };
 }
 const makeSnap = ev => ({f:fighters.map(snapFighter), ts:timeScale, ev, mode:gameMode, online:role !== 'solo',
@@ -1236,7 +1286,7 @@ const makeView = i => ({
   })(),
 });
 viewOf(0); viewOf(1);
-function hideView(fv){ fv.limbs.begin(); fv.limbs.end(); fv.dots.begin(); fv.dots.end(); fv.discs.begin(); fv.discs.end(); for (const k of ['head','brain','heart','hilt','core','glow','trail']) fv[k].visible = false; if (fv.light) fv.light.intensity = 0; }
+function hideView(fv){ fv.limbs.begin(); fv.limbs.end(); fv.dots.begin(); fv.dots.end(); fv.discs.begin(); fv.discs.end(); for (const k of ['head','brain','heart','hilt','core','glow','trail']) fv[k].visible = false; if (fv.s2) for (const k of ['hilt','core','glow','trail']) fv.s2[k].visible = false; if (fv.light) fv.light.intensity = 0; }
 const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), Y = new THREE.Vector3(0,1,0);
 function placeCyl(m, a, b, r){
   tmpA.set(a[0],a[1],a[2]); tmpB.set(b[0],b[1],b[2]);
@@ -1418,14 +1468,26 @@ function drawFighter(f, i, isMe){
   }
   fv.dots.end(); fv.discs.end();
 
-  // saber
-  const s = f.sb, d = s.d;
+  // saber (and the second one when dual wielding)
+  drawSaber(fv, f.sb, f.fr, f.col, i);
+  const sv = fv.s2 || (fv.s2 = makeSaberSet());
+  if (f.sb2 || f.fr2) drawSaber(sv, f.sb2 || {held:false, on:false, d:[0,1,0], h:[0,0,0]}, f.fr2, f.col, 'b' + i);
+  else { for (const k of ['hilt','core','glow','trail']) sv[k].visible = false; trailHist['b' + i] = []; }
+}
+function makeSaberSet(){
+  const v = makeView(99);
+  for (const k of ['limbs','dots','discs']){ v[k].begin(); v[k].end(); }
+  for (const k of ['head','brain','heart']){ scene.remove(v[k]); }
+  return v;
+}
+function drawSaber(fv, s, fr, bladeCol, i){
+  const f = {col:bladeCol, fr}, d = s.d;
   if (s.held){
     const hb = [s.h[0]-d[0]*0.14, s.h[1]-d[1]*0.14, s.h[2]-d[2]*0.14], he = [s.h[0]+d[0]*0.06, s.h[1]+d[1]*0.06, s.h[2]+d[2]*0.06];
     fv.hilt.visible = true; placeCyl(fv.hilt, hb, he, 0.018);
   } else if (f.fr){ fv.hilt.visible = true; placeCyl(fv.hilt, f.fr.slice(0,3), f.fr.slice(3), 0.018); }
   else fv.hilt.visible = false;
-  const on = s.held && s.on;
+  const on = !!(s.held && s.on);
   fv.core.visible = fv.glow.visible = on; fv.trail.visible = on;
   fv.glow.material.color.set(f.col);
   if (fv.light){ fv.light.intensity = on ? 1.2 : 0; fv.light.color.set(f.col); }
@@ -1695,7 +1757,7 @@ function frame(now){
   let mv = usingPhone() && phone.mv ? phone.mv : {f:0, s:0};          // walking: finger on the phone's back camera
   if (CR.active) mv = crUpdate(now, rdt, mv);                         // calibration room drives things
   thrust += ((mouse.down ? 1 : 0) - thrust) * Math.min(1, rdt*12);
-  const myC = localCtrl();
+  const myC = localCtrl(); { const o = offCtrl(3); if (o) myC.c2 = o; }
   let S;
   if (role === 'guest'){
     if (conn && conn.open) conn.send({t:'c', c:myC, mv});
@@ -1706,7 +1768,7 @@ function frame(now){
     const gdt = rdt * timeScale, n = Math.max(1, Math.ceil(Math.max(gdt, rdt)/MAX_SUB)), sdt = gdt/n;
     const humanSab = 1/timeScale, sabScale = role === 'host' || gameMode === 'split' ? [humanSab, humanSab] : [humanSab];
     // split screen: player 2 plays with the second phone
-    const p2C = gameMode === 'split' ? withSlot(2, localCtrl) : null, p2M = gameMode === 'split' ? withSlot(2, () => usingPhone() && phone.mv ? phone.mv : {f:0, s:0}) : null;
+    const p2C = gameMode === 'split' ? (() => { const c = withSlot(2, localCtrl), o = offCtrl(4); if (o) c.c2 = o; return c; })() : null, p2M = gameMode === 'split' ? withSlot(2, () => usingPhone() && phone.mv ? phone.mv : {f:0, s:0}) : null;
     for (let k = 0; k < n; k++){
       let c1, m1;
       if (role === 'host'){ c1 = remote.c; m1 = remote.mv; }
@@ -1956,13 +2018,15 @@ function crStartWalk(){
   CR.boxes = [...order, ...more]; CR.box = -1;
   crNextBox();
 }
+// walking boxes: a short gap between boxes, then your finger has to sit still this long before anything moves
+const CR_GAP = 1200, CR_SETTLE = 1000;
 function crNextBox(){
   CR.box++;
   if (CR.box >= CR.boxes.length) return crFinish();
   const me = fighters[0], dir = CR_DIRS[CR.boxes[CR.box]].v;
   let p = add(me.pos, mul(dir, 2.6));
   const r = Math.hypot(p.x, p.z), lim = ARENA - 1.5; if (r > lim){ p.x *= lim/r; p.z *= lim/r; }
-  CR.boxPos = V(p.x, 1.0, p.z); CR.boxT = performance.now();
+  CR.boxPos = V(p.x, 1.0, p.z); CR.boxT = performance.now() + CR_GAP; CR.onSince = 0;
   crBox.position.set(p.x, 1.0, p.z); crBox.visible = true;
 }
 function crAbort(){
@@ -1999,16 +2063,25 @@ function crUpdate(now, rdt, mv){
   crBox.rotation.y += rdt*1.2; crBox.position.y = 1.0 + Math.sin(now/400)*0.08;
   const to = sub(CR.boxPos, me.pos); to.y = 0;
   const dist = len(to), bt = (now - CR.boxT)/1000;
-  if (on && bt > 0.5) (CR.finger[id] = CR.finger[id] || []).push(fj);
+  // settle: the finger must be on for CR_SETTLE ms (counted after the gap) before it records or walks you
+  if (!on) CR.onSince = 0; else if (!CR.onSince) CR.onSince = now;
+  const settleFrom = Math.max(CR.onSince || Infinity, CR.boxT), settleLeft = on ? Math.max(0, CR_SETTLE - (now - settleFrom)) : CR_SETTLE;
+  const settled = on && bt >= 0 && settleLeft <= 0;
+  if (settled) (CR.finger[id] = CR.finger[id] || []).push(fj);
+  const fStat = !fj ? 'waiting for the phone camera… (Move: finger)'
+    : bt < 0 ? 'Get ready… place your finger where you want it'
+    : !on ? 'finger off: put it on the camera'
+    : !settled ? `finger ON: hold it still… ${(settleLeft/1000).toFixed(1)}s`
+    : 'finger ON: walking';
   crText(`<div style="font-size:13px;opacity:.8">Calibration room · box ${CR.box + 1} of ${CR.boxes.length}</div>
     <div style="font-size:28px;font-weight:800;color:#5fffd0">Walk to the box ${CR_DIRS[id].word}</div>
     <div style="font-size:15px">Put your finger on the back camera the way that feels right for walking that way.</div>
-    <div style="font-size:14px;margin-top:4px;color:${on ? '#7dff9a' : '#ffb35c'}">${fj ? (on ? 'finger ON: walking' : 'finger off') : 'waiting for the phone camera… (Move: finger)'}</div>`);
+    <div style="font-size:14px;margin-top:4px;color:${settled ? '#7dff9a' : on ? '#ffe066' : '#ffb35c'}">${fStat}</div>`);
   if (dist < 0.55 || bt > 14){                                    // reached it (or gave up on it)
     if (dist < 0.55){ spark(CR.boxPos, 18, '#5fffd0', -2); sfxChime(); }
     crNextBox(); return {f:0, s:0};
   }
-  if (!on) return {f:0, s:0};
+  if (!settled) return {f:0, s:0};
   // while your finger is on, you walk straight to the box, so any natural finger move gets recorded for this direction
   const B = basisOf(me), n = norm(to);
   return {f:dot(n, B.f), s:dot(n, B.r)};
@@ -2197,8 +2270,14 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13t (phone inputs panel)';
+const BUILD = 'build 2026-12-13u (dual wield)';
 function phoneMain(code){
+  const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
+  if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
+    document.getElementById('pName').style.display = 'none';
+    document.getElementById('pstats').style.display = 'none';
+    document.getElementById('pGo').textContent = 'Connect as 2nd saber';
+  }
   document.body.insertAdjacentHTML('beforeend', `<div id="pbuild" style="position:fixed;right:6px;bottom:4px;font:11px system-ui;color:#55657d;pointer-events:none">${BUILD}</div>`);
   ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');
   document.getElementById('phone').style.display = 'flex';
@@ -2751,7 +2830,7 @@ function phoneMain(code){
     const el = document.getElementById('pstats'), s = stats, nm = (document.getElementById('pName').value || '').trim() || 'You';
     const top = o => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${PART_NAME[k] || k} ×${n}`).join(', ') || 'none yet';
     const esc = t => t.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
-    el.innerHTML = `<b>${esc(nm)}'s stats</b><br>
+    el.innerHTML = `<b>${nm === 'You' ? 'Your stats' : esc(nm) + "'s stats"}</b><br>
       Matches played ${s.matches} · won ${s.mw} · lost ${s.ml}<br>
       Best-of-7 rounds: won ${s.rw} · lost ${s.rl} · vs AI rounds: won ${s.aiw} · lost ${s.ail}<br>
       Kills ${s.kills} · Deaths ${s.deaths}<br>
@@ -2782,11 +2861,12 @@ function phoneMain(code){
     st.textContent = 'Connecting to your computer...';
     const p = new Peer(PEERCFG);
     p.on('open', () => {
-      pc = p.connect('lsduel-' + code, {metadata:{kind:'phone', slot:new URLSearchParams(location.hash.slice(1)).get('p') === '2' ? 2 : 1}, serialization:'json'});
+      pc = p.connect('lsduel-' + code, {metadata:{kind:'phone', slot:mySlot}, serialization:'json'});
       pc.on('open', () => {
         connected = true; sendCal(); send({t:'pname', n:(document.getElementById('pName').value || '').trim().slice(0, 16)}); document.getElementById('phone').classList.add('on'); document.body.classList.add('pon');
         st.textContent = 'Connected! Hold it like the picture, rest your thumb on the pad, then tap Recenter (or double-tap the pad).';
         document.getElementById('pGo').style.display = 'none';
+        if (mySlot <= 2) document.getElementById('pDual').style.display = '';
         diag.style.display = 'none';
       });
       pc.on('data', d => {
@@ -2794,7 +2874,12 @@ function phoneMain(code){
         else if (d.t === 'buzz'){
           if (d.kind && cal.phoneSound > 0){ sfxVolume(cal.phoneSound/100); const a = clamp(+d.amt || 1, 0, 1); if (d.kind === 'clash') sfxClash(a); else sfxCut(a); }
         }
-        else if (d.t === 'hand'){ left = d.left; diag.innerHTML = holdDiagram(left); recenterMove(); }
+        else if (d.t === 'hand'){ left = d.left; diag.innerHTML = holdDiagram(left); recenterMove(); if (d.off) flash('Second saber: hold me in your other hand'); }
+        else if (d.t === 'dual'){
+          document.getElementById('pdualq').hidden = true;
+          document.getElementById('pDual').textContent = d.on ? 'Dual wield ✓' : 'Dual wield';
+          flash(d.on ? 'Second saber connected!' : 'Second phone left');
+        }
         else if (d.t === 'recal'){ recenterMove(); flash('Recentered'); }
         else if (d.t === 'mstate'){
           const b = document.getElementById('pReady');
@@ -2814,6 +2899,13 @@ function phoneMain(code){
   document.getElementById('pCal').onclick = () => { recenterMove(); send({t:'cal'}); flash('Recentered'); };
   document.getElementById('pRestart').onclick = () => { send({t:'restart'}); flash('Restart'); };
   document.getElementById('pReady').onclick = () => { send({t:'ready'}); };
+  document.getElementById('pDual').onclick = () => {
+    const link = baseUrl() + '#phone=' + code + '&p=' + (mySlot + 2);
+    document.getElementById('pdualqr').innerHTML = qrSvg(link);
+    const svg = document.querySelector('#pdualqr svg'); if (svg){ svg.style.width = '230px'; svg.style.height = '230px'; }
+    document.getElementById('pdualq').hidden = false;
+  };
+  document.getElementById('pDualClose').onclick = () => { document.getElementById('pdualq').hidden = true; };
   const moveBtn = document.getElementById('pMove'), MODES = ['off','finger','motion','camera','both'];
   const showMoveBtn = () => moveBtn.textContent = 'Move: ' + cal.moveMode;
   moveBtn.onclick = () => { cal.moveMode = MODES[(MODES.indexOf(cal.moveMode) + 1) % MODES.length]; saveCal(); showMoveBtn(); };
