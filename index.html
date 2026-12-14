@@ -1266,7 +1266,9 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
+const BUILD = 'build 2026-12-13c (back camera)';
 function phoneMain(code){
+  document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;right:6px;bottom:4px;font:11px system-ui;color:#55657d;pointer-events:none">${BUILD}</div>`);
   ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');
   document.getElementById('phone').style.display = 'flex';
   const st = document.getElementById('pst'), diag = document.getElementById('pdiag'), panel = document.getElementById('pcal');
@@ -1398,12 +1400,37 @@ function phoneMain(code){
   }
 
   // camera: global image shift between frames (block matching on a tiny grayscale image)
+  // Get a BACK camera for sure. A plain "prefer the back camera" request can still give the selfie
+  // camera on iPhones, so: insist on it, check what we got, and if needed pick a back camera by name.
+  async function openBackCamera(){
+    const gum = v => navigator.mediaDevices.getUserMedia({audio:false, video:{width:{ideal:160}, height:{ideal:120}, frameRate:{ideal:30}, ...v}});
+    const isFront = s => { const t = s.getVideoTracks()[0], st = t && t.getSettings ? t.getSettings() : {};
+      return st.facingMode === 'user' || /front|face ?time|selfie|user/i.test(t ? t.label : ''); };
+    let s = null;
+    try { s = await gum({facingMode:{exact:'environment'}}); } catch(_){}
+    if (s && !isFront(s)) return s;
+    if (!s){ try { s = await gum({facingMode:'environment'}); } catch(_){} }   // also unlocks camera names
+    if (s && !isFront(s)) return s;
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    const back = cams.filter(d => /back|rear|environment|world/i.test(d.label) && !/front/i.test(d.label));
+    // prefer the main lens ("Back Camera") over ultra wide / telephoto / dual / triple
+    const pick = back.find(d => /^back camera$/i.test(d.label.trim())) || back.find(d => !/ultra|tele|dual|triple|wide/i.test(d.label)) || back[0]
+      || (cams.length > 1 ? cams[cams.length - 1] : null);
+    if (pick){
+      if (s) s.getTracks().forEach(t => t.stop());
+      return await gum({deviceId:{exact:pick.deviceId}});
+    }
+    if (s) return s;
+    throw new Error('no back camera found');
+  }
   async function startCamera(facing = 'environment'){
     const c = mover.cam;
     if (c.on || c.starting) return;
     c.starting = true; c.facing = facing; c.base = null; c.finger = null;
     try {
-      c.stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:facing}, width:{ideal:160}, height:{ideal:120}, frameRate:{ideal:30}}});
+      c.stream = await openBackCamera();
+      const tr = c.stream.getVideoTracks()[0];
+      c.label = (tr && tr.label) || '?';
       c.video = document.createElement('video');
       c.video.setAttribute('playsinline', ''); c.video.muted = true; c.video.srcObject = c.stream;
       await c.video.play();
@@ -1555,7 +1582,7 @@ function phoneMain(code){
     const cam = mover.cam;
     if (cal.moveMode === 'finger'){
       const F = cam.finger, o2 = mover.out;
-      c.fillText(cam.err || (!cam.on ? 'back camera starting…' : F ? `finger ${F.on ? 'ON' : 'off'}  covered ${(F.frac*100).toFixed(0)}%  walk f ${o2.f.toFixed(2)} s ${o2.s.toFixed(2)}` : 'waiting for camera…'), x0, y0);
+      c.fillText(cam.err || (!cam.on ? 'back camera starting…' : F ? `[${cam.label}] finger ${F.on ? 'ON' : 'off'}  covered ${(F.frac*100).toFixed(0)}%  walk f ${o2.f.toFixed(2)} s ${o2.s.toFixed(2)}` : 'waiting for camera…'), x0, y0);
       if (F){ const gs = 9; for (let i = 0; i < F.grid.length; i++){ c.fillStyle = F.grid[i] ? '#ff5a6e' : '#1d2c44'; c.fillRect(x0 + (i % 8)*gs, y0 + 10 + Math.floor(i/8)*gs, gs - 1, gs - 1); } }
     } else {
     const lines = [
