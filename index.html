@@ -234,7 +234,7 @@ function spark(p, n, c, f){ pushEv({k:'sp', p:[r3(p.x),r3(p.y),r3(p.z)], n, c, f
 const SFX = {ctx:null, out:null, vol:0.7, last:0};   // vol is loaded from storage with the other settings
 // browsers only allow audio after a tap/click/key, so this runs from one
 function sfxInit(){
-  if (SFX.ctx){ if (SFX.ctx.state === 'suspended') SFX.ctx.resume(); return; }
+  if (SFX.ctx){ if (SFX.ctx.state === 'suspended') SFX.ctx.resume().catch(() => {}); return; }
   const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch(_){}   // iPhone: play even with the silent switch on
   const C = SFX.ctx = new AC();
@@ -251,7 +251,7 @@ const sfxEnv = (g, t, a, peak, dec) => { g.gain.setValueAtTime(0.0001, t); g.gai
 function sfxNoise(buf, t, dur){ const s = SFX.ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = 0.8 + Math.random()*0.4; s.start(t, Math.random()*0.5, dur); return s; }
 function sfxReady(amt){
   if (!SFX.ctx || SFX.vol <= 0 || amt <= 0.02) return false;
-  if (SFX.ctx.state === 'suspended') SFX.ctx.resume();
+  if (SFX.ctx.state === 'suspended') SFX.ctx.resume().catch(() => {});
   const now = performance.now(); if (now - SFX.last < 55) return false;   // a flurry of hits = one sound
   SFX.last = now; return true;
 }
