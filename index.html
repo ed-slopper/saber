@@ -720,15 +720,40 @@ function mouseCtrl(){
 // (X right, Y up, Z back toward the player) the device axes are then:
 //   right hand: device x = (0,0,1),  y = (0,1,0), z = (-1,0,0)
 //   left hand:  device x = (0,0,-1), y = (0,1,0), z = (1,0,0)
+// ---- arm-range calibration: the phone's aim → where the hand is ----------------------------
+// With the wrist kept fairly still, swinging the arm from the shoulder turns the phone the same way.
+// The phone's short axis that points forward in the guard grip follows the arm: its yaw/pitch
+// (relative to the recenter pose) says where the arm points. The calibration records how far the
+// player comfortably swings in each direction, so their full swing = the character's full reach.
+const ARM_REACH = {across:0.55, out:0.40, up:0.45, down:0.40, fwd:0.22};   // character's hand travel at full swing (m)
+let armCal = (() => { try { const a = JSON.parse(store.get('saber.armcal') || 'null'); return a && a.v === 1 ? a : null; } catch(_){ return null; } })();
+let armOn = store.get('saber.armon') !== '0', armStr = +(store.get('saber.armstr') || 100);
+// an earth-space vector → the phone's recenter-pose frame → game local (x right, y up, z forward)
+function phoneLocal(e){
+  const R0 = phone.R0 || phone.R, s = lefty ? -1 : 1;
+  const w = V(dot(R0.x, e), dot(R0.y, e), dot(R0.z, e)); return V(-s*w.z, w.y, -s*w.x);
+}
+function armAim(){
+  const p = phoneLocal(mul(phone.R.x, lefty ? 1 : -1));   // the phone edge that points at the monitor in the guard grip
+  return {yaw: Math.atan2(p.x, p.z), pitch: Math.atan2(p.y, Math.hypot(p.x, p.z))};
+}
+function armOffset(){
+  const a = armAim(), c = armCal, s = lefty ? -1 : 1, k = armStr/100;
+  const u = clamp(a.yaw/(a.yaw >= 0 ? c.right : c.left), -1.2, 1.2);   // -1 = your leftmost swing, +1 = rightmost
+  const v = clamp(a.pitch/(a.pitch >= 0 ? c.up : c.down), -1.2, 1.2);
+  const x = u*(u*s < 0 ? ARM_REACH.across : ARM_REACH.out), y = v*(v > 0 ? ARM_REACH.up : ARM_REACH.down);
+  const z = Math.min(1, Math.hypot(u, v))*ARM_REACH.fwd;                 // a big swing means the arm is stretched out
+  return mul(V(x, y, z), k);
+}
 function phoneCtrl(){
-  const R = phone.R, R0 = phone.R0 || phone.R;
-  const s = lefty ? -1 : 1;
-  // an earth-space vector → the phone's recenter-pose frame → player frame (X right, Y up, Z back) → game local (z forward)
-  const toLocal = e => { const w = V(dot(R0.x, e), dot(R0.y, e), dot(R0.z, e)); return V(-s*w.z, w.y, -s*w.x); };
+  const R = phone.R, s = lefty ? -1 : 1;
+  const toLocal = phoneLocal;
   const dir = norm(toLocal(R.y));                      // phone's long axis = blade direction
   const t = phone.t || {x:0, y:0, fr:'joy', au:1};
   const au = t.au;
-  let h = V(s*0.12 + dir.x*0.25*au, -0.1 + dir.y*0.25*au, 0.22 + Math.max(0, dir.z)*0.22*au);
+  let h;
+  if (armOn && armCal) h = add(V(s*0.12, 0.15, 0.22), armOffset());   // calibrated: the arm follows the phone's aim
+  else h = V(s*0.12 + dir.x*0.25*au, -0.1 + dir.y*0.25*au, 0.22 + Math.max(0, dir.z)*0.22*au);
   // thumb pad: moves the hand (the saber's pivot). x = toward the phone's right edge, y = toward its top.
   if (t.x || t.y){
     // joy: thumb across = left/right, along = up/down (like a joystick, whatever way the phone faces)
@@ -784,10 +809,11 @@ const grid = new THREE.PolarGridHelper(ARENA, 16, 8, 64, 0x1c2a40, 0x15202f); gr
 
 const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 10, 1);
 const sphGeo = new THREE.SphereGeometry(1, 16, 12);
-const bodyMat = new THREE.MeshStandardMaterial({color:0xdfe4ea, roughness:0.7, transparent:true, opacity:0.55, depthWrite:false});
-const deadMat = new THREE.MeshStandardMaterial({color:0x7a8089, roughness:0.9, transparent:true, opacity:0.55, depthWrite:false});
-const brainMat = new THREE.MeshStandardMaterial({color:0xf6a0c8, emissive:0x3a1028});
-const heartMat = new THREE.MeshStandardMaterial({color:0xff2040, emissive:0x500010});
+// bodies are solid so the saber is easy to read; heart and brain are drawn on top like an x-ray marker
+const bodyMat = new THREE.MeshStandardMaterial({color:0xc9d0d9, roughness:0.75});
+const deadMat = new THREE.MeshStandardMaterial({color:0x5d636c, roughness:0.9});
+const brainMat = new THREE.MeshBasicMaterial({color:0xf6a0c8, depthTest:false, depthWrite:false});
+const heartMat = new THREE.MeshBasicMaterial({color:0xff2040, depthTest:false, depthWrite:false});
 const burnMat = new THREE.MeshBasicMaterial({color:0xff8a2a});
 const hiltMat = new THREE.MeshStandardMaterial({color:0x9aa3ad, metalness:0.8, roughness:0.3});
 const coreMat = new THREE.MeshBasicMaterial({color:0xffffff});
@@ -803,10 +829,11 @@ const makeView = i => ({
   limbs: pool(() => new THREE.Mesh(cylGeo, bodyMat)),
   dots: pool(() => new THREE.Mesh(sphGeo, burnMat)),
   head: (() => { const m = new THREE.Mesh(sphGeo, bodyMat); scene.add(m); return m; })(),
-  brain: (() => { const m = new THREE.Mesh(sphGeo, brainMat); m.renderOrder = -1; scene.add(m); return m; })(),
-  heart: (() => { const m = new THREE.Mesh(sphGeo, heartMat); m.renderOrder = -1; scene.add(m); return m; })(),
-  hilt: (() => { const m = new THREE.Mesh(cylGeo, hiltMat); scene.add(m); return m; })(),
-  core: (() => { const m = new THREE.Mesh(cylGeo, coreMat); scene.add(m); return m; })(),
+  brain: (() => { const m = new THREE.Mesh(sphGeo, brainMat); m.renderOrder = 1; scene.add(m); return m; })(),
+  heart: (() => { const m = new THREE.Mesh(sphGeo, heartMat); m.renderOrder = 1; scene.add(m); return m; })(),
+  // drawn after the heart/brain so the blade is never hidden behind them
+  hilt: (() => { const m = new THREE.Mesh(cylGeo, hiltMat); m.renderOrder = 2; scene.add(m); return m; })(),
+  core: (() => { const m = new THREE.Mesh(cylGeo, coreMat); m.renderOrder = 2; scene.add(m); return m; })(),
   glow: (() => { const m = new THREE.Mesh(cylGeo, new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, opacity:0.35, blending:THREE.AdditiveBlending, depthWrite:false})); scene.add(m); return m; })(),
   // only the first two fighters get a real light (keeps the light count fixed, so no shader recompiles)
   light: i < 2 ? (() => { const l = new THREE.PointLight(0xffffff, 0, 3); scene.add(l); return l; })() : null,
@@ -1055,13 +1082,78 @@ document.getElementById('bPhone').onclick = () => {
     ${!isHttps() ? '<p class="warn">Phones (iPhone especially) only share motion data with <b>https://</b> pages. Host this file first (see README) and open it from there.</p>' : ''}
     ${holdDiagram(lefty)}
     <p style="font-size:12px;opacity:.8">Hold the phone upright like a hilt, side-on to your monitor with its screen facing ${lefty ? 'right' : 'left'}, then tap <b>Recenter</b> (or press C). Rest your thumb on the pad to move your hand. Tune it with <b>Calibrate</b> on the phone. Keep using WASD to move.</p>
+    <div style="border-top:1px solid #2f3d52;margin-top:12px;padding-top:8px;text-align:left;font-size:13px">
+      <b>Arm range</b> <span style="opacity:.75">${armCal ? `calibrated (left ${deg(armCal.left)}°, right ${deg(armCal.right)}°, up ${deg(armCal.up)}°, down ${deg(armCal.down)}°)` : 'not calibrated yet'}</span><br>
+      <label><input type="checkbox" id="mArmOn" ${armOn ? 'checked' : ''}> Hand follows where the phone points (needs the calibration)</label><br>
+      <label>Strength <input type="range" id="mArmStr" min="0" max="200" step="5" value="${armStr}" style="width:140px;vertical-align:middle"> <span id="mArmStrV">${armStr}%</span></label><br>
+      <button id="mArmCal">Calibrate arm range</button>
+    </div>
     <button id="mCopyCal">Copy calibration (phone + game settings)</button><div id="mCopyMsg" style="font-size:12px;opacity:.8;margin-top:4px"></div><textarea id="mCopyTxt" style="position:absolute;left:-9999px"></textarea>`);
+  document.getElementById('mArmOn').onchange = e => { armOn = e.target.checked; store.set('saber.armon', armOn ? '1' : '0'); };
+  document.getElementById('mArmStr').oninput = e => { armStr = +e.target.value; document.getElementById('mArmStrV').textContent = armStr + '%'; store.set('saber.armstr', armStr); };
+  document.getElementById('mArmCal').onclick = startArmCal;
   document.getElementById('mCopyCal').onclick = async () => {
-    const data = {v:1, phone: phone.cal || null, game: {lefty, fov, lean: +lean.toFixed(2), speed: timeScale}};
+    const data = {v:1, phone: phone.cal || null, game: {lefty, fov, lean: +lean.toFixed(2), speed: timeScale, arm: {on: armOn, strength: armStr, cal: armCal}}};
     const ok = await copyText(JSON.stringify(data), document.getElementById('mCopyTxt'));
     document.getElementById('mCopyMsg').textContent = (ok ? 'Copied!' : 'Copy was blocked by the browser.') + (phone.cal ? '' : ' (No phone connected, so only game settings were included.)');
   };
 };
+const deg = r => Math.round(r*180/Math.PI);
+// guided arm-range calibration, shown on the PC (your phone is out at arm's length, so you can't read it)
+const ARM_STEPS = [
+  {id:'guard', secs:3, text:'Hold your normal guard: saber upright, arm relaxed and bent. Hold still…'},
+  {id:'circle', secs:9, text:'Stretch your arm straight out and slowly draw the <b>biggest comfortable circle</b>, twice. Move from the shoulder and keep your wrist locked.'},
+  {id:'horiz', secs:6, text:'Arm straight out at shoulder height: sweep <b>left and right</b> as far as is comfortable.'},
+  {id:'vert', secs:6, text:'Arm straight out: sweep <b>up and down</b> as far as is comfortable.'},
+];
+let armCalRun = null;
+function startArmCal(){
+  if (!usingPhone()){ openModal('<h3>Arm range calibration</h3><p>Connect your phone first (Use phone as saber), and make sure it is sending motion.</p>'); return; }
+  if (armCalRun) clearInterval(armCalRun.timer);
+  openModal(`<h3>Arm range calibration</h3><div id="acStep" style="min-height:66px;font-size:15px"></div>
+    <div id="acCount" style="font-size:34px;font-weight:bold;color:#5fb0ff"></div>
+    <canvas id="acPlot" width="240" height="180" style="background:#0b0f16;border:1px solid #2f3d52;border-radius:6px"></canvas>
+    <div style="font-size:12px;opacity:.7">The dots show where your arm points (left/right, up/down). The phone buzzes at each new step.</div>`);
+  armCalRun = {step:-1, t0:0, samples:[], timer:setInterval(armCalTick, 33)};
+  nextArmStep();
+}
+function nextArmStep(){
+  const r = armCalRun; r.step++; r.t0 = performance.now(); buzzPhone(120);
+  if (r.step >= ARM_STEPS.length) return finishArmCal();
+  document.getElementById('acStep').innerHTML = `Step ${r.step + 1} of ${ARM_STEPS.length}: ${ARM_STEPS[r.step].text}`;
+}
+function armCalTick(){
+  const r = armCalRun, el = document.getElementById('acCount');
+  if (!el || modal.hidden){ clearInterval(r.timer); armCalRun = null; return; }   // closed
+  const st = ARM_STEPS[r.step], left = st.secs - (performance.now() - r.t0)/1000;
+  el.textContent = Math.max(0, Math.ceil(left));
+  if (st.id !== 'guard' && phone.R) r.samples.push(armAim());
+  const cv = document.getElementById('acPlot'), c = cv.getContext('2d'), W = cv.width, H = cv.height, sc = 90/(Math.PI/2);
+  c.clearRect(0, 0, W, H); c.strokeStyle = '#2f3d52'; c.beginPath(); c.moveTo(W/2, 0); c.lineTo(W/2, H); c.moveTo(0, H/2); c.lineTo(W, H/2); c.stroke();
+  c.fillStyle = '#5fb0ff';
+  for (const p of r.samples.slice(-400)) c.fillRect(W/2 + p.yaw*sc - 1, H/2 - p.pitch*sc - 1, 2, 2);
+  if (phone.R && phone.R0){ const p = armAim(); c.fillStyle = '#ffb35c'; c.beginPath(); c.arc(W/2 + p.yaw*sc, H/2 - p.pitch*sc, 4, 0, 7); c.fill(); }
+  if (left <= 0){ if (st.id === 'guard') recenterPhone(); nextArmStep(); }
+}
+function finishArmCal(){
+  const r = armCalRun; clearInterval(r.timer); armCalRun = null;
+  // a high percentile (not the max) of each direction, so one twitch doesn't set the range
+  const pct = (arr) => { if (arr.length < 5) return 0; arr.sort((a, b) => a - b); return arr[Math.floor(arr.length*0.92)]; };
+  const S = r.samples, MIN = 12*Math.PI/180;
+  const ext = {
+    right: pct(S.filter(p => p.yaw > 0).map(p => p.yaw)), left: pct(S.filter(p => p.yaw < 0).map(p => -p.yaw)),
+    up: pct(S.filter(p => p.pitch > 0).map(p => p.pitch)), down: pct(S.filter(p => p.pitch < 0).map(p => -p.pitch)),
+  };
+  const weak = Object.keys(ext).filter(k => ext[k] < MIN);
+  for (const k in ext) ext[k] = Math.max(MIN, ext[k]);
+  armCal = {v:1, ...ext}; armOn = true;
+  store.set('saber.armcal', JSON.stringify(armCal)); store.set('saber.armon', '1');
+  openModal(`<h3>Arm range saved</h3><p>Your swing: left ${deg(ext.left)}°, right ${deg(ext.right)}°, up ${deg(ext.up)}°, down ${deg(ext.down)}°.</p>
+    ${weak.length ? `<p class="warn">Barely any movement was seen for: ${weak.join(', ')}. If that feels wrong, redo it with bigger swings.</p>` : ''}
+    <p style="font-size:13px;opacity:.8">Your hand now follows where you point the phone. Your thumb pad still adds on top. Change the strength, or turn it off, in <b>Use phone as saber</b>.</p>
+    <button id="acRedo">Redo</button>`);
+  document.getElementById('acRedo').onclick = startArmCal;
+}
 document.getElementById('bReset').onclick = restart;
 document.getElementById('bView').onclick = () => { view = view === 'fp' ? 'tp' : 'fp'; };
 const fovEl = document.getElementById('fov'), fovv = document.getElementById('fovv'), leftyEl = document.getElementById('lefty');

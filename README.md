@@ -20,6 +20,15 @@ Click **Use phone as saber** and scan the QR code. On the phone, tap *Connect & 
 
 **Thumb pad:** once connected, the phone shows a pad at middle-right (middle-left when left-handed). Rest your thumb on it and slide to move your hand, which is the saber's pivot. It works like a joystick: left/right moves your hand left/right and up/down moves it up/down, whichever way the phone is held. Two other direction modes are in Calibrate. Double-tap the pad to recenter. Tap **Calibrate** on the phone to tune thumb travel, how far the hand reaches in each direction (left reaches farthest by default, and the body twists to reach across), direction, deadzone, curve, smoothing and more. **Copy calibration** (on the phone, or in the PC's phone window) gives you text you can paste back in, or send to Claude to set better defaults.
 
+
+**Arm range calibration:** in **Use phone as saber**, click **Calibrate arm range**. Follow the steps on the PC screen. The phone buzzes at each new step.
+1. Hold your guard.
+2. With your arm straight out, draw the biggest comfortable circle.
+3. Sweep left and right.
+4. Sweep up and down.
+
+Move from the shoulder and keep your wrist locked. After that, your character's hand follows where you point the phone: your full swing is the character's full reach, and big swings stretch the arm out. The thumb pad still adds on top. In the same window you can set the strength or turn it off. The calibration is included in **Copy calibration**.
+
 **Moving around with the phone (experimental):** tap **Move** on the phone to cycle the movement source. The phone cannot track its position exactly, so each mode guesses:
 - **motion:** the motion sensors. A quick shift of your body forward, back or sideways makes your character dash that way. Stepping in place walks forward. A quick dip of your knees ducks for a moment. Fast saber swings are ignored so they do not move you.
 - **camera:** the rear camera watches the room slide past and walks your character at a matching speed. This needs camera permission, a lit room and walls with some detail.
