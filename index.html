@@ -31,7 +31,9 @@
   #pad{position:absolute;inset:0;width:100%;height:100%;z-index:1}
   #phone .hilt{position:absolute;left:50%;top:70px;bottom:24px;width:96px;transform:translateX(-50%);z-index:0;border-radius:14px;background:repeating-linear-gradient(180deg,#3a3f47 0 18px,#20242a 18px 26px);box-shadow:0 0 40px #2a7dff44 inset;opacity:.75;pointer-events:none}
   #pSet,#pMove{display:none}
-  #phone.on #pName, #phone.on #ptip{display:none}
+  #phone.on #pName, #phone.on #ptip, #phone.on #pstats{display:none}
+  #pstats{position:relative;z-index:2;font-size:12.5px;line-height:1.45;margin:6px 14px 2px;padding:8px 10px;border-radius:10px;background:#141c29;border:1px solid #2f3d52;text-align:left;max-width:360px}
+  #pstats b{color:#ffd24a}
   #ptip{position:relative;z-index:2;font-size:13px;text-align:center;margin:4px 14px;padding:6px;border-radius:8px;background:#1f3a2a;border:1px solid #2f7a4a}
   #phone.on #pst, body.pon #pbuild{display:none}
   #ptop{position:relative;z-index:2;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:10px 6px 4px}
@@ -57,7 +59,7 @@
 <div id="status"></div>
 <button id="bMenu">Menu</button>
 <div id="ui">
-  <button id="bAI">Duel vs AI</button>
+  <button id="bAI">Join public lobby</button>
   <button id="bPractice">Practice room (dummies)</button>
   <button id="bHost">Invite a friend</button>
   <button id="bJoin">Join with code</button>
@@ -80,6 +82,7 @@
   <div class="hilt"></div>
   <canvas id="pad"></canvas>
   <div id="ptop"><input id="pName" maxlength="16" autocomplete="off" placeholder="Type your name" style="font-size:17px;padding:10px;border-radius:10px;border:0;width:62%"><button id="pGo">Connect &amp; ignite</button><button id="pReady" style="display:none;background:#1f9d55">READY UP</button><button id="pRestart" class="alt">Restart</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button><button id="pMove" class="alt">Move: off</button></div>
+  <div id="pstats"></div>
   <div id="ptip"><b>Use Wi‑Fi</b> (or a very strong cell signal): a weak connection makes your saber lag.</div>
   <div id="pst">Hold the phone like the picture: upright like a hilt, side-on to your monitor. Turn rotation lock on.</div>
   <div id="pdiag"></div>
@@ -402,6 +405,8 @@ function woundSnap(F, w){
   const discR = Math.min(w.kind === 'gash' ? 0.022 : 0.03, (RENDER_R[w.part] || w.r*0.9)*0.6);
   return [...P3(p), q(n.x), q(n.y), q(n.z), Math.round(Math.min(9, gameTime - (w.t0 || 0))*10)/10, w.kind === 'gash' ? 1 : 0, Math.round(discR*1000)/1000];
 }
+// stats: what a fighter did or had done to them. Each player's own phone saves theirs.
+function stat(f, s, part){ if (gameMode === 'calib' || !(f >= 0)) return; pushEv({k:'st', f, s, p:part || ''}); }
 // blood and charred bits for the viewers (spray direction = how the blade was moving)
 function gore(p, dirv, n, ch){ const d = norm(dirv); pushEv({k:'bl', p:P3(p), d:P3(d), n, ch}); }
 
@@ -433,18 +438,22 @@ function kill(F, reason){
   for (const p of F.pts){ const k = 0.0006 + Math.max(0, p.y)*0.0016; p.px -= tip.x*k; p.pz -= tip.z*k; }
   dropSaber(F);
   pushMsg(`${F.name} ${reason}.`);
+  const killer = gameMode === 'practice' ? (F.idx !== 0 ? 0 : -1) : fighters.length === 2 ? 1 - F.idx : -1;
+  stat(F.idx, 'death'); if (killer >= 0 && fighters[killer] && fighters[killer].alive) stat(killer, 'kill');
   if (over) return;
   const at = performance.now();
   if (gameMode === 'duel' || gameMode === 'split'){
     const other = fighters[1-F.idx];
     over = {t: other.alive ? `${other.name.toUpperCase()} WINS` : 'NOBODY WINS', r:`${F.name} ${reason}`, at};
+    // round results: best-of-7 rounds and rounds against the AI (practice rounds don't count)
+    if (other.alive){ const kind = matchOn() ? (MATCH.ph === 'match' ? 'm' : '') : 'ai'; if (kind){ stat(other.idx, kind + 'rw'); stat(F.idx, kind + 'rl'); } }
     if (matchOn() && MATCH.ph === 'warmup') over.t = 'PRACTICE ROUND: ' + over.t;
     if (matchOn() && MATCH.ph === 'match'){
       const rnd = MATCH.wins[0] + MATCH.wins[1] + 1;
       if (other.alive){
         MATCH.wins[other.idx]++;
         over.t = `${other.name.toUpperCase()} WINS ROUND ${rnd}`;
-        if (MATCH.wins[other.idx] >= WIN_ROUNDS){ MATCH.ph = 'done'; over.t = `${other.name.toUpperCase()} WINS THE MATCH ${Math.max(...MATCH.wins)}–${Math.min(...MATCH.wins)}`; over.at = at + 4000; }
+        if (MATCH.wins[other.idx] >= WIN_ROUNDS){ MATCH.ph = 'done'; stat(other.idx, 'mw'); stat(F.idx, 'ml'); over.t = `${other.name.toUpperCase()} WINS THE MATCH ${Math.max(...MATCH.wins)}–${Math.min(...MATCH.wins)}`; over.at = at + 4000; }
       } else over.t = `ROUND ${rnd}: NOBODY WINS (replayed)`;
     }
   } else if (F.idx === 0) over = {t:'YOU DIED', r:`You ${reason}`, at};
@@ -557,13 +566,13 @@ function bladeVsBody(Att, Def, prevS, sdt){
     const brain = Def.pts[0], db = ptSeg(brain, cur.b, cur.t);
     if (db.d < BRAIN_R){
       const m = moveAt(db.t);
-      if (m.spd > MINSPD){ spark(db.c, 30, '#ff9', Def.idx); gore(db.c, m.m, 36, 4); kill(Def, stabby(m) ? 'was stabbed through the brain' : 'had their skull split'); return; }
+      if (m.spd > MINSPD){ spark(db.c, 30, '#ff9', Def.idx); gore(db.c, m.m, 36, 4); stat(Att.idx, 'brain'); kill(Def, stabby(m) ? 'was stabbed through the brain' : 'had their skull split'); return; }
     }
     const hp = attPos(Def, Def.heart), dh = ptSeg(hp, cur.b, cur.t);
     if (dh.d < HEART_R && Def.pts[Def.heart.a].ctl){
       const m = moveAt(dh.t);
       if (m.spd > MINSPD){
-        spark(dh.c, 30, '#ff9', Def.idx); gore(dh.c, m.m, 40, 3);
+        spark(dh.c, 30, '#ff9', Def.idx); gore(dh.c, m.m, 40, 3); stat(Att.idx, 'heart');
         // the blade leaves a hole where it went in (and out the back if it went through)
         const h = Def.heart; addWound(Def, h.a, h.b, h.t, mul(cur.d, -1), 'upperTorso', 'stab'); if ((1 - dh.t)*BLADE > 0.3) addWound(Def, h.a, h.b, h.t, cur.d, 'upperTorso', 'stab');
         kill(Def, stabby(m) ? 'was stabbed through the heart' : 'had their heart cut'); return; }
@@ -605,11 +614,13 @@ function bladeVsBody(Att, Def, prevS, sdt){
         addWound(Def, st.a, st.b, t, mul(cur.d, -1), st.part, 'stab');                 // entry hole
         if (remain > 2*r + 0.02) addWound(Def, st.a, st.b, t, cur.d, st.part, 'stab');   // ran clean through: exit hole
         gore(hitP, cur.d, 20, 1);
+        if (wasAlive) stat(Att.idx, 'stab', st.part);
       } else {
         // a gash: a burnt line on the side the blade came in from
         const fr = stickFrame(Def, st.a, st.b), inn = mul(m.m, -1);
         for (const k of [-1, -0.5, 0, 0.5, 1]) addWound(Def, st.a, st.b, clamp(t + k*0.05*0.3/Math.max(0.1, st.len), 0.02, 0.98), inn, st.part, 'gash');
         gore(hitP, m.m, 16, 1);
+        if (wasAlive) stat(Att.idx, 'gash', st.part);
       }
       spark(hitP, 12, '#f80', Def.idx);
       if (wasAlive) pushMsg(`${Def.name} is ${kind==='stab'?'stabbed':'cut'} in the ${name}.`);
@@ -621,6 +632,9 @@ function bladeVsBody(Att, Def, prevS, sdt){
     spark(hitP, full ? 26 : 16, '#f80', Def.idx);
     gore(hitP, m.m, full ? (isTorso(st.part) ? 90 : 45) : 22, full ? (isTorso(st.part) ? 14 : 7) : 2);
     if (wasAlive){
+      if (full){ stat(Att.idx, 'sever', st.part); stat(Def.idx, 'lost', st.part); } else stat(Att.idx, 'cut', st.part);
+      if (full && st.part === 'neck') stat(Att.idx, 'behead');
+      if (full && isTorso(st.part)) stat(Att.idx, 'halve');
       if (st.part === 'neck') kill(Def, full ? 'was beheaded' : 'had their throat cut');
       else if (isTorso(st.part)) kill(Def, 'was cut in half');
       else pushMsg(full ? `${Def.name} lost the ${name}!` : `${Def.name}'s ${name} is left dangling!`);
@@ -1315,9 +1329,15 @@ function goreUpdate(gdt, S){
 }
 
 
+const S_MODE_SPLIT = () => gameMode === 'split' && role === 'solo';
 function handleEvent(e){
   if (e.k === 'm'){ messages.push({s:e.s, t:performance.now()}); if (messages.length > 5) messages.shift(); }
   else if (e.k === 'bl') spawnGore(e);
+  else if (e.k === 'st'){
+    // only real players here get them: you (or player 2 in local splitscreen)
+    const slot = e.f === myIdx() ? 1 : (S_MODE_SPLIT() && e.f === 1) ? 2 : 0;
+    if (slot) withSlot(slot, () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'stat', s:e.s, p:e.p}); });
+  }
   else if (e.k === 'rs') goreClear();
   else if (e.k === 'sp'){
     const col = new THREE.Color(e.c);
@@ -1688,7 +1708,11 @@ document.getElementById('bSplit').onclick = () => {
   }, 300);
   document.getElementById('sGo').onclick = () => { leaveOnline(); lobbyRelease(); LB.state = 'idle'; gameMode = 'split'; matchReset(); closeModal(); resetRound(); pushMsg('Split screen! Practice rounds until both phones press READY UP.'); };
 };
-document.getElementById('bAI').onclick = () => { leaveOnline(); gameMode = 'duel'; resetRound(); };
+document.getElementById('bAI').onclick = () => {
+  leaveOnline(); gameMode = 'duel'; resetRound();
+  if (!calibrated()) openModal('<h3>Calibrate first</h3><p>The public lobby opens once you are calibrated. Connect your phone, then click the yellow <b>Calibrate</b> button (or <b>Calibration room</b>). You play the AI meanwhile.</p>');
+  else pushMsg('Public lobby: looking for a real player. You play the AI until someone joins.');
+};
 document.getElementById('bPractice').onclick = () => { leaveOnline(); gameMode = 'practice'; resetRound(); };
 document.getElementById('bHost').onclick = () => {
   if (!peerReady){ openModal('<p>Still connecting to the matchmaking broker… try again in a second.</p>'); return; }
@@ -2101,7 +2125,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13r (name on phone)';
+const BUILD = 'build 2026-12-13s (stats)';
 function phoneMain(code){
   document.body.insertAdjacentHTML('beforeend', `<div id="pbuild" style="position:fixed;right:6px;bottom:4px;font:11px system-ui;color:#55657d;pointer-events:none">${BUILD}</div>`);
   ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');
@@ -2631,7 +2655,43 @@ function phoneMain(code){
 
   // ---- connect --------------------------------------------------------------------------
   const onOri = e => { if (e.alpha === null) return; got = true; ori = {a:e.alpha, b:e.beta, g:e.gamma}; if (!mover.haveBasis) recenterMove(); };
-  { const pn = document.getElementById('pName'); pn.value = store.get('saber.pname') || ''; pn.oninput = () => store.set('saber.pname', pn.value.trim().slice(0, 16)); }
+  // ---- your stats, saved on this phone -------------------------------------------------
+  const STATS0 = () => ({v:1, matches:0, mw:0, ml:0, rw:0, rl:0, aiw:0, ail:0, kills:0, deaths:0, severed:0, beheads:0, halves:0, stabs:0, gashes:0, hearts:0, brains:0, cut:{}, lost:{}, since:Date.now()});
+  let stats = (() => { try { const s = JSON.parse(store.get('saber.stats') || 'null'); return s && s.v === 1 ? {...STATS0(), ...s} : STATS0(); } catch(_){ return STATS0(); } })();
+  function addStat(s, p){
+    const inc = (k, o = stats) => o[k] = (o[k] || 0) + 1;
+    switch (s){
+      case 'mw': inc('mw'); inc('matches'); flash(`Match won! Record ${stats.mw}–${stats.ml}`); break;
+      case 'ml': inc('ml'); inc('matches'); flash(`Match lost. Record ${stats.mw}–${stats.ml}`); break;
+      case 'mrw': inc('rw'); break;  case 'mrl': inc('rl'); break;
+      case 'airw': inc('aiw'); break; case 'airl': inc('ail'); break;
+      case 'kill': inc('kills'); break; case 'death': inc('deaths'); break;
+      case 'sever': inc('severed'); if (p) inc(p, stats.cut); break;
+      case 'lost': if (p) inc(p, stats.lost); break;
+      case 'behead': inc('beheads'); break; case 'halve': inc('halves'); break;
+      case 'stab': inc('stabs'); break; case 'gash': case 'cut': inc('gashes'); break;
+      case 'heart': inc('hearts'); break; case 'brain': inc('brains'); break;
+      default: return;
+    }
+    store.set('saber.stats', JSON.stringify(stats)); showStats();
+  }
+  function showStats(){
+    const el = document.getElementById('pstats'), s = stats, nm = (document.getElementById('pName').value || '').trim() || 'You';
+    const top = o => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${PART_NAME[k] || k} ×${n}`).join(', ') || 'none yet';
+    const esc = t => t.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+    el.innerHTML = `<b>${esc(nm)}'s stats</b><br>
+      Matches played ${s.matches} · won ${s.mw} · lost ${s.ml}<br>
+      Best-of-7 rounds: won ${s.rw} · lost ${s.rl} · vs AI rounds: won ${s.aiw} · lost ${s.ail}<br>
+      Kills ${s.kills} · Deaths ${s.deaths}<br>
+      Limbs cut off ${s.severed} · Beheadings ${s.beheads} · Cut in half ${s.halves}<br>
+      Stabs ${s.stabs} · Cuts ${s.gashes} · Hearts ${s.hearts} · Brains ${s.brains}<br>
+      Most cut off: ${top(s.cut)}<br>
+      You've lost: ${top(s.lost)}<br>
+      <a href="#" id="pStatsReset" style="color:#7f8ea3;font-size:11px">reset stats</a>`;
+    document.getElementById('pStatsReset').onclick = e => { e.preventDefault(); if (confirm('Reset all your stats on this phone?')){ stats = STATS0(); store.set('saber.stats', JSON.stringify(stats)); showStats(); } };
+  }
+  showStats();
+  { const pn = document.getElementById('pName'); pn.value = store.get('saber.pname') || ''; pn.oninput = () => { store.set('saber.pname', pn.value.trim().slice(0, 16)); showStats(); }; }
   document.getElementById('pGo').onclick = async () => {
     sfxInit();   // must happen right in the tap, before anything waits
     try {
@@ -2658,7 +2718,8 @@ function phoneMain(code){
         diag.style.display = 'none';
       });
       pc.on('data', d => {
-        if (d.t === 'buzz'){
+        if (d.t === 'stat'){ addStat(d.s, d.p); }
+        else if (d.t === 'buzz'){
           if (d.kind && cal.phoneSound > 0){ sfxVolume(cal.phoneSound/100); const a = clamp(+d.amt || 1, 0, 1); if (d.kind === 'clash') sfxClash(a); else sfxCut(a); }
         }
         else if (d.t === 'hand'){ left = d.left; diag.innerHTML = holdDiagram(left); recenterMove(); }
