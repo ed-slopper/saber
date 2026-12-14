@@ -53,7 +53,7 @@
   <button id="bPhone">Use phone as saber</button>
   <button id="bReset">Restart round (R)</button>
   <button id="bView">Toggle view (V)</button>
-  <label>Game speed (lower = slow-mo) <input type="range" autocomplete="off" id="ts" min="0.1" max="1" step="0.05" value="1"><span id="tsv">1.00×</span></label>
+  <label>Game speed (lower = slow-mo) <input type="range" autocomplete="off" id="ts" min="0.1" max="1" step="0.05" value="0.1"><span id="tsv">0.10×</span></label>
   <label>First-person field of view <input type="range" autocomplete="off" id="fov" min="60" max="125" step="5"><span id="fovv"></span></label>
   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="lefty"> Left-handed</label>
   <label>AI reflexes <input type="range" autocomplete="off" id="aiSkill" min="0" max="1" step="0.1" value="0.5"></label>
@@ -146,7 +146,7 @@ const BLADE = 0.95, HEAD_R = 0.11, BRAIN_R = 0.07, HEART_R = 0.055;
 const UA = 0.30, FA = 0.28, TH = 0.45, SH = 0.45;
 const REACH = UA + FA - 0.01;
 const MAX_SUB = 1/240, GRAV = 9.8;
-const ARENA = 4.0;
+const ARENA = 10.0;          // arena radius (m)
 const PEERCFG = {host:'0.peerjs.com', port:443, secure:true, path:'/', debug:1};
 // joints: 0 head,1 neck,2 chest,3 pelvis,4 shR,5 elR,6 handR,7 shL,8 elL,9 handL,10 hipR,11 knR,12 ftR,13 hipL,14 knL,15 ftL
 const BASE_STICKS = [[3,2,'lowerTorso'],[2,1,'upperTorso'],[1,0,'neck'],
@@ -165,7 +165,7 @@ const isTorso = p => p === 'lowerTorso' || p === 'upperTorso';
 // =====================================================================================
 let gameTime = 0, lastSdt = MAX_SUB, stepCount = 0;
 let fighters = [], events = [], netEvents = [], over = null;
-let timeScale = 1;
+let timeScale = 0.1;          // default: slow-mo (your own saber still moves in real time)
 let gameMode = 'duel';           // 'duel' (vs AI / friend) or 'practice' (frozen dummies)
 const RESTART_DELAY = 3000;      // ms after a round ends before the next one starts
 
@@ -801,13 +801,29 @@ const renderer = new THREE.WebGLRenderer({canvas:glc, antialias:true});
 renderer.setPixelRatio(Math.min(2, devicePixelRatio));
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x05070b);
-scene.fog = new THREE.Fog(0x05070b, 6, 16);
-const camera = new THREE.PerspectiveCamera(72, 1, 0.03, 60);
+scene.fog = new THREE.Fog(0x05070b, 10, 34);
+const camera = new THREE.PerspectiveCamera(72, 1, 0.03, 120);
 scene.add(new THREE.HemisphereLight(0x8899bb, 0x101015, 0.9));
 const sun = new THREE.DirectionalLight(0xffffff, 0.5); sun.position.set(2,5,3); scene.add(sun);
-const floor = new THREE.Mesh(new THREE.CircleGeometry(ARENA+0.5, 48), new THREE.MeshStandardMaterial({color:0x0e131c, roughness:1}));
+const floor = new THREE.Mesh(new THREE.CircleGeometry(ARENA + 9, 96), new THREE.MeshStandardMaterial({color:0x0e131c, roughness:1}));
 floor.rotation.x = -Math.PI/2; scene.add(floor);
-const grid = new THREE.PolarGridHelper(ARENA, 16, 8, 64, 0x1c2a40, 0x15202f); grid.position.y = 0.002; scene.add(grid);
+const grid = new THREE.PolarGridHelper(ARENA, 24, 20, 96, 0x1c2a40, 0x15202f); grid.position.y = 0.002; scene.add(grid);
+// glowing edge of the arena
+{ const ring = new THREE.Mesh(new THREE.RingGeometry(ARENA - 0.04, ARENA + 0.04, 128), new THREE.MeshBasicMaterial({color:0x2f6fb0, side:THREE.DoubleSide}));
+  ring.rotation.x = -Math.PI/2; ring.position.y = 0.004; scene.add(ring); }
+// big laser pillars outside the arena, so you can see yourself moving. They ignore the fog so they glow from anywhere.
+const PILLAR_COLORS = [0x38b6ff, 0xff3b4e, 0x9b5cff, 0x3dffa0];
+for (let i = 0; i < 16; i++){
+  const a = i/16*Math.PI*2, r = ARENA + 2.5 + (i % 2)*2.5, x = Math.cos(a)*r, z = Math.sin(a)*r, h = 14 + (i % 3)*4;
+  const col = PILLAR_COLORS[i % PILLAR_COLORS.length];
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, h, 10), new THREE.MeshBasicMaterial({color:0xffffff, fog:false}));
+  const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, h, 16, 1, true), new THREE.MeshBasicMaterial({color:col, transparent:true, opacity:0.45, blending:THREE.AdditiveBlending, depthWrite:false, fog:false}));
+  const halo = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, h, 16, 1, true), new THREE.MeshBasicMaterial({color:col, transparent:true, opacity:0.12, blending:THREE.AdditiveBlending, depthWrite:false, fog:false}));
+  const base = new THREE.Mesh(new THREE.CircleGeometry(1.3, 32), new THREE.MeshBasicMaterial({color:col, transparent:true, opacity:0.25, blending:THREE.AdditiveBlending, depthWrite:false}));
+  base.rotation.x = -Math.PI/2; base.position.set(x, 0.006, z);
+  for (const m of [core, glow, halo]){ m.position.set(x, h/2, z); scene.add(m); }
+  scene.add(base);
+}
 
 const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 10, 1);
 const sphGeo = new THREE.SphereGeometry(1, 16, 12);
@@ -1288,7 +1304,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13g (real-time saber in slow-mo)';
+const BUILD = 'build 2026-12-13h (big arena)';
 function phoneMain(code){
   document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;right:6px;bottom:4px;font:11px system-ui;color:#55657d;pointer-events:none">${BUILD}</div>`);
   ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');

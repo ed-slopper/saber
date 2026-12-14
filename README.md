@@ -6,7 +6,8 @@ One file: `index.html`. Graphics are placeholders: stick figures with a visible 
 - **On this PC:** double-click `index.html`, or run `powershell -File serve.ps1` and open http://localhost:8123
 - **Controls:** the mouse moves the saber (the edges of the screen swing the blade out to that side). Hold left click to thrust/stab. The wheel sets blade lean (more forward = pointier, less = more of a blocking edge). WASD moves you. R restarts, V toggles a third-person camera.
 - First-person field of view and left-handed mode are in the side panel. Both are remembered.
-- Game speed defaults to 1×. Drag the slider down for slow-mo. Everything slows down (the AI, bodies, falling limbs, walking) except the sabers of human players, which keep moving in real time, so you get jedi reflexes.
+- Game speed defaults to 0.10× (slow-mo). Everything slows down (the AI, bodies, falling limbs, walking) except the sabers of human players, which keep moving in real time, so you get jedi reflexes. Drag the slider up to 1× for full speed.
+- The arena is 20 m across, ringed by tall laser pillars, so you can see yourself moving.
 - **Practice room:** a ring of dummies with their sabers frozen in different guards. You face whichever one is nearest. Their blades still block you.
 - When a round ends (or the practice room is cleared), the next one starts automatically after 3 seconds.
 
