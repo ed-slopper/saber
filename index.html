@@ -10,6 +10,11 @@
   #hud{pointer-events:none}
   #gl{cursor:none}
   #ui{position:fixed;top:8px;right:8px;display:flex;flex-direction:column;gap:6px;width:190px;z-index:5}
+  /* split screen: the side panel hides behind a Menu button so it doesn't cover player 2 */
+  #bMenu{display:none;position:fixed;top:8px;right:8px;z-index:6}
+  body.split #bMenu{display:block}
+  body.split #ui{display:none;top:44px}
+  body.split.menu #ui{display:flex}
   #ui button{background:#18202ccc;color:#dfe7f2;border:1px solid #2f3d52;border-radius:6px;padding:7px;cursor:pointer;font:inherit}
   #ui button:hover{background:#223047}
   #ui label{font-size:12px;display:flex;flex-direction:column;gap:2px}
@@ -48,12 +53,15 @@
 <canvas id="gl"></canvas>
 <canvas id="hud"></canvas>
 <div id="status"></div>
+<button id="bMenu">Menu</button>
 <div id="ui">
   <button id="bAI">Duel vs AI</button>
   <button id="bPractice">Practice room (dummies)</button>
   <button id="bHost">Invite a friend</button>
   <button id="bJoin">Join with code</button>
+  <label>Your name <input id="pname" maxlength="16" autocomplete="off" placeholder="Player 1" style="width:100%"></label>
   <button id="bPhone">Use phone as saber</button>
+  <button id="bSplit">Split screen (2 phones)</button>
   <button id="bCalib">Calibration room</button>
   <button id="bReset">Restart round (R)</button>
   <button id="bView">Toggle view (V)</button>
@@ -230,8 +238,11 @@ function resetRound(){
     fighters = [makeFighter(0, V(0,0,1.5), 'You', '#3aa0ff', 1, V(0,0,-1)), makeFighter(1, V(0,0,-0.9), 'Trainer', '#ffd24a', 0, V(0,0,1), {h:V(-0.12,0.15,0.22), d:V(0,1,0.15)})];
     fighters[1].coach = true;
   } else {
-    gameMode = 'duel';
-    fighters = [makeFighter(0, V(0,0,2.2), 'Blue', '#3aa0ff', 1), makeFighter(1, V(0,0,-2.2), 'Red', '#ff3a3a', 0)];
+    if (!(gameMode === 'split' && role === 'solo')) gameMode = 'duel';
+    // names: split screen = the two typed-in names; online = yours and theirs; vs AI = yours and "AI"
+    const n0 = role === 'guest' ? (remoteName || 'Host') : nameOf(1);
+    const n1 = gameMode === 'split' ? nameOf(2) : role === 'host' ? (remoteName || 'Opponent') : role === 'guest' ? nameOf(1) : 'AI';
+    fighters = [makeFighter(0, V(0,0,2.2), n0, '#3aa0ff', 1), makeFighter(1, V(0,0,-2.2), n1, '#ff3a3a', 0)];
     pushMsg('Round start — fight!');
   }
   AI.mode = 'guard'; AI.t = 0; AI.next = 0.8; AI.threatT = 0;
@@ -421,11 +432,11 @@ function kill(F, reason){
   pushMsg(`${F.name} ${reason}.`);
   if (over) return;
   const at = performance.now();
-  if (gameMode === 'duel'){
+  if (gameMode === 'duel' || gameMode === 'split'){
     const other = fighters[1-F.idx];
     over = {t: other.alive ? `${other.name.toUpperCase()} WINS` : 'NOBODY WINS', r:`${F.name} ${reason}`, at};
-    if (role === 'host' && MATCH.ph === 'warmup') over.t = 'PRACTICE ROUND: ' + over.t;
-    if (role === 'host' && MATCH.ph === 'match'){
+    if (matchOn() && MATCH.ph === 'warmup') over.t = 'PRACTICE ROUND: ' + over.t;
+    if (matchOn() && MATCH.ph === 'match'){
       const rnd = MATCH.wins[0] + MATCH.wins[1] + 1;
       if (other.alive){
         MATCH.wins[other.idx]++;
@@ -772,7 +783,18 @@ function aiThink(F, O, dt){
 // =====================================================================================
 let peer = null, myCode = '', conn = null, role = 'solo', phoneConn = null, latestSnap = null, peerReady = false;
 const remote = {c:null, mv:{f:0,s:0}};
-const phone = {R:null, R0:null, last:0, t:null, cal:null};
+let phone = {R:null, R0:null, last:0, t:null, cal:null};
+// split screen: player 2's phone. Code written for "the phone" runs for player 2 inside withSlot(2, ...)
+let phone2 = {R:null, R0:null, last:0, t:null, cal:null}, phone2Conn = null, curSlot = 1;
+function withSlot(slot, fn){
+  if (slot !== 2) return fn();
+  const p = phone, pc = phoneConn, cs = curSlot; phone = phone2; phoneConn = phone2Conn; curSlot = 2;
+  try { return fn(); } finally { phone2 = phone; phone2Conn = phoneConn; phone = p; phoneConn = pc; curSlot = cs; }
+}
+// player names (typed in by the players); remoteName = the online opponent's
+const cleanName = s => String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 16);
+let remoteName = '';
+const nameOf = slot => cleanName((() => { try { return localStorage.getItem(slot === 2 ? 'saber.name2' : 'saber.name'); } catch(_){ return ''; } })()) || (slot === 2 ? 'Player 2' : 'Player 1');
 let pendingJoin = null, netStatus = 'connecting...';
 
 function initPeer(){
@@ -783,7 +805,13 @@ function initPeer(){
     if (!phoneConn && modal.hidden) document.getElementById('bPhone').click(); });   // the phone is the controller: show its QR code right away
   peer.on('connection', c => {
     const kind = c.metadata && c.metadata.kind;
-    if (kind === 'phone') setupPhone(c); else if (kind === 'duel') acceptGuest(c); else c.close();
+    if (kind === 'phone'){
+      if (c.metadata.slot === 2){
+        // player 2's phone: same code as player 1's, run with player 2's phone swapped in
+        const px = {metadata:c.metadata, get open(){ return c.open; }, send: m => c.send(m), close: () => c.close(), on: (ev, cb) => c.on(ev, (...a) => withSlot(2, () => cb(...a)))};
+        withSlot(2, () => setupPhone(px));
+      } else setupPhone(c);
+    } else if (kind === 'duel') acceptGuest(c); else c.close();
   });
   peer.on('error', e => {
     if (e.type === 'unavailable-id'){ peer.destroy(); initPeer(); return; }
@@ -802,7 +830,7 @@ function initPeer(){
 const LOBBY_SLOTS = 4;
 const LOBBY_PREFIX = 'lsduel-lobby-' + (new URLSearchParams(location.hash.slice(1)).get('lobby') || 'v1') + '-';
 const LB = {state:'idle', slot:0, peer:null, probe:null, t:0, handing:0, retryAt:0};
-function lobbyWanted(){ return peerReady && role === 'solo' && !(conn && conn.open) && !CR.active && !pendingJoin; }
+function lobbyWanted(){ return peerReady && role === 'solo' && gameMode !== 'split' && !(conn && conn.open) && !CR.active && !pendingJoin; }
 function lobbyRelease(){ if (LB.peer){ const p = LB.peer; LB.peer = null; try { p.destroy(); } catch(_){} } if (LB.probe){ try { LB.probe.close(); } catch(_){} LB.probe = null; } }
 function lobbyProbe(k){
   LB.state = 'probing'; LB.slot = k; LB.t = performance.now();
@@ -861,10 +889,11 @@ const lobbyText = () => ({probing:'looking for a real player…', claiming:'look
 const MATCH = {ph:'warmup', ready:[false, false], wins:[0, 0]};
 const WIN_ROUNDS = 4;
 function matchReset(){ MATCH.ph = 'warmup'; MATCH.ready = [false, false]; MATCH.wins = [0, 0]; }
+const matchOn = () => role === 'host' || (role === 'solo' && gameMode === 'split');
 function toggleReady(who){
-  if (role !== 'host' || MATCH.ph !== 'warmup') return;
+  if (!matchOn() || MATCH.ph !== 'warmup') return;
   MATCH.ready[who] = !MATCH.ready[who];
-  const name = who === 0 ? 'Blue' : 'Red';
+  const name = fighters[who] ? fighters[who].name : who === 0 ? 'Blue' : 'Red';
   pushMsg(MATCH.ready[who] ? `${name} is READY.` : `${name} is not ready any more.`);
   if (MATCH.ready[0] && MATCH.ready[1]){
     MATCH.ph = 'match'; MATCH.wins = [0, 0];
@@ -872,14 +901,15 @@ function toggleReady(who){
   }
 }
 // your phone's Ready button
-function pressReady(){
-  if (role === 'host') toggleReady(0);
+function pressReady(slot){
+  if (role === 'solo' && gameMode === 'split') toggleReady(slot === 2 ? 1 : 0);
+  else if (role === 'host') toggleReady(0);
   else if (role === 'guest' && conn && conn.open) conn.send({t:'ready'});
 }
 // heartbeat: a closed tab or lost connection often isn't reported, so 8 s of silence means the other player is gone
 let netLast = 0;
 function peerLeft(){
-  const c = conn; conn = null; try { c && c.close(); } catch(_){}
+  const c = conn; conn = null; remoteName = ''; try { c && c.close(); } catch(_){}
   role = 'solo'; matchReset(); goreClear(); latestSnap = null; resetRound();
   pushMsg('The other player left. Back to the AI while we find someone new.');
 }
@@ -894,6 +924,7 @@ function acceptGuest(c){
   c.on('open', () => {
     role = 'host'; netLast = performance.now(); lobbyRelease(); LB.state = 'idle'; matchReset(); gameMode = 'duel';
     if (!document.getElementById('qr') || phoneConn) closeModal();     // keep the QR code up if your phone isn't in yet
+    c.send({t:'name', n:nameOf(1)});
     resetRound(); pushMsg('A REAL PLAYER joined! You are Blue. Practice rounds until you both press READY UP on your phones.');
   });
   c.on('data', d => {
@@ -901,6 +932,7 @@ function acceptGuest(c){
     if (d.t === 'c'){ remote.c = d.c; remote.mv = d.mv; }
     else if (d.t === 'r') restartVote('guest');
     else if (d.t === 'ready') toggleReady(1);
+    else if (d.t === 'name'){ remoteName = cleanName(d.n) || 'Opponent'; if (fighters[1]) fighters[1].name = remoteName; }
   });
   c.on('close', () => { if (conn === c) peerLeft(); });
 }
@@ -912,14 +944,15 @@ function joinGame(code){
   const c = peer.connect('lsduel-' + code, {metadata:{kind:'duel'}, serialization:'json'});
   netStatus = 'joining ' + code + '...';
   c.on('open', () => { conn = c; role = 'guest'; netLast = performance.now(); latestSnap = null; trailHist = []; goreClear(); if (!document.getElementById('qr') || phoneConn) closeModal(); netStatus = 'playing a real player · you are Red'; });
-  c.on('data', d => { if (conn === c) netLast = performance.now(); if (d.t === 's'){ latestSnap = d.s; d.s.ev.forEach(handleEvent); } });
+  c.on('open', () => c.send({t:'name', n:nameOf(1)}));
+  c.on('data', d => { if (conn === c) netLast = performance.now(); if (d.t === 'name'){ remoteName = cleanName(d.n) || 'Opponent'; return; } if (d.t === 's'){ latestSnap = d.s; d.s.ev.forEach(handleEvent); } });
   c.on('close', () => { if (conn === c) peerLeft(); });
 }
 function setupPhone(c){
   phoneConn = c; phone.R0 = null; phone.mstate = null;
   c.on('open', () => {
     c.send({t:'hand', left:lefty});
-    if (pcFinger) c.send({t:'fingerMap', map:pcFinger.map, min:pcFinger.min, quiet:true});
+    if (pcFinger && curSlot === 1) c.send({t:'fingerMap', map:pcFinger.map, min:pcFinger.min, quiet:true});
     if (document.getElementById('qr')) closeModal();          // the QR window isn't needed once the phone is in
     pushMsg('Phone saber connected. Hold it as shown on the phone, then tap Recenter.');
   });
@@ -934,11 +967,11 @@ function setupPhone(c){
     }
     else if (d.t === 'cal') recenterPhone(true);
     else if (d.t === 'restart'){ if (CR.active) crStop(); else restart(); }
-    else if (d.t === 'ready') pressReady();
+    else if (d.t === 'ready') pressReady(curSlot);
     else if (d.t === 'phonecal'){
       phone.cal = d.cal;
       const fm = d.cal && d.cal.fingerMap;       // a calibration done on the phone itself gets remembered here too
-      if (fm && Object.keys(fm).length && JSON.stringify(fm) !== JSON.stringify(pcFinger && pcFinger.map)) savePcFinger(fm, +d.cal.fingerMin || 25);
+      if (curSlot === 1 && fm && Object.keys(fm).length && JSON.stringify(fm) !== JSON.stringify(pcFinger && pcFinger.map)) savePcFinger(fm, +d.cal.fingerMin || 25);
     }
   });
   c.on('close', () => { if (phoneConn === c) phoneConn = null; });
@@ -1082,7 +1115,7 @@ function snapFighter(F){
   };
 }
 const makeSnap = ev => ({f:fighters.map(snapFighter), ts:timeScale, ev, mode:gameMode, online:role !== 'solo',
-  mt: role === 'host' ? {ph:MATCH.ph, rd:MATCH.ready, w:MATCH.wins} : null,
+  mt: matchOn() ? {ph:MATCH.ph, rd:MATCH.ready, w:MATCH.wins} : null,
   over: over && {t:over.t, r:over.r, cd:Math.max(0, Math.ceil((RESTART_DELAY - (performance.now() - over.at))/1000))}});
 
 // =====================================================================================
@@ -1377,7 +1410,7 @@ function drawFighter(f, i, isMe){
   placeCyl(fv.glow, b0, t0, 0.028);
   if (fv.light) fv.light.position.set((b0[0]+t0[0])/2, (b0[1]+t0[1])/2, (b0[2]+t0[2])/2);
   // motion trail ribbon
-  hist.unshift([b0, t0]); if (hist.length > 13) hist.pop();
+  if (drawPass === 0){ hist.unshift([b0, t0]); if (hist.length > 13) hist.pop(); }
   const pos = fv.trail.geometry.attributes.position.array, col = fv.trail.geometry.attributes.color.array;
   pos.fill(0); col.fill(0);
   const c = new THREE.Color(f.col);
@@ -1415,12 +1448,40 @@ function swingSounds(S, me){
     sfxSwing(i, speed, i === me ? 1 : clamp(2.5/(0.5 + d), 0.15, 1));
   }
 }
+let drawPass = 0;     // split screen draws the fighters twice per frame; trails only advance on the first
 function render(S, rdt){
   if (!S){ renderer.render(scene, camera); drawHud(null); return; }
+  updateEffects(S, rdt);
+  if (S.mode === 'split'){
+    // two players, one screen: left half = player 1, right half = player 2
+    const W = innerWidth, H = innerHeight, half = Math.floor(W/2);
+    renderer.setScissorTest(true);
+    for (const me of [0, 1]){
+      drawPass = me;
+      S.f.forEach((f, i) => drawFighter(f, i, i === me));
+      for (let i = S.f.length; i < fviews.length; i++) hideView(fviews[i]);
+      placeCamera(S, me, half/H);
+      renderer.setViewport(me*half, 0, half, H); renderer.setScissor(me*half, 0, half, H);
+      renderer.render(scene, camera);
+      drawHud(S, me, me*half, me + 1);
+    }
+    renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
+    camera.aspect = W/H; camera.updateProjectionMatrix(); drawPass = 0;
+    const c = hctx; c.fillStyle = '#000'; c.fillRect(half - 2, 0, 4, H);
+    swingSounds(S, 0);
+    return;
+  }
   const me = myIdx();
+  drawPass = 0;
   S.f.forEach((f, i) => drawFighter(f, i, i === me));
   swingSounds(S, me);
   for (let i = S.f.length; i < fviews.length; i++) hideView(fviews[i]);
+  placeCamera(S, me, innerWidth/innerHeight);
+  renderer.render(scene, camera);
+  drawHud(S);
+}
+function placeCamera(S, me, aspect){
+  if (Math.abs(camera.aspect - aspect) > 1e-4){ camera.aspect = aspect; camera.updateProjectionMatrix(); }
   // camera
   const mf = S.f[me], of = S.f[mf.fo] || S.f[1-me];
   const eye = new THREE.Vector3(mf.p[0], mf.p[1], mf.p[2]);
@@ -1443,6 +1504,8 @@ function render(S, rdt){
     camera.position.copy(pel).addScaledVector(fwd, -1.9).addScaledVector(right, 0.9).add(new THREE.Vector3(0, 1.1, 0));
     camera.lookAt(pel.clone().lerp(look, 0.5).add(new THREE.Vector3(0, 0.4, 0)));
   }
+}
+function updateEffects(S, rdt){
   // sparks (they move in slow-mo too)
   const gdt = rdt * S.ts;
   goreUpdate(gdt, S);
@@ -1456,16 +1519,20 @@ function render(S, rdt){
     const f = Math.min(1, p.life*3); ca[k*3]=p.c.r*f; ca[k*3+1]=p.c.g*f; ca[k*3+2]=p.c.b*f;
   });
   sparkGeo.attributes.position.needsUpdate = true; sparkGeo.attributes.color.needsUpdate = true;
-  renderer.render(scene, camera);
-  drawHud(S);
 }
 
-function drawHud(S){
-  const c = hctx, dpr = devicePixelRatio, Wd = hud.width/dpr, Hd = hud.height/dpr;
-  c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,Wd,Hd);
+// part 0 = whole screen; split screen draws part 1 (left half, player 1) and part 2 (right half, player 2)
+function drawHud(S, meArg, x0 = 0, part = 0){
+  const c = hctx, dpr = devicePixelRatio, Wfull = hud.width/dpr, Hd = hud.height/dpr, Wd = part ? Math.floor(Wfull/2) : Wfull;
+  c.setTransform(dpr,0,0,dpr,0,0); if (part !== 2) c.clearRect(0,0,Wfull,Hd);
+  c.save(); c.translate(x0, 0); c.beginPath(); c.rect(0, 0, Wd, Hd); c.clip();
+  try { hudBody(c, S, meArg === undefined ? myIdx() : meArg, Wd, Hd, part); } finally { c.restore(); }
+}
+function hudBody(c, S, me, Wd, Hd, part){
   c.textAlign = 'center';
   if (!S){ c.fillStyle = '#cfd6e0'; c.font = '20px system-ui'; c.fillText('Waiting for host...', Wd/2, Hd/2); return; }
-  if (!usingPhone() && !CR.active){ c.fillStyle = '#ffd24a'; c.font = 'bold 16px system-ui'; c.fillText('Connect your phone to play: Use phone as saber', Wd/2, 44); }
+  if (part){ c.font = 'bold 18px system-ui'; c.fillStyle = me === 0 ? '#6cb6ff' : '#ff7a7a'; c.fillText(`${S.f[me].n}`, Wd/2, 44); }
+  if (!withSlot(part === 2 ? 2 : 1, usingPhone) && !CR.active){ c.fillStyle = '#ffd24a'; c.font = 'bold 16px system-ui'; c.fillText(part ? 'Connect this player\'s phone (Split screen window)' : 'Connect your phone to play: Use phone as saber', Wd/2, part ? 66 : 44); }
   c.fillStyle = '#8fb6ff'; c.font = '13px system-ui';
   const left = S.mode === 'practice' ? `   ·   dummies standing: ${S.f.slice(1).filter(f => f.al).length}/${S.f.length-1}` : '';
   c.fillText(`SPEED ${S.ts.toFixed(2)}×${left}`, Wd/2, 20);
@@ -1477,15 +1544,16 @@ function drawHud(S){
     c.fillText(m.s, Wd/2, Hd - 28 - (messages.length-1-k)*20);
   });
   c.globalAlpha = 1;
-  const me = myIdx(), them = 1 - me, mt = S.mt || (role === 'guest' && latestSnap && latestSnap.mt);
+  const them = 1 - me, mt = S.mt || (role === 'guest' && latestSnap && latestSnap.mt);
   // who you're up against, over their head: a real person or the AI
   const foe = S.f[(S.f[me] || {}).fo];
   if (foe && S.mode !== 'practice' && !(CR.active)){
     const hv = new THREE.Vector3(foe.p[0], foe.p[1] + 0.32, foe.p[2]).project(camera);
     if (hv.z < 1 && Math.abs(hv.x) < 1.2 && Math.abs(hv.y) < 1.2){
-      const x = (hv.x + 1)/2*Wd, y = (1 - hv.y)/2*Hd, txt = S.online ? 'REAL PLAYER' : 'AI';
+      const real = S.online || S.mode === 'split';
+      const x = (hv.x + 1)/2*Wd, y = (1 - hv.y)/2*Hd, txt = S.online ? `REAL PLAYER · ${foe.n}` : S.mode === 'split' ? foe.n : 'AI';
       c.font = 'bold 15px system-ui'; const w = c.measureText(txt).width + 18;
-      c.fillStyle = S.online ? '#1f9d55e0' : '#4a5568d0'; c.beginPath(); c.roundRect(x - w/2, y - 20, w, 24, 12); c.fill();
+      c.fillStyle = real ? '#1f9d55e0' : '#4a5568d0'; c.beginPath(); c.roundRect(x - w/2, y - 20, w, 24, 12); c.fill();
       c.fillStyle = '#fff'; c.fillText(txt, x, y - 3);
     }
   }
@@ -1493,7 +1561,7 @@ function drawHud(S){
   if (S.online){
     c.font = 'bold 15px system-ui'; c.fillStyle = '#5dff9b';
     c.fillText(`ONLINE · VS A REAL PLAYER · you are ${me === 0 ? 'BLUE' : 'RED'}`, Wd/2, 66);
-  } else if (role === 'solo' && S.mode !== 'practice' && !CR.active){
+  } else if (role === 'solo' && S.mode !== 'practice' && S.mode !== 'split' && !CR.active){
     c.font = '14px system-ui'; c.fillStyle = '#9fb2cc';
     c.fillText(`Public lobby: ${lobbyText()} You're playing the AI until someone joins.`, Wd/2, 66);
   }
@@ -1501,18 +1569,19 @@ function drawHud(S){
     if (mt.ph === 'warmup' && !S.over){
       c.fillStyle = '#000b'; c.fillRect(0, Hd/2 - 92, Wd, 118);
       c.fillStyle = '#ffd24a'; c.font = 'bold 30px system-ui'; c.fillText('PRACTICE ROUNDS', Wd/2, Hd/2 - 52);
-      c.fillStyle = '#fff'; c.font = 'bold 22px system-ui'; c.fillText('Press READY UP on your phone to start the best-of-7 match', Wd/2, Hd/2 - 18);
-      c.font = '17px system-ui';
-      c.fillStyle = mt.rd[me] ? '#5dff9b' : '#ff9a6b'; c.fillText(`You: ${mt.rd[me] ? 'READY ✓' : 'not ready'}`, Wd/2 - 110, Hd/2 + 14);
-      c.fillStyle = mt.rd[them] ? '#5dff9b' : '#ff9a6b'; c.fillText(`Opponent: ${mt.rd[them] ? 'READY ✓' : 'not ready'}`, Wd/2 + 110, Hd/2 + 14);
+      c.fillStyle = '#fff'; c.font = `bold ${part ? 17 : 22}px system-ui`; c.fillText(part ? 'Press READY UP on your phone to start best of 7' : 'Press READY UP on your phone to start the best-of-7 match', Wd/2, Hd/2 - 18);
+      c.font = `${part ? 15 : 17}px system-ui`; const gap = part ? 85 : 110;
+      c.fillStyle = mt.rd[me] ? '#5dff9b' : '#ff9a6b'; c.fillText(`${part ? S.f[me].n : 'You'}: ${mt.rd[me] ? 'READY ✓' : 'not ready'}`, Wd/2 - gap, Hd/2 + 14);
+      c.fillStyle = mt.rd[them] ? '#5dff9b' : '#ff9a6b'; c.fillText(`${S.f[them].n}: ${mt.rd[them] ? 'READY ✓' : 'not ready'}`, Wd/2 + gap, Hd/2 + 14);
     } else if (mt.ph !== 'warmup'){
       c.font = 'bold 20px system-ui'; c.fillStyle = '#fff';
-      c.fillText(`BEST OF 7 · Round ${Math.min(7, mt.w[0] + mt.w[1] + (S.over ? 0 : 1))} · You ${mt.w[me]} – ${mt.w[them]} Opponent`, Wd/2, 92);
+      c.font = `bold ${part ? 16 : 20}px system-ui`;
+      c.fillText(`BEST OF 7 · Round ${clamp(mt.w[0] + mt.w[1] + (S.over ? 0 : 1), 1, 7)} · ${S.f[me].n} ${mt.w[me]} – ${mt.w[them]} ${S.f[them].n}`, Wd/2, 92);
     }
   }
   if (S.over){
     c.fillStyle = '#000a'; c.fillRect(0, Hd/2-62, Wd, 100);
-    c.fillStyle = '#fff'; c.font = 'bold 34px system-ui';
+    c.fillStyle = '#fff'; c.font = `bold ${part ? 24 : 34}px system-ui`;
     c.fillText(S.over.t, Wd/2, Hd/2-20);
     c.font = '16px system-ui'; c.fillText(`${S.over.r}. Next round in ${S.over.cd}…`, Wd/2, Hd/2+12);
   }
@@ -1537,11 +1606,14 @@ function frame(now){
     AI.skill = +document.getElementById('aiSkill').value;
     // players' sabers run in real time; enough substeps that a real-time swing still cuts cleanly
     const gdt = rdt * timeScale, n = Math.max(1, Math.ceil(Math.max(gdt, rdt)/MAX_SUB)), sdt = gdt/n;
-    const humanSab = 1/timeScale, sabScale = role === 'host' ? [humanSab, humanSab] : [humanSab];
+    const humanSab = 1/timeScale, sabScale = role === 'host' || gameMode === 'split' ? [humanSab, humanSab] : [humanSab];
+    // split screen: player 2 plays with the second phone
+    const p2C = gameMode === 'split' ? withSlot(2, localCtrl) : null, p2M = gameMode === 'split' ? withSlot(2, () => usingPhone() && phone.mv ? phone.mv : {f:0, s:0}) : null;
     for (let k = 0; k < n; k++){
       let c1, m1;
       if (role === 'host'){ c1 = remote.c; m1 = remote.mv; }
       else if (gameMode === 'practice' || gameMode === 'calib'){ c1 = null; m1 = null; }
+      else if (gameMode === 'split'){ c1 = p2C; m1 = p2M; }
       else { const a = aiThink(fighters[1], fighters[0], sdt); c1 = a.c; m1 = a.mv; }
       step(sdt, [myC, c1], [mv, m1], sabScale);
     }
@@ -1554,12 +1626,13 @@ function frame(now){
   }
   render(S, rdt);
   // tell the phone whether to show its READY UP button
-  if (phoneConn && phoneConn.open && frameNo % 15 === 0){
-    const mt = S && S.mt, st = JSON.stringify(mt && mt.ph === 'warmup' ? {show:true, ready:!!mt.rd[myIdx()]} : {show:false});
+  if (frameNo % 15 === 0) for (const slot of [1, 2]) withSlot(slot, () => {
+    if (!phoneConn || !phoneConn.open) return;
+    const mt = S && S.mt, who = slot === 2 ? 1 : myIdx(), st = JSON.stringify(mt && mt.ph === 'warmup' ? {show:true, ready:!!mt.rd[who]} : {show:false});
     if (st !== phone.mstate){ phone.mstate = st; phoneConn.send({t:'mstate', ...JSON.parse(st)}); }
-  }
+  });
   const ph = phoneConn ? (usingPhone() ? 'phone saber: active' + (phone.mv && (phone.mv.f || phone.mv.s || phone.cr) ? ` · walk ${phone.mv.f.toFixed(1)},${phone.mv.s.toFixed(1)} crouch ${(phone.cr||0).toFixed(1)}` : '') : 'phone saber: connected, no motion data') : 'phone saber: not connected';
-  const who = role === 'guest' ? 'You are RED — vs a REAL PLAYER' : role === 'host' ? 'You are BLUE — vs a REAL PLAYER' : gameMode === 'practice' ? 'Practice room' : 'You are BLUE — vs AI (public lobby: ' + lobbyText() + ')';
+  const who = gameMode === 'split' && role === 'solo' ? `Split screen: ${nameOf(1)} (left) vs ${nameOf(2)} (right)` : role === 'guest' ? 'You are RED — vs a REAL PLAYER' : role === 'host' ? 'You are BLUE — vs a REAL PLAYER' : gameMode === 'practice' ? 'Practice room' : 'You are BLUE — vs AI (public lobby: ' + lobbyText() + ')';
   stEl.textContent = `${who}\nnet: ${netStatus}\n${ph}`;
   requestAnimationFrame(frame);
 }
@@ -1574,6 +1647,42 @@ const baseUrl = () => location.href.split('#')[0];
 const isHttps = () => location.protocol === 'https:';
 function qrSvg(text){ if (typeof qrcode === 'undefined') return ''; const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag(4, 2); }
 function leaveOnline(){ if (conn){ const c = conn; conn = null; try { c.close(); } catch(_){} } role = 'solo'; }
+// your name: saved here, shown over your fighter, sent to an online opponent
+const pnameEl = document.getElementById('pname');
+pnameEl.value = store.get('saber.name') || '';
+function setName(slot, v){
+  const n = cleanName(v); store.set(slot === 2 ? 'saber.name2' : 'saber.name', n);
+  const idx = slot === 2 ? 1 : (role === 'guest' ? 1 : 0), F = fighters[idx];
+  if (F && role !== 'guest' && (slot === 1 || gameMode === 'split')) F.name = nameOf(slot);
+  if (slot === 1 && conn && conn.open) conn.send({t:'name', n:nameOf(1)});
+  if (slot === 1 && pnameEl.value !== n && document.activeElement !== pnameEl) pnameEl.value = n;
+}
+pnameEl.oninput = () => setName(1, pnameEl.value);
+document.getElementById('bMenu').onclick = () => document.body.classList.toggle('menu');
+setInterval(() => { const sp = gameMode === 'split' && role === 'solo'; if (document.body.classList.contains('split') !== sp){ document.body.classList.toggle('split', sp); document.body.classList.remove('menu'); } }, 300);
+// split screen: two players on one PC, each with their own phone and name
+document.getElementById('bSplit').onclick = () => {
+  if (!peerReady){ openModal('<p>Still connecting… try again in a second.</p>'); return; }
+  const l1 = baseUrl() + '#phone=' + myCode, l2 = baseUrl() + '#phone=' + myCode + '&p=2';
+  openModal(`<h3>Split screen: two players, one screen</h3>
+    <p style="font-size:13px;opacity:.8">Each player scans their own code with their own phone. Player 1 plays on the left half, player 2 on the right.</p>
+    <div style="display:flex;gap:28px;justify-content:center;flex-wrap:wrap">
+      <div><b style="color:#6cb6ff">Player 1 (left)</b><br><input id="sn1" maxlength="16" placeholder="Player 1 name" style="margin:6px 0"><div id="splitqr1">${qrSvg(l1)}</div><div id="sst1" style="font-size:13px"></div></div>
+      <div><b style="color:#ff7a7a">Player 2 (right)</b><br><input id="sn2" maxlength="16" placeholder="Player 2 name" style="margin:6px 0"><div id="splitqr2">${qrSvg(l2)}</div><div id="sst2" style="font-size:13px"></div></div>
+    </div>
+    <p style="font-size:12px;opacity:.75">Links: <input readonly value="${l1}" onclick="this.select()" style="width:46%"> <input readonly value="${l2}" onclick="this.select()" style="width:46%"></p>
+    <button id="sGo">Start split screen</button>`);
+  const n1 = document.getElementById('sn1'), n2 = document.getElementById('sn2');
+  n1.value = store.get('saber.name') || ''; n2.value = store.get('saber.name2') || '';
+  n1.oninput = () => { setName(1, n1.value); pnameEl.value = n1.value; };
+  n2.oninput = () => setName(2, n2.value);
+  const upd = setInterval(() => {
+    const a = document.getElementById('sst1'), b = document.getElementById('sst2'); if (!a){ clearInterval(upd); return; }
+    a.textContent = usingPhone() ? 'phone connected ✓' : phoneConn ? 'phone connected (waiting for motion)' : 'scan to connect';
+    b.textContent = withSlot(2, usingPhone) ? 'phone connected ✓' : phone2Conn ? 'phone connected (waiting for motion)' : 'scan to connect';
+  }, 300);
+  document.getElementById('sGo').onclick = () => { leaveOnline(); lobbyRelease(); LB.state = 'idle'; gameMode = 'split'; matchReset(); closeModal(); resetRound(); pushMsg('Split screen! Practice rounds until both phones press READY UP.'); };
+};
 document.getElementById('bAI').onclick = () => { leaveOnline(); gameMode = 'duel'; resetRound(); };
 document.getElementById('bPractice').onclick = () => { leaveOnline(); gameMode = 'practice'; resetRound(); };
 document.getElementById('bHost').onclick = () => {
@@ -1837,7 +1946,7 @@ crQuick.textContent = 'Calibrate';
 crQuick.style.cssText = 'position:fixed;left:50%;bottom:56px;transform:translateX(-50%);z-index:5;font-size:20px;font-weight:800;padding:12px 34px;border-radius:12px;background:#ffd24a;color:#111;border:0;cursor:pointer;box-shadow:0 4px 18px #0008;display:none';
 crQuick.onclick = () => { crQuick.blur(); crBegin({swing:true, walk:true}); };
 document.body.appendChild(crQuick);
-setInterval(() => { crQuick.style.display = usingPhone() && !(armCal && pcFinger) && role === 'solo' && !CR.active && modal.hidden ? '' : 'none'; }, 300);
+setInterval(() => { crQuick.style.display = usingPhone() && !(armCal && pcFinger) && role === 'solo' && gameMode !== 'split' && !CR.active && modal.hidden ? '' : 'none'; }, 300);
 document.getElementById('bReset').onclick = restart;
 document.getElementById('bView').onclick = () => { view = view === 'fp' ? 'tp' : 'fp'; };
 const fovEl = document.getElementById('fov'), fovv = document.getElementById('fovv'), leftyEl = document.getElementById('lefty');
@@ -1979,7 +2088,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13p (lobby + ready up)';
+const BUILD = 'build 2026-12-13q (names + split screen)';
 function phoneMain(code){
   document.body.insertAdjacentHTML('beforeend', `<div id="pbuild" style="position:fixed;right:6px;bottom:4px;font:11px system-ui;color:#55657d;pointer-events:none">${BUILD}</div>`);
   ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');
@@ -2527,7 +2636,7 @@ function phoneMain(code){
     st.textContent = 'Connecting to your computer...';
     const p = new Peer(PEERCFG);
     p.on('open', () => {
-      pc = p.connect('lsduel-' + code, {metadata:{kind:'phone'}, serialization:'json'});
+      pc = p.connect('lsduel-' + code, {metadata:{kind:'phone', slot:new URLSearchParams(location.hash.slice(1)).get('p') === '2' ? 2 : 1}, serialization:'json'});
       pc.on('open', () => {
         connected = true; sendCal(); document.getElementById('phone').classList.add('on'); document.body.classList.add('pon');
         st.textContent = 'Connected! Hold it like the picture, rest your thumb on the pad, then tap Recenter (or double-tap the pad).';
