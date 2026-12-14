@@ -23,7 +23,10 @@
   #qr svg{background:#fff;padding:6px;border-radius:6px;margin:8px}
   .warn{color:#ffb35c;font-size:12px}
   #phone{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;background:#05070a;-webkit-user-select:none;user-select:none}
-  #pad{position:absolute;inset:0;width:100%;height:100%}
+  #pad{position:absolute;inset:0;width:100%;height:100%;z-index:1}
+  #phone .hilt{position:absolute;left:50%;top:70px;bottom:24px;width:96px;transform:translateX(-50%);z-index:0;border-radius:14px;background:repeating-linear-gradient(180deg,#3a3f47 0 18px,#20242a 18px 26px);box-shadow:0 0 40px #2a7dff44 inset;opacity:.75;pointer-events:none}
+  #pSet,#pMove{display:none}
+  #phone.on #pst, body.pon #pbuild{display:none}
   #ptop{position:relative;z-index:2;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:10px 6px 4px}
   #phone button{font-size:16px;padding:10px 14px;border-radius:10px;border:0;background:#2a6dff;color:#fff}
   #phone button.alt{background:#223047}
@@ -64,6 +67,7 @@
 <div id="modal" hidden><div class="box" id="mbox"></div></div>
 
 <div id="phone">
+  <div class="hilt"></div>
   <canvas id="pad"></canvas>
   <div id="ptop"><button id="pGo">Connect &amp; ignite</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button><button id="pMove" class="alt">Move: off</button><button id="pRestart" class="alt">Restart</button></div>
   <div id="pst">Hold the phone like the picture: upright like a hilt, side-on to your monitor. Turn rotation lock on.</div>
@@ -1570,7 +1574,9 @@ const CAL_FIELDS = [
   ['fingerSteer', 'Steering strength', 0, 200, 10, '%', 'How much sliding toward an edge turns the walk. 0 = finger on always walks forward.'],
 ];
 function loadCal(){
-  try { return migrateCal(JSON.parse(store.get('saber.phonecal') || '{}')); } catch(_){ return {...CAL_DEFAULTS}; }
+  // the finger camera is the way to walk now (the Move button is gone from the phone)
+  let c; try { c = migrateCal(JSON.parse(store.get('saber.phonecal') || '{}')); } catch(_){ c = {...CAL_DEFAULTS}; }
+  c.moveMode = 'finger'; return c;
 }
 // upgrade calibrations saved/copied by older versions
 function migrateCal(saved){
@@ -1613,9 +1619,9 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13l (restart button)';
+const BUILD = 'build 2026-12-13m (simple phone screen)';
 function phoneMain(code){
-  document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;right:6px;bottom:4px;font:11px system-ui;color:#55657d;pointer-events:none">${BUILD}</div>`);
+  document.body.insertAdjacentHTML('beforeend', `<div id="pbuild" style="position:fixed;right:6px;bottom:4px;font:11px system-ui;color:#55657d;pointer-events:none">${BUILD}</div>`);
   ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');
   document.getElementById('phone').style.display = 'flex';
   const st = document.getElementById('pst'), diag = document.getElementById('pdiag'), panel = document.getElementById('pcal');
@@ -1973,15 +1979,16 @@ function phoneMain(code){
     const cam = mover.cam;
     if (cal.moveMode === 'finger'){
       const F = cam.finger, o2 = mover.out;
-      c.fillText(cam.err || (!cam.on ? 'back camera starting…' : F ? `[${cam.label}] finger ${F.on ? 'ON' : 'off'}  covered ${(F.frac*100).toFixed(0)}%  walk f ${o2.f.toFixed(2)} s ${o2.s.toFixed(2)}` : 'waiting for camera…'), x0, y0);
+      if (cam.err) c.fillText(cam.err, x0, y0);
       if (cam.front){ c.fillStyle = '#ff5a6e'; c.fillText('This is the SELFIE camera. Tell Claude the name in [brackets].', x0, y0 - 16); }
       if (F){
         // darkness map: brighter red = darker there = where the finger presses. Blue dot = the joystick.
-        const gs = 11;
+        const gs = 15;
         for (let i = 0; i < F.dark.length; i++){ const v = F.dark[i]; c.fillStyle = F.cov[i] ? `rgb(${80 + v*175},40,60)` : `rgb(${29 + v*120},44,68)`; c.fillRect(x0 + (i % 8)*gs, y0 + 10 + Math.floor(i/8)*gs, gs - 1, gs - 1); }
         const mx = x0 + 4*gs, my = y0 + 10 + 3*gs;
         c.fillStyle = F.on ? '#5fb0ff' : '#5f6f86'; c.beginPath(); c.arc(mx + F.jx*4*gs, my - F.jy*3*gs, 4, 0, 7); c.fill();
       }
+      return;              // finger mode shows just the grid
     } else {
     const lines = [
       `move: ${cal.moveMode}${mover.haveBasis ? '' : ' (recenter first!)'}`,
@@ -2028,7 +2035,6 @@ function phoneMain(code){
     c.beginPath(); c.arc(p.x, p.y, R, 0, Math.PI*2); c.stroke();
     c.strokeStyle = '#1d2c44'; c.beginPath(); c.arc(p.x, p.y, R*cal.dead/100, 0, Math.PI*2); c.stroke();
     c.fillStyle = '#7f8ea3'; c.font = '12px system-ui'; c.textAlign = 'center';
-    c.fillText('thumb pad · double-tap = recenter', p.x, p.y + R + 18);
     // current hand offset, drawn in pad space
     const gx = Math.max(0.001, (cur.x < 0 ? cal.reachL : cal.reachR)/100), gy = Math.max(0.001, (cur.y > 0 ? cal.reachU : cal.reachD)/100);
     const hx = p.x + cur.x/gx*R, hy = p.y - cur.y/gy*R;
@@ -2163,7 +2169,7 @@ function phoneMain(code){
     p.on('open', () => {
       pc = p.connect('lsduel-' + code, {metadata:{kind:'phone'}, serialization:'json'});
       pc.on('open', () => {
-        connected = true; sendCal();
+        connected = true; sendCal(); document.getElementById('phone').classList.add('on'); document.body.classList.add('pon');
         st.textContent = 'Connected! Hold it like the picture, rest your thumb on the pad, then tap Recenter (or double-tap the pad).';
         document.getElementById('pGo').style.display = 'none';
         diag.style.display = 'none';
@@ -2178,7 +2184,7 @@ function phoneMain(code){
         else if (d.t === 'setMove' && ['off','finger','motion','camera','both'].includes(d.mode)){ cal.moveMode = d.mode; saveCal(); showMoveBtn(); }
         else if (d.t === 'fingerMap'){ cal = sanitizeCal({...cal, fingerMap:d.map, fingerMin:d.min, fingerUseMap:true}); saveCal(); flash('Finger calibration saved'); }
       });
-      pc.on('close', () => { connected = false; st.textContent = 'Disconnected. Reload to reconnect.'; diag.style.display = ''; });
+      pc.on('close', () => { connected = false; document.getElementById('phone').classList.remove('on'); document.body.classList.remove('pon'); st.textContent = 'Disconnected. Reload to reconnect.'; diag.style.display = ''; });
     });
     p.on('error', e => { st.textContent = 'Error: ' + e.type + (e.type === 'peer-unavailable' ? ' — is the game tab still open?' : ''); });
     setTimeout(() => { if (!got) st.textContent += ' (No motion data yet — the page must be https.)'; }, 2500);
