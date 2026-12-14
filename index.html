@@ -63,7 +63,7 @@
   <label>AI reflexes <input type="range" autocomplete="off" id="aiSkill" min="0" max="1" step="0.1" value="0.5"></label>
   <label>Sound volume <input type="range" autocomplete="off" id="vol" min="0" max="1" step="0.05"><span id="volv"></span></label>
 </div>
-<div id="help">Mouse = move saber · hold left click = thrust/stab · wheel = blade lean · WASD = move · X crouch · R restart · V view · C recenter phone</div>
+<div id="help">Played with your phone: swing it as the hilt, thumb on the pad, finger on the back camera to walk. Restart and Recenter are on the phone.</div>
 <div id="modal" hidden><div class="box" id="mbox"></div></div>
 
 <div id="phone">
@@ -165,6 +165,11 @@ const PART_NAME = {lowerTorso:'belly', upperTorso:'chest', neck:'neck', shoulder
   upperArmR:'right upper arm', forearmR:'right forearm', upperArmL:'left upper arm', forearmL:'left forearm',
   hipR:'right hip', hipL:'left hip', thighR:'right thigh', shinR:'right shin', thighL:'left thigh', shinL:'left shin'};
 const isTorso = p => p === 'lowerTorso' || p === 'upperTorso';
+const PART_IDX = Object.fromEntries(BASE_STICKS.map((s, i) => [s[2], i]));
+// how thick each part is drawn (close to the hit sizes above), and the rounded joints between them
+const RENDER_R = {neck:0.047, shoulderR:0.05, shoulderL:0.05, upperArmR:0.048, upperArmL:0.048, forearmR:0.041, forearmL:0.041, hipR:0.066, hipL:0.066, thighR:0.07, thighL:0.07, shinR:0.052, shinL:0.052};
+const TAPER = new Set(['upperArmR','upperArmL','forearmR','forearmL','thighR','thighL','shinR','shinL']);
+const JOINT_R = {1:0.06, 2:0.095, 3:0.088, 4:0.058, 7:0.058, 5:0.043, 8:0.043, 10:0.07, 13:0.07, 11:0.054, 14:0.054};
 
 // =====================================================================================
 // Simulation (runs on host / solo)
@@ -231,6 +236,7 @@ function resetRound(){
   AI.mode = 'guard'; AI.t = 0; AI.next = 0.8; AI.threatT = 0;
   restartVotes.host = restartVotes.guest = 0;
   trailHist = [];
+  pushEv({k:'rs'});   // viewers clear blood and debris
 }
 const foeOf = F => fighters[F.foe];
 function pushEv(e){ events.push(e); netEvents.push(e); }
@@ -356,6 +362,33 @@ function target(F, i, memo){
   return memo[i] = r;
 }
 const attPos = (F, at) => lerpV(F.pts[at.a], F.pts[at.b], at.t);
+// a frame around a body segment, so a wound can sit on the surface (not inside the limb)
+function stickFrame(F, a, b){
+  const axis = norm(sub(F.pts[b], F.pts[a]));
+  let ref = F.fwd; if (Math.abs(dot(axis, ref)) > 0.9) ref = UP;
+  const side = norm(cross(axis, ref)), fw = cross(side, axis);
+  return {axis, side, fw};
+}
+// a burn on the surface of segment a-b at t, on the side that direction w points to
+function addWound(F, a, b, t, w, part, kind){
+  const fr = stickFrame(F, a, b), rad = norm(sub(w, mul(fr.axis, dot(w, fr.axis))));
+  F.wounds.push({a, b, t, ox:dot(rad, fr.side), oy:dot(rad, fr.fw), r:partR(part), part, kind, t0:gameTime});
+  if (F.wounds.length > 120) F.wounds.shift();
+}
+function woundPos(F, w){
+  if (w.ox === undefined) return attPos(F, w);
+  const fr = stickFrame(F, w.a, w.b);
+  // distance to the drawn surface: the torso is drawn wide and flat, limbs with their drawn thickness
+  const surf = isTorso(w.part) ? 1/Math.hypot(w.ox/(w.r*1.3), w.oy/(w.r*0.82)) : (RENDER_R[w.part] || w.r);
+  return add(attPos(F, w), mul(add(mul(fr.side, w.ox), mul(fr.fw, w.oy)), surf));
+}
+function woundSnap(F, w){
+  const p = woundPos(F, w), n = norm(sub(p, attPos(F, w))), q = v => Math.round(v*100)/100;
+  const discR = Math.min(w.kind === 'gash' ? 0.022 : 0.03, (RENDER_R[w.part] || w.r*0.9)*0.6);
+  return [...P3(p), q(n.x), q(n.y), q(n.z), Math.round(Math.min(9, gameTime - (w.t0 || 0))*10)/10, w.kind === 'gash' ? 1 : 0, Math.round(discR*1000)/1000];
+}
+// blood and charred bits for the viewers (spray direction = how the blade was moving)
+function gore(p, dirv, n, ch){ const d = norm(dirv); pushEv({k:'bl', p:P3(p), d:P3(d), n, ch}); }
 
 function updateTopology(F){
   for (const p of F.pts) p.ctl = false;
@@ -380,6 +413,9 @@ function kill(F, reason){
   if (!F.alive) return;
   F.alive = false; F.death = reason;
   for (const p of F.pts) p.ctl = false;
+  // a small shove so what's left doesn't stay balanced upright
+  const tip = norm(V(Math.random() - 0.5, 0, Math.random() - 0.5));
+  for (const p of F.pts){ const k = 0.0006 + Math.max(0, p.y)*0.0016; p.px -= tip.x*k; p.pz -= tip.z*k; }
   dropSaber(F);
   pushMsg(`${F.name} ${reason}.`);
   if (over) return;
@@ -475,7 +511,11 @@ function splitStick(F, si, tc, full, mv){
   F.sticks.push({a:s.a, b:i1, part:s.part, len:s.len*tc, prop:s.prop, cool:gameTime+0.3});
   F.sticks.push({a:i2, b:s.b, part:s.part, len:s.len*(1-tc), prop:full ? s.prop : false, cool:gameTime+0.3});
   remapAtts(F, s.a, s.b, tc, i1, i2);
-  if (full && mv) for (const p of [F.pts[i2], B]){ p.px -= mv.x*0.35; p.py -= mv.y*0.35; p.pz -= mv.z*0.35; }
+  if (full && mv){
+    // the cut-off piece gets knocked along with the blade, at a believable speed (at most 3 m/s)
+    let k = mv; const cap = 3*lastSdt/0.35; if (len(k) > cap) k = mul(norm(k), cap);
+    for (const p of [F.pts[i2], B]){ p.px -= k.x*0.35; p.py -= k.y*0.35; p.pz -= k.z*0.35; }
+  }
 }
 
 function bladeVsBody(Att, Def, prevS, sdt){
@@ -493,12 +533,16 @@ function bladeVsBody(Att, Def, prevS, sdt){
     const brain = Def.pts[0], db = ptSeg(brain, cur.b, cur.t);
     if (db.d < BRAIN_R){
       const m = moveAt(db.t);
-      if (m.spd > MINSPD){ spark(db.c, 30, '#ff9', Def.idx); kill(Def, stabby(m) ? 'was stabbed through the brain' : 'had their skull split'); return; }
+      if (m.spd > MINSPD){ spark(db.c, 30, '#ff9', Def.idx); gore(db.c, m.m, 36, 4); kill(Def, stabby(m) ? 'was stabbed through the brain' : 'had their skull split'); return; }
     }
     const hp = attPos(Def, Def.heart), dh = ptSeg(hp, cur.b, cur.t);
     if (dh.d < HEART_R && Def.pts[Def.heart.a].ctl){
       const m = moveAt(dh.t);
-      if (m.spd > MINSPD){ spark(dh.c, 30, '#ff9', Def.idx); kill(Def, stabby(m) ? 'was stabbed through the heart' : 'had their heart cut'); return; }
+      if (m.spd > MINSPD){
+        spark(dh.c, 30, '#ff9', Def.idx); gore(dh.c, m.m, 40, 3);
+        // the blade leaves a hole where it went in (and out the back if it went through)
+        const h = Def.heart; addWound(Def, h.a, h.b, h.t, mul(cur.d, -1), 'upperTorso', 'stab'); if ((1 - dh.t)*BLADE > 0.3) addWound(Def, h.a, h.b, h.t, cur.d, 'upperTorso', 'stab');
+        kill(Def, stabby(m) ? 'was stabbed through the heart' : 'had their heart cut'); return; }
     }
     if (db.d < HEAD_R && Def.headCool < gameTime){
       const m = moveAt(db.t);
@@ -524,7 +568,8 @@ function bladeVsBody(Att, Def, prevS, sdt){
     }
     const m = moveAt(u); if (m.spd < MINSPD) continue;
     const remain = (1-u)*BLADE;
-    const kind = stabby(m) ? 'stab' : remain > 2*r + 0.03 ? 'sever' : 'partial';
+    // the torso is thick, but a solid slash with most of the blade still goes all the way through
+    const kind = stabby(m) ? 'stab' : remain > (isTorso(st.part) ? r + 0.05 : 2*r + 0.03) ? 'sever' : 'partial';
     const hitP = lerpV(P, Q, t);
     const tc = clamp(t, 0.12, 0.88);
     const name = PART_NAME[st.part];
@@ -532,15 +577,25 @@ function bladeVsBody(Att, Def, prevS, sdt){
     const wasAlive = Def.alive && attached;
     if (kind === 'stab' || (kind === 'partial' && (isTorso(st.part) || !st.prop || !attached))){
       st.cool = gameTime + 0.35;
-      Def.wounds.push({a:st.a, b:st.b, t});
+      if (kind === 'stab'){
+        addWound(Def, st.a, st.b, t, mul(cur.d, -1), st.part, 'stab');                 // entry hole
+        if (remain > 2*r + 0.02) addWound(Def, st.a, st.b, t, cur.d, st.part, 'stab');   // ran clean through: exit hole
+        gore(hitP, cur.d, 20, 1);
+      } else {
+        // a gash: a burnt line on the side the blade came in from
+        const fr = stickFrame(Def, st.a, st.b), inn = mul(m.m, -1);
+        for (const k of [-1, -0.5, 0, 0.5, 1]) addWound(Def, st.a, st.b, clamp(t + k*0.05*0.3/Math.max(0.1, st.len), 0.02, 0.98), inn, st.part, 'gash');
+        gore(hitP, m.m, 16, 1);
+      }
       spark(hitP, 12, '#f80', Def.idx);
       if (wasAlive) pushMsg(`${Def.name} is ${kind==='stab'?'stabbed':'cut'} in the ${name}.`);
       continue;
     }
     const full = kind === 'sever';
-    splitStick(Def, si, tc, full, m.m);
+    splitStick(Def, si, tc, full, full && isTorso(st.part) ? mul(m.m, 1.8) : m.m);
     changed = true;
     spark(hitP, full ? 26 : 16, '#f80', Def.idx);
+    gore(hitP, m.m, full ? (isTorso(st.part) ? 90 : 45) : 22, full ? (isTorso(st.part) ? 14 : 7) : 2);
     if (wasAlive){
       if (st.part === 'neck') kill(Def, full ? 'was beheaded' : 'had their throat cut');
       else if (isTorso(st.part)) kill(Def, 'was cut in half');
@@ -575,8 +630,9 @@ function bodyStep(F, dt, ratio){
 // sabScale[i]: how fast fighter i's saber runs compared with the game clock. Human players get
 // 1/timeScale, so their saber moves in real time even when the game is slowed down.
 function step(dt, ctrls, moves, sabScale){
+  if (!(dt > 0)) return;                           // a zero-length step would break the ragdoll math
   gameTime += dt; stepCount++;
-  const ratio = dt/lastSdt; lastSdt = dt;
+  const ratio = lastSdt > 0 ? dt/lastSdt : 1; lastSdt = dt;
   const N = fighters.length;
   // practice: you face the nearest standing dummy (switch only when another is clearly closer)
   if (gameMode === 'practice'){
@@ -713,7 +769,8 @@ function initPeer(){
   if (typeof Peer === 'undefined'){ netStatus = 'offline (PeerJS failed to load) — AI only'; return; }
   myCode = randCode(5);
   peer = new Peer('lsduel-' + myCode, PEERCFG);
-  peer.on('open', () => { peerReady = true; netStatus = 'online · your code: ' + myCode; if (pendingJoin){ const j = pendingJoin; pendingJoin = null; joinGame(j); } });
+  peer.on('open', () => { peerReady = true; netStatus = 'online · your code: ' + myCode; if (pendingJoin){ const j = pendingJoin; pendingJoin = null; joinGame(j); }
+    if (!phoneConn && modal.hidden) document.getElementById('bPhone').click(); });   // the phone is the controller: show its QR code right away
   peer.on('connection', c => {
     const kind = c.metadata && c.metadata.kind;
     if (kind === 'phone') setupPhone(c); else if (kind === 'duel') acceptGuest(c); else c.close();
@@ -813,9 +870,6 @@ glc.addEventListener('wheel', e => { e.preventDefault(); lean = clamp(lean - Mat
 glc.addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase(); keys[k] = true;
-  if (k === 'r') restart();
-  if (k === 'c') recenterPhone();
-  if (k === 'v') view = view === 'fp' ? 'tp' : 'fp';
 });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 
@@ -880,8 +934,9 @@ function phoneCtrl(){
 }
 const usingPhone = () => phoneConn && phone.R && performance.now() - phone.last < 600;
 function localCtrl(){
-  const c = usingPhone() ? phoneCtrl() : mouseCtrl();
-  const cr = keys['x'] ? 1 : usingPhone() ? (phone.cr || 0) : 0;   // X = crouch on the keyboard
+  // the phone is the only controller: without it you just hold your guard
+  const c = usingPhone() ? phoneCtrl() : {h:V(lefty ? -0.12 : 0.12, 0.15, 0.22), d:norm(V(0, 1, 0.15))};
+  const cr = usingPhone() ? (phone.cr || 0) : 0;
   return {h:{x:r3(c.h.x), y:r3(c.h.y), z:r3(c.h.z)}, d:{x:r3(c.d.x), y:r3(c.d.y), z:r3(c.d.z)}, lh:lefty, cr};
 }
 // vs AI: restart now. Online: both players have to ask (R key or the phone's Restart button)
@@ -904,9 +959,9 @@ function snapFighter(F){
   return {
     n:F.name, col:F.color, al:F.alive, fo:F.foe,
     p:F.pts.flatMap(P3),
-    st:F.sticks.flatMap(s => [s.a, s.b, partR(s.part)]),
+    st:F.sticks.flatMap(s => [s.a, s.b, partR(s.part), PART_IDX[s.part]]),
     cu:F.pts.map((p,i) => p.cut ? i : -1).filter(i => i >= 0),
-    wd:F.wounds.flatMap(w => P3(attPos(F, w))),
+    wd:F.wounds.flatMap(w => woundSnap(F, w)),
     ht:P3(attPos(F, F.heart)),
     sb:{h:P3(s.h), d:P3(s.d), on:s.held && s.on, held:s.held},
     fr:s.free ? [...P3(s.free.a), ...P3(s.free.b)] : null,
@@ -950,6 +1005,32 @@ const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 10, 1);
 const sphGeo = new THREE.SphereGeometry(1, 16, 12);
 // bodies are solid so the saber is easy to read; heart and brain are drawn on top like an x-ray marker
 const bodyMat = new THREE.MeshStandardMaterial({color:0xc9d0d9, roughness:0.75});
+const taperGeo = new THREE.CylinderGeometry(0.82, 1, 1, 14, 1);
+const skinMat = new THREE.MeshStandardMaterial({color:0xcf9d78, roughness:0.62});
+const skinDeadMat = new THREE.MeshStandardMaterial({color:0x8d7b70, roughness:0.85});
+const hairMat = new THREE.MeshStandardMaterial({color:0x2b1c13, roughness:0.95});
+const eyeMat = new THREE.MeshBasicMaterial({color:0x0c0c0c});
+const bootMat = new THREE.MeshStandardMaterial({color:0x1b1715, roughness:0.6});
+const charMat = new THREE.MeshStandardMaterial({color:0x160a06, roughness:1});
+const fleshMat = new THREE.MeshStandardMaterial({color:0x8a1212, roughness:0.45, emissive:0x2a0200});
+const boneMat = new THREE.MeshStandardMaterial({color:0xe6dccb, roughness:0.7});
+const holeMat = new THREE.MeshBasicMaterial({color:0x030000});
+const emberMat = new THREE.MeshBasicMaterial({color:0xff6a1a, transparent:true, opacity:0.95, blending:THREE.AdditiveBlending, depthWrite:false});
+// clothing: dark grey tinted with the fighter's team color
+function suitMats(col){
+  const c = new THREE.Color(0x30343b).lerp(new THREE.Color(col), 0.3);
+  return {live:new THREE.MeshStandardMaterial({color:c, roughness:0.82}), dead:new THREE.MeshStandardMaterial({color:c.clone().multiplyScalar(0.45), roughness:0.95})};
+}
+const tmpM4 = new THREE.Matrix4(), vX = new THREE.Vector3(), vY = new THREE.Vector3(), vZ = new THREE.Vector3();
+// a cylinder from a to b, flattened: rx wide along the "right" hint, rz deep
+function placeFlat(m, a, b, rx, rz, rt){
+  vY.set(b[0]-a[0], b[1]-a[1], b[2]-a[2]); const l = vY.length() || 1e-4; vY.divideScalar(l);
+  vX.set(rt[0], rt[1], rt[2]); vX.addScaledVector(vY, -vX.dot(vY));
+  if (vX.lengthSq() < 1e-6){ vX.set(1, 0, 0).addScaledVector(vY, -vY.x); if (vX.lengthSq() < 1e-6) vX.set(0, 0, 1); }
+  vX.normalize(); vZ.crossVectors(vX, vY);
+  tmpM4.makeBasis(vX, vY, vZ); m.quaternion.setFromRotationMatrix(tmpM4);
+  m.position.set((a[0]+b[0])/2, (a[1]+b[1])/2, (a[2]+b[2])/2); m.scale.set(rx, l, rz);
+}
 const deadMat = new THREE.MeshStandardMaterial({color:0x5d636c, roughness:0.9});
 const brainMat = new THREE.MeshBasicMaterial({color:0xf6a0c8, depthTest:false, depthWrite:false});
 const heartMat = new THREE.MeshBasicMaterial({color:0xff2040, depthTest:false, depthWrite:false});
@@ -967,6 +1048,7 @@ const viewOf = i => fviews[i] || (fviews[i] = makeView(i));
 const makeView = i => ({
   limbs: pool(() => new THREE.Mesh(cylGeo, bodyMat)),
   dots: pool(() => new THREE.Mesh(sphGeo, burnMat)),
+  discs: pool(() => new THREE.Mesh(cylGeo, charMat)),
   head: (() => { const m = new THREE.Mesh(sphGeo, bodyMat); scene.add(m); return m; })(),
   brain: (() => { const m = new THREE.Mesh(sphGeo, brainMat); m.renderOrder = 1; scene.add(m); return m; })(),
   heart: (() => { const m = new THREE.Mesh(sphGeo, heartMat); m.renderOrder = 1; scene.add(m); return m; })(),
@@ -985,7 +1067,7 @@ const makeView = i => ({
   })(),
 });
 viewOf(0); viewOf(1);
-function hideView(fv){ fv.limbs.begin(); fv.limbs.end(); fv.dots.begin(); fv.dots.end(); for (const k of ['head','brain','heart','hilt','core','glow','trail']) fv[k].visible = false; if (fv.light) fv.light.intensity = 0; }
+function hideView(fv){ fv.limbs.begin(); fv.limbs.end(); fv.dots.begin(); fv.dots.end(); fv.discs.begin(); fv.discs.end(); for (const k of ['head','brain','heart','hilt','core','glow','trail']) fv[k].visible = false; if (fv.light) fv.light.intensity = 0; }
 const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), Y = new THREE.Vector3(0,1,0);
 function placeCyl(m, a, b, r){
   tmpA.set(a[0],a[1],a[2]); tmpB.set(b[0],b[1],b[2]);
@@ -1004,9 +1086,85 @@ sparkGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAXP*3
 const sparkPts = new THREE.Points(sparkGeo, new THREE.PointsMaterial({size:0.025, vertexColors:true, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false}));
 sparkPts.frustumCulled = false; scene.add(sparkPts);
 let particles = [], messages = [], trailHist = [];
+// ---- gore (visual only, so it also shows for an online guest): blood drops, floor stains, charred chunks ----
+const BLOODMAX = 1200, STAINMAX = 4000, CHUNKMAX = 160;
+const bloodGeo = new THREE.BufferGeometry();
+bloodGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(BLOODMAX*3), 3));
+const bloodPts = new THREE.Points(bloodGeo, new THREE.PointsMaterial({color:0x9a0812, size:0.02}));
+bloodPts.frustumCulled = false; scene.add(bloodPts);
+const stainGeo = new THREE.CircleGeometry(1, 14); stainGeo.rotateX(-Math.PI/2);
+const stainMat = new THREE.MeshStandardMaterial({color:0x4a0207, roughness:0.25, metalness:0.1, transparent:true, opacity:0.88, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2});
+const chunkGeo = new THREE.IcosahedronGeometry(1, 0);
+const chunkMat = new THREE.MeshStandardMaterial({color:0x1a0b07, roughness:1, emissive:0x2a0600});
+const chunkMeatMat = new THREE.MeshStandardMaterial({color:0x6e0f0f, roughness:0.5, emissive:0x1a0000});
+// all floor stains are one instanced mesh (one draw call)
+const stainMesh = new THREE.InstancedMesh(stainGeo, stainMat, STAINMAX); stainMesh.count = 0; stainMesh.renderOrder = -1; stainMesh.frustumCulled = false; scene.add(stainMesh);
+const stainObj = new THREE.Object3D();
+let stainNext = 0, stainCount = 0, drops = [], chunks = [], goreClock = 0;
+const stumpSeen = new Map();        // when each cut end first appeared (for dripping and the fading burn)
+function addStain(x, z, r){
+  stainObj.position.set(x, 0.004, z); stainObj.rotation.set(0, Math.random()*6.3, 0); stainObj.scale.set(r*(0.6 + Math.random()*0.8), 1, r); stainObj.updateMatrix();
+  stainMesh.setMatrixAt(stainNext, stainObj.matrix); stainMesh.instanceMatrix.needsUpdate = true;
+  stainNext = (stainNext + 1) % STAINMAX; stainCount = Math.min(STAINMAX, stainCount + 1); stainMesh.count = stainCount;
+}
+function drip(x, y, z){ if (drops.length < BLOODMAX) drops.push({x, y, z, vx:(Math.random()-0.5)*0.15, vy:-0.2, vz:(Math.random()-0.5)*0.15, big:Math.random() < 0.3}); }
+function spawnGore(e){
+  const [x, y, z] = e.p, [dx, dy, dz] = e.d;
+  for (let i = 0; i < e.n; i++){
+    if (drops.length >= BLOODMAX) drops.shift();
+    const s = 0.5 + Math.random()*2.8;
+    drops.push({x, y, z, vx:dx*s + (Math.random()-0.5)*1.8, vy:dy*s + Math.random()*1.6 - 0.2, vz:dz*s + (Math.random()-0.5)*1.8, big:Math.random() < 0.25});
+  }
+  for (let i = 0; i < (e.ch || 0); i++){
+    if (chunks.length >= CHUNKMAX){ const old = chunks.shift(); scene.remove(old.m); }
+    const sz = 0.008 + Math.random()*0.022, m = new THREE.Mesh(chunkGeo, Math.random() < 0.35 ? chunkMeatMat : chunkMat);
+    m.scale.set(sz, sz*(0.5 + Math.random()*0.6), sz*(0.7 + Math.random()*0.6)); m.position.set(x, y, z); scene.add(m);
+    const s = 0.4 + Math.random()*2;
+    chunks.push({m, s:sz, vx:dx*s + (Math.random()-0.5)*1.5, vy:dy*s + Math.random()*1.8, vz:dz*s + (Math.random()-0.5)*1.5, wx:(Math.random()-0.5)*20, wz:(Math.random()-0.5)*20, rest:false, trail:Math.random() < 0.5});
+  }
+}
+function goreClear(){
+  drops = []; chunks.forEach(c => scene.remove(c.m)); chunks = [];
+  stainMesh.count = stainCount = stainNext = 0; stumpSeen.clear();
+}
+function goreUpdate(gdt, S){
+  goreClock += gdt;
+  // cut ends and fresh holes keep bleeding for a while
+  S.f.forEach((f, i) => {
+    for (const k of f.cu){
+      const key = i + ':' + k; if (!stumpSeen.has(key)) stumpSeen.set(key, goreClock);
+      const age = goreClock - stumpSeen.get(key);
+      if (age < 7 && Math.random() < gdt*(age < 1.5 ? 22 : 6)) drip(f.p[3*k], f.p[3*k+1] - 0.01, f.p[3*k+2]);
+    }
+    for (let k = 0; k < f.wd.length; k += 9) if (f.wd[k+6] < 5 && Math.random() < gdt*2.5) drip(f.wd[k], f.wd[k+1] - 0.01, f.wd[k+2]);
+  });
+  const g = GRAV*gdt;
+  drops = drops.filter(d => {
+    d.vy -= g; d.x += d.vx*gdt; d.y += d.vy*gdt; d.z += d.vz*gdt;
+    if (d.y > 0.005) return true;
+    if (Math.hypot(d.x, d.z) < ARENA + 8) addStain(d.x, d.z, d.big ? 0.025 + Math.random()*0.045 : 0.01 + Math.random()*0.018);
+    return false;
+  });
+  const pa = bloodGeo.attributes.position.array; pa.fill(0);
+  drops.forEach((d, k) => { pa[3*k] = d.x; pa[3*k+1] = d.y; pa[3*k+2] = d.z; });
+  bloodGeo.attributes.position.needsUpdate = true; bloodGeo.setDrawRange(0, drops.length);
+  for (const c of chunks){
+    if (c.rest) continue;
+    const p = c.m.position;
+    c.vy -= g; p.x += c.vx*gdt; p.y += c.vy*gdt; p.z += c.vz*gdt; c.m.rotation.x += c.wx*gdt; c.m.rotation.z += c.wz*gdt;
+    if (c.trail && Math.random() < gdt*12) drip(p.x, p.y, p.z);
+    if (p.y < c.s*0.5){
+      p.y = c.s*0.5; c.vy *= -0.25; c.vx *= 0.55; c.vz *= 0.55; c.wx *= 0.5; c.wz *= 0.5;
+      if (Math.abs(c.vy) < 0.25 && Math.hypot(c.vx, c.vz) < 0.12){ c.rest = true; addStain(p.x, p.z, c.s*1.6); }
+    }
+  }
+}
+
 
 function handleEvent(e){
   if (e.k === 'm'){ messages.push({s:e.s, t:performance.now()}); if (messages.length > 5) messages.shift(); }
+  else if (e.k === 'bl') spawnGore(e);
+  else if (e.k === 'rs') goreClear();
   else if (e.k === 'sp'){
     const col = new THREE.Color(e.c);
     for (let i = 0; i < e.n && particles.length < MAXP; i++){
@@ -1024,27 +1182,66 @@ function handleEvent(e){
 }
 
 function drawFighter(f, i, isMe){
-  const fv = viewOf(i), P = k => [f.p[3*k], f.p[3*k+1], f.p[3*k+2]];
+  const fv = viewOf(i), P = k => [f.p[3*k], f.p[3*k+1], f.p[3*k+2]], Pv = k => V(f.p[3*k], f.p[3*k+1], f.p[3*k+2]);
   const fp = isMe && view === 'fp' && !(CR.active && CR.phase === 'walk');
-  const mat = f.al ? bodyMat : deadMat;
-  fv.limbs.begin();
-  for (let k = 0; k < f.st.length; k += 3){
-    const a = f.st[k], b = f.st[k+1];
+  if (fv.suitCol !== f.col){ fv.suitCol = f.col; fv.suit = suitMats(f.col); }
+  const suit = f.al ? fv.suit.live : fv.suit.dead, skin = f.al ? skinMat : skinDeadMat;
+  const nPts = f.p.length/3;
+  // which way the body faces, from the shoulders (works for ragdolls and cut-off pieces too)
+  const shR = sub(Pv(4), Pv(7)), hipR = sub(Pv(10), Pv(13));
+  const right = len(shR) > 0.05 ? norm(shR) : V(1,0,0), fwd = norm(V(right.z, 0, -right.x));
+  const rr = new Float32Array(nPts), cnt = new Uint8Array(nPts), torsoOnly = new Uint8Array(nPts).fill(1), other = new Int32Array(nPts).fill(-1);
+  fv.limbs.begin(); fv.dots.begin(); fv.discs.begin();
+  for (let k = 0; k < f.st.length; k += 4){
+    const a = f.st[k], b = f.st[k+1], r = f.st[k+2], part = BASE_STICKS[f.st[k+3]][2];
     if (fp && (a === 0 || b === 0) && f.al) continue;  // don't render your own neck inside the camera
-    const m = fv.limbs.get(); m.material = mat; placeCyl(m, P(a), P(b), f.st[k+2]);
+    const torso = isTorso(part), R = torso ? r*0.84 : (RENDER_R[part] || r);
+    for (const [p, o] of [[a, b], [b, a]]){ rr[p] = cnt[p] ? Math.min(rr[p], R) : R; cnt[p]++; if (!torso) torsoOnly[p] = 0; other[p] = o; }
+    const m = fv.limbs.get();
+    if (torso){ m.geometry = cylGeo; m.material = suit; const h = part === 'upperTorso' ? shR : hipR; placeFlat(m, P(a), P(b), r*1.3, r*0.82, [h.x, h.y, h.z]); }
+    else { m.geometry = TAPER.has(part) ? taperGeo : cylGeo; m.material = part === 'neck' ? skin : suit; placeCyl(m, P(a), P(b), R); }
   }
   fv.limbs.end();
-  const h = P(0);
-  fv.head.visible = fv.brain.visible = !(fp && f.al);
-  fv.head.material = mat;
-  fv.head.position.set(...h); fv.head.scale.setScalar(HEAD_R);
-  fv.brain.position.set(...h); fv.brain.scale.setScalar(BRAIN_R*0.9);
+  const sph = (p, s, mat) => { const m = fv.dots.get(); m.material = mat; m.position.set(p.x, p.y, p.z); m.rotation.set(0, 0, 0); if (typeof s === 'number') m.scale.setScalar(s); else m.scale.set(s[0], s[1], s[2]); return m; };
+  const disc = (p, dir, d0, d1, r, mat) => { const m = fv.discs.get(); m.material = mat; const a = add(p, mul(dir, d0)), b = add(p, mul(dir, d1)); placeCyl(m, [a.x, a.y, a.z], [b.x, b.y, b.z], r); };
+  // joints, hands and feet (rounded, so the body reads as one solid figure)
+  const cut = new Set(f.cu);
+  for (let p = 1; p < nPts; p++){
+    if (!cnt[p] || cut.has(p)) continue;
+    if (p === 6 || p === 9){ sph(Pv(p), 0.043, skin); continue; }
+    if (p === 12 || p === 15){ const m = sph(add(Pv(p), mul(fwd, 0.035)), [0.048, 0.032, 0.085], f.al ? bootMat : charMat); m.rotation.set(0, Math.atan2(fwd.x, fwd.z), 0); continue; }
+    sph(Pv(p), p < 16 && JOINT_R[p] ? JOINT_R[p] : rr[p], suit);
+  }
+  // head with hair and eyes
+  const h = Pv(0), showHead = !(fp && f.al) && cnt[0] > 0;
+  fv.head.visible = fv.brain.visible = showHead;
+  fv.head.material = skin;
+  fv.head.position.set(h.x, h.y, h.z); fv.head.scale.setScalar(HEAD_R);
+  fv.brain.position.set(h.x, h.y, h.z); fv.brain.scale.setScalar(BRAIN_R*0.9);
+  if (showHead && other[0] >= 0){
+    const u = norm(sub(h, Pv(other[0]))), hf = norm(sub(fwd, mul(u, dot(fwd, u)))), hr = cross(hf, u);
+    sph(add(h, add(mul(hf, -0.028), mul(u, 0.022))), HEAD_R*1.02, hairMat);
+    for (const s of [-1, 1]) sph(add(h, add(add(mul(hf, 0.094), mul(u, 0.012)), mul(hr, s*0.036))), 0.014, f.al ? eyeMat : charMat);
+  }
   const beat = f.al ? 1 + 0.2*Math.max(0, Math.sin(performance.now()/130)) : 0.85;
   fv.heart.position.set(...f.ht); fv.heart.scale.setScalar(HEART_R*0.8*beat);
-  fv.dots.begin();
-  for (const k of f.cu){ const m = fv.dots.get(); m.position.set(...P(k)); m.scale.setScalar(0.03); }
-  for (let k = 0; k < f.wd.length; k += 3){ const m = fv.dots.get(); m.position.set(f.wd[k], f.wd[k+1], f.wd[k+2]); m.scale.setScalar(0.018); }
-  fv.dots.end();
+  // cut ends: charred rim, raw flesh, bone, and a glowing burn that fades
+  for (const k of f.cu){
+    const o = other[k]; if (o < 0) continue;
+    const p = Pv(k), dir = norm(sub(p, Pv(o))), R = rr[k] || 0.05, age = goreClock - (stumpSeen.get(i + ':' + k) ?? goreClock);
+    disc(p, dir, -0.012, 0.003, R*1.06, charMat);
+    disc(p, dir, 0.003, 0.006, R*0.8, fleshMat);
+    disc(p, dir, 0.006, 0.009, R*(torsoOnly[k] ? 0.2 : 0.28), boneMat);
+    if (age < 3) disc(p, dir, 0.009, 0.012, R*0.95*(1 - age/3), emberMat);
+  }
+  // holes and gashes on the surface
+  for (let k = 0; k < f.wd.length; k += 9){
+    const p = V(f.wd[k], f.wd[k+1], f.wd[k+2]), n = V(f.wd[k+3], f.wd[k+4], f.wd[k+5]), age = f.wd[k+6], gash = f.wd[k+7], R = f.wd[k+8];
+    disc(p, n, -0.004, 0.003, R, charMat);
+    if (!gash) disc(p, n, 0.003, 0.005, R*0.42, holeMat);
+    if (age < 2.5) disc(p, n, 0.005, 0.007, R*(gash ? 0.7 : 0.75)*(1 - age/2.5), emberMat);
+  }
+  fv.dots.end(); fv.discs.end();
 
   // saber
   const s = f.sb, d = s.d;
@@ -1133,6 +1330,7 @@ function render(S, rdt){
   }
   // sparks (they move in slow-mo too)
   const gdt = rdt * S.ts;
+  goreUpdate(gdt, S);
   particles = particles.filter(p => (p.life -= gdt) > 0);
   const pa = sparkGeo.attributes.position.array, ca = sparkGeo.attributes.color.array;
   pa.fill(0); ca.fill(0);
@@ -1152,13 +1350,10 @@ function drawHud(S){
   c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,Wd,Hd);
   c.textAlign = 'center';
   if (!S){ c.fillStyle = '#cfd6e0'; c.font = '20px system-ui'; c.fillText('Waiting for host...', Wd/2, Hd/2); return; }
-  if (!usingPhone()){
-    c.strokeStyle = mouse.down ? '#ffcc66' : '#ffffff80'; c.lineWidth = 1.5;
-    c.beginPath(); c.arc(mouse.px, mouse.py, mouse.down ? 11 : 8, 0, Math.PI*2); c.stroke();
-  }
+  if (!usingPhone() && !CR.active){ c.fillStyle = '#ffd24a'; c.font = 'bold 16px system-ui'; c.fillText('Connect your phone to play: Use phone as saber', Wd/2, 44); }
   c.fillStyle = '#8fb6ff'; c.font = '13px system-ui';
   const left = S.mode === 'practice' ? `   ·   dummies standing: ${S.f.slice(1).filter(f => f.al).length}/${S.f.length-1}` : '';
-  c.fillText(`SPEED ${S.ts.toFixed(2)}×   ·   blade lean ${lean.toFixed(2)}${left}`, Wd/2, 20);
+  c.fillText(`SPEED ${S.ts.toFixed(2)}×${left}`, Wd/2, 20);
   const now = performance.now();
   c.font = '15px system-ui';
   messages.forEach((m, k) => {
@@ -1182,8 +1377,7 @@ let lastT = performance.now(), frameNo = 0;
 const stEl = document.getElementById('status');
 function frame(now){
   const rdt = Math.min(0.05, (now - lastT)/1000); lastT = now; frameNo++;
-  let mv = {f:(keys['w']?1:0) - (keys['s']?1:0), s:(keys['d']?1:0) - (keys['a']?1:0)};
-  if (!mv.f && !mv.s && usingPhone() && phone.mv) mv = phone.mv;   // walking with the phone (experimental)
+  let mv = usingPhone() && phone.mv ? phone.mv : {f:0, s:0};          // walking: finger on the phone's back camera
   if (CR.active) mv = crUpdate(now, rdt, mv);                         // calibration room drives things
   thrust += ((mouse.down ? 1 : 0) - thrust) * Math.min(1, rdt*12);
   const myC = localCtrl();
@@ -1632,7 +1826,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13n (restart left)';
+const BUILD = 'build 2026-12-13o (phone only, gore)';
 function phoneMain(code){
   document.body.insertAdjacentHTML('beforeend', `<div id="pbuild" style="position:fixed;right:6px;bottom:4px;font:11px system-ui;color:#55657d;pointer-events:none">${BUILD}</div>`);
   ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');

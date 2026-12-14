@@ -4,7 +4,9 @@ One file: `index.html`. Graphics are placeholders: stick figures with a visible 
 
 ## Play
 - **On this PC:** double-click `index.html`, or run `powershell -File serve.ps1` and open http://localhost:8123
-- **Controls:** the mouse moves the saber (the edges of the screen swing the blade out to that side). Hold left click to thrust/stab. The wheel sets blade lean (more forward = pointier, less = more of a blocking edge). WASD moves you. R restarts, V toggles a third-person camera.
+- **Controls:** the phone is the only controller (no mouse or keyboard play). The QR code to connect it pops up as soon as the game opens. Swing the phone as the hilt, use the thumb pad to move your hand, and put a finger on the back camera to walk. Restart and Recenter are on the phone. Without a phone connected, your fighter just holds guard. The side panel's Toggle view button switches to a third-person camera.
+- **Cutting:** a solid slash through the waist or chest cuts a body in half, and the halves fall apart. Limbs come off, stabs leave burnt holes (in and out the back if the blade went through), and grazing cuts leave burnt gashes. Cut ends show a charred rim, raw flesh and bone, with a glowing burn that fades. Blood sprays in the direction of the swing, cut ends and fresh holes keep dripping, and charred bits fly off. Blood and bits stay on the floor until the next round.
+- **Fighters** have a face, hair, hands, shoes, rounded joints, and clothing tinted in their team color. The heart and brain still show through like an x-ray.
 - First-person field of view and left-handed mode are in the side panel. Both are remembered.
 - Game speed defaults to 0.10× (slow-mo). Everything slows down (the AI, bodies, falling limbs, walking) except the sabers of human players, which keep moving in real time, so you get jedi reflexes. Drag the slider up to 1× for full speed.
 - The arena is 20 m across, ringed by tall laser pillars, so you can see yourself moving.
