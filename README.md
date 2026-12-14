@@ -26,7 +26,7 @@ Click **Use phone as saber** and scan the QR code. On the phone, tap *Connect & 
 
 
 
-**Calibration room (easiest):** connect your phone, then click the yellow **Calibrate** button that appears at the bottom of the screen. It sets up everything in one go:
+**Calibration room (easiest):** connect your phone, then click the yellow **Calibrate** button that appears at the bottom of the screen. Both results are saved on the PC: the yellow button stops appearing once you are calibrated (use **Calibration room** in the menu to redo it), and the walking calibration is sent to the phone every time it connects. The QR window closes by itself when the phone connects. It sets up everything in one go:
 1. **Copy the trainer.** A trainer stands in front of you and does guard, big circles, left-right sweeps and up-down sweeps with their saber. Copy them like a mirror. This records how far you swing in each direction (your arm range).
 2. **Walk to the boxes.** The view switches to a high camera behind you so you can see boxes on every side. Glowing boxes appear ahead, behind, left and right of you, eight in all. Put your finger on the phone's back camera the way that feels right for walking toward each one. While your finger is on, you walk to the box, and the room records what your finger looks like for that direction. The result is saved to your phone as your finger joystick calibration.
 

@@ -69,7 +69,7 @@
 <div id="phone">
   <div class="hilt"></div>
   <canvas id="pad"></canvas>
-  <div id="ptop"><button id="pGo">Connect &amp; ignite</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button><button id="pMove" class="alt">Move: off</button><button id="pRestart" class="alt">Restart</button></div>
+  <div id="ptop"><button id="pGo">Connect &amp; ignite</button><button id="pRestart" class="alt">Restart</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button><button id="pMove" class="alt">Move: off</button></div>
   <div id="pst">Hold the phone like the picture: upright like a hilt, side-on to your monitor. Turn rotation lock on.</div>
   <div id="pdiag"></div>
   <div id="pcal" hidden></div>
@@ -747,7 +747,12 @@ function joinGame(code){
 }
 function setupPhone(c){
   phoneConn = c; phone.R0 = null;
-  c.on('open', () => { c.send({t:'hand', left:lefty}); pushMsg('Phone saber connected. Hold it as shown on the phone, then tap Recenter.'); });
+  c.on('open', () => {
+    c.send({t:'hand', left:lefty});
+    if (pcFinger) c.send({t:'fingerMap', map:pcFinger.map, min:pcFinger.min, quiet:true});
+    if (document.getElementById('qr')) closeModal();          // the QR window isn't needed once the phone is in
+    pushMsg('Phone saber connected. Hold it as shown on the phone, then tap Recenter.');
+  });
   c.on('data', d => {
     if (d.t === 'o'){
       phone.R = phoneMatrix(d.a, d.b, d.g); phone.last = performance.now();
@@ -759,7 +764,11 @@ function setupPhone(c){
     }
     else if (d.t === 'cal') recenterPhone(true);
     else if (d.t === 'restart'){ if (CR.active) crStop(); else restart(); }
-    else if (d.t === 'phonecal') phone.cal = d.cal;
+    else if (d.t === 'phonecal'){
+      phone.cal = d.cal;
+      const fm = d.cal && d.cal.fingerMap;       // a calibration done on the phone itself gets remembered here too
+      if (fm && Object.keys(fm).length && JSON.stringify(fm) !== JSON.stringify(pcFinger && pcFinger.map)) savePcFinger(fm, +d.cal.fingerMin || 25);
+    }
   });
   c.on('close', () => { if (phoneConn === c) phoneConn = null; });
 }
@@ -828,6 +837,9 @@ function mouseCtrl(){
 // (relative to the recenter pose) says where the arm points. The calibration records how far the
 // player comfortably swings in each direction, so their full swing = the character's full reach.
 const ARM_REACH = {across:0.55, out:0.40, up:0.45, down:0.40, fwd:0.22};   // character's hand travel at full swing (m)
+// the finger-walking calibration is kept on the PC too, and handed to the phone whenever it connects
+let pcFinger = (() => { try { const f = JSON.parse(store.get('saber.fingermap') || 'null'); return f && f.map && Object.keys(f.map).length ? f : null; } catch(_){ return null; } })();
+function savePcFinger(map, min){ pcFinger = {map, min}; store.set('saber.fingermap', JSON.stringify(pcFinger)); }
 let armCal = (() => { try { const a = JSON.parse(store.get('saber.armcal') || 'null'); return a && a.v === 1 ? a : null; } catch(_){ return null; } })();
 let armOn = store.get('saber.armon') !== '0', armStr = +(store.get('saber.armstr') || 100);
 // an earth-space vector → the phone's recenter-pose frame → game local (x right, y up, z forward)
@@ -1454,6 +1466,7 @@ function crFinish(){
     if (got.length >= 2){
       const minCov = Math.min(...got.map(k => walks[k][2])), min = minCov > 0.08 ? clamp(Math.round(minCov*100*0.6/5)*5, 5, 80) : 25;
       if (phoneConn && phoneConn.open) phoneConn.send({t:'fingerMap', map:walks, min});
+      savePcFinger(walks, min);
       const d = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1], (a[2]-b[2])*0.5, (a[3]-b[3])*0.8), close = [];
       for (let i = 0; i < got.length; i++) for (let j = i + 1; j < got.length; j++) if (d(walks[got[i]], walks[got[j]]) < 0.06) close.push(got[i] + ' / ' + got[j]);
       fingerMsg = `<p><b>Walking:</b> recorded ${got.join(', ')}. Saved to your phone.${close.length ? `<br><span class="warn">These looked almost the same to the camera, so they may mix up: ${close.join('; ')}.</span>` : ''}</p>`;
@@ -1477,7 +1490,7 @@ crQuick.textContent = 'Calibrate';
 crQuick.style.cssText = 'position:fixed;left:50%;bottom:56px;transform:translateX(-50%);z-index:5;font-size:20px;font-weight:800;padding:12px 34px;border-radius:12px;background:#ffd24a;color:#111;border:0;cursor:pointer;box-shadow:0 4px 18px #0008;display:none';
 crQuick.onclick = () => { crQuick.blur(); crBegin({swing:true, walk:true}); };
 document.body.appendChild(crQuick);
-setInterval(() => { crQuick.style.display = usingPhone() && role === 'solo' && !CR.active && modal.hidden ? '' : 'none'; }, 300);
+setInterval(() => { crQuick.style.display = usingPhone() && !(armCal && pcFinger) && role === 'solo' && !CR.active && modal.hidden ? '' : 'none'; }, 300);
 document.getElementById('bReset').onclick = restart;
 document.getElementById('bView').onclick = () => { view = view === 'fp' ? 'tp' : 'fp'; };
 const fovEl = document.getElementById('fov'), fovv = document.getElementById('fovv'), leftyEl = document.getElementById('lefty');
@@ -1619,7 +1632,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13m (simple phone screen)';
+const BUILD = 'build 2026-12-13n (restart left)';
 function phoneMain(code){
   document.body.insertAdjacentHTML('beforeend', `<div id="pbuild" style="position:fixed;right:6px;bottom:4px;font:11px system-ui;color:#55657d;pointer-events:none">${BUILD}</div>`);
   ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');
@@ -2182,7 +2195,7 @@ function phoneMain(code){
         else if (d.t === 'recal'){ recenterMove(); flash('Recentered'); }
         // from the PC's calibration room
         else if (d.t === 'setMove' && ['off','finger','motion','camera','both'].includes(d.mode)){ cal.moveMode = d.mode; saveCal(); showMoveBtn(); }
-        else if (d.t === 'fingerMap'){ cal = sanitizeCal({...cal, fingerMap:d.map, fingerMin:d.min, fingerUseMap:true}); saveCal(); flash('Finger calibration saved'); }
+        else if (d.t === 'fingerMap'){ cal = sanitizeCal({...cal, fingerMap:d.map, fingerMin:d.min, fingerUseMap:true}); saveCal(); if (!d.quiet) flash('Finger calibration saved'); }
       });
       pc.on('close', () => { connected = false; document.getElementById('phone').classList.remove('on'); document.body.classList.remove('pon'); st.textContent = 'Disconnected. Reload to reconnect.'; diag.style.display = ''; });
     });
