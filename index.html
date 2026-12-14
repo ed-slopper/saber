@@ -72,6 +72,7 @@
   <label>Game speed (lower = slow-mo) <input type="range" autocomplete="off" id="ts" min="0.1" max="1" step="0.05" value="0.5"><span id="tsv">0.50×</span></label>
   <label style="display:none">First-person field of view <input type="range" autocomplete="off" id="fov" min="60" max="125" step="5"><span id="fovv"></span></label>
   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="lefty"> Left-handed</label>
+  <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="showIn" checked> Show phone inputs</label>
   <label style="display:none">AI reflexes <input type="range" autocomplete="off" id="aiSkill" min="0" max="1" step="0.1" value="0.5"></label>
   <label style="display:none">Sound volume <input type="range" autocomplete="off" id="vol" min="0" max="1" step="0.05"><span id="volv"></span></label>
 </div>
@@ -1552,7 +1553,77 @@ function drawHud(S, meArg, x0 = 0, part = 0){
   const c = hctx, dpr = devicePixelRatio, Wfull = hud.width/dpr, Hd = hud.height/dpr, Wd = part ? Math.floor(Wfull/2) : Wfull;
   c.setTransform(dpr,0,0,dpr,0,0); if (part !== 2) c.clearRect(0,0,Wfull,Hd);
   c.save(); c.translate(x0, 0); c.beginPath(); c.rect(0, 0, Wd, Hd); c.clip();
-  try { hudBody(c, S, meArg === undefined ? myIdx() : meArg, Wd, Hd, part); } finally { c.restore(); }
+  try { hudBody(c, S, meArg === undefined ? myIdx() : meArg, Wd, Hd, part);
+        if (showInputs) withSlot(part === 2 ? 2 : 1, () => { if (usingPhone()) drawPhoneInputs(c, Hd); });
+  } finally { c.restore(); }
+}
+// ---- corner panel: what the phone is sending right now -----------------------------------
+let showInputs = store.get('saber.inputs') !== '0';
+function drawPhoneInputs(c, Hd){
+  const W = 300, H = 132, x0 = 10, y0 = Hd - H - 30;
+  c.save(); c.translate(x0, y0);
+  c.fillStyle = 'rgba(8,12,20,.72)'; c.strokeStyle = 'rgba(120,150,190,.35)'; c.lineWidth = 1;
+  c.beginPath(); c.roundRect ? c.roundRect(0, 0, W, H, 10) : c.rect(0, 0, W, H); c.fill(); c.stroke();
+  c.font = '11px system-ui,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+  // --- 3D phone: its tilt relative to where you last pressed Recenter
+  const R = phone.R, R0 = phone.R0 || phone.R, cx = 52, cy = 62;
+  const N = [lefty ? V(0,0,-1) : V(0,0,1), V(0,1,0), lefty ? V(1,0,0) : V(-1,0,0)];   // phone x, y, z at rest: upright, screen toward the monitor's side
+  const ax = ['x','y','z'].map(k => { let v = V(0,0,0); ['x','y','z'].forEach((j, i) => { v = add(v, mul(N[i], dot(R[k], R0[j]))); }); return v; });
+  const yaw = 1.0, pit = 0.3, cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit);
+  const view = p => { const x = p.x*cyw + p.z*syw, z = -p.x*syw + p.z*cyw, y = p.y*cp - z*sp, zz = p.y*sp + z*cp; const s = 3.2/(3.2 - zz); return {x: cx + x*40*s, y: cy + 6 - y*40*s, z: zz}; };
+  const P = (a, b, cc) => view(add(add(mul(ax[0], a), mul(ax[1], b)), mul(ax[2], cc)));
+  const hx = 0.36, hy = 0.78, hz = 0.07;
+  const faces = [
+    {n: ax[2], pts: [[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]], col: '#1b4f8f', screen: true},
+    {n: mul(ax[2], -1), pts: [[-1,-1,-1],[-1,1,-1],[1,1,-1],[1,-1,-1]], col: '#2a2f38', back: true},
+    {n: ax[0], pts: [[1,-1,-1],[1,1,-1],[1,1,1],[1,-1,1]], col: '#3a414d'},
+    {n: mul(ax[0], -1), pts: [[-1,-1,-1],[-1,-1,1],[-1,1,1],[-1,1,-1]], col: '#3a414d'},
+    {n: ax[1], pts: [[-1,1,-1],[-1,1,1],[1,1,1],[1,1,-1]], col: '#4a525f'},
+    {n: mul(ax[1], -1), pts: [[-1,-1,-1],[1,-1,-1],[1,-1,1],[-1,-1,1]], col: '#4a525f'},
+  ];
+  const camDir = v => { const x = v.x*cyw + v.z*syw, z = -v.x*syw + v.z*cyw; return v.y*sp + z*cp; };
+  // blade out of the top, drawn behind or in front depending on where it points
+  const tip = P(0, hy + 0.6, 0), top = P(0, hy, 0), bladeFront = camDir(ax[1]) > 0;
+  const blade = () => { c.strokeStyle = 'rgba(108,182,255,.35)'; c.lineWidth = 7; c.lineCap = 'round'; c.beginPath(); c.moveTo(top.x, top.y); c.lineTo(tip.x, tip.y); c.stroke(); c.strokeStyle = '#e8f4ff'; c.lineWidth = 2; c.stroke(); };
+  if (!bladeFront) blade();
+  for (const f of faces.filter(f => camDir(f.n) > 0)){
+    const q = f.pts.map(([a, b, d]) => P(a*hx, b*hy, d*hz));
+    c.fillStyle = f.col; c.strokeStyle = '#0a0d12'; c.lineWidth = 1;
+    c.beginPath(); q.forEach((p, i) => i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)); c.closePath(); c.fill(); c.stroke();
+    if (f.screen){ // thumb pad spot on the screen
+      const t = phone.t || {x:0, y:0}, p = P(clamp(t.x, -1, 1)*hx*0.8, -hy*0.35 - clamp(t.y, -1, 1)*hy*0.3, hz*1.01);
+      c.fillStyle = (t.x || t.y) ? '#ffd24a' : 'rgba(255,255,255,.25)'; c.beginPath(); c.arc(p.x, p.y, 3, 0, 7); c.fill();
+    }
+    if (f.back){ // the back camera your walking finger covers
+      const on = !!(phone.fj && phone.fj[4]), p = P(-hx*0.5, hy*0.72, -hz*1.01);
+      c.fillStyle = on ? '#2fe07a' : '#0a0d12'; c.beginPath(); c.arc(p.x, p.y, 4, 0, 7); c.fill();
+    }
+  }
+  if (bladeFront) blade();
+  c.fillStyle = '#9fb0c8'; c.fillText('phone tilt', cx, H - 8);
+  // --- thumb pad (moves your hand)
+  const px = 135, py = 60, pr = 34, t = phone.t || {x:0, y:0}, act = !!(t.x || t.y);
+  c.strokeStyle = 'rgba(160,180,210,.5)'; c.lineWidth = 1.5; c.beginPath(); c.arc(px, py, pr, 0, 7); c.stroke();
+  c.beginPath(); c.moveTo(px - pr, py); c.lineTo(px + pr, py); c.moveTo(px, py - pr); c.lineTo(px, py + pr); c.strokeStyle = 'rgba(160,180,210,.18)'; c.stroke();
+  const tx = px + clamp(t.x, -1, 1)*pr, ty = py + clamp(t.y, -1, 1)*pr;
+  c.fillStyle = act ? '#ffd24a' : 'rgba(255,255,255,.3)'; c.beginPath(); c.arc(tx, ty, act ? 8 : 6, 0, 7); c.fill();
+  c.fillStyle = '#9fb0c8'; c.fillText('thumb pad', px, H - 8);
+  // --- finger on the back camera (walking): raw finger position plus the walk it gives
+  const fx = 228, fy = 60, fs = 34, fj = phone.fj, on = !!(fj && fj[4]), mv = phone.mv || {f:0, s:0};
+  c.strokeStyle = on ? 'rgba(47,224,122,.7)' : 'rgba(160,180,210,.5)'; c.lineWidth = 1.5; c.strokeRect(fx - fs, fy - fs, fs*2, fs*2);
+  c.strokeStyle = 'rgba(160,180,210,.15)'; c.lineWidth = 1;
+  for (let i = 1; i < 3; i++){ const o = -fs + i*fs*2/3; c.beginPath(); c.moveTo(fx + o, fy - fs); c.lineTo(fx + o, fy + fs); c.moveTo(fx - fs, fy + o); c.lineTo(fx + fs, fy + o); c.stroke(); }
+  if (mv.f || mv.s){ // walk arrow: up = forward
+    const ex = fx + mv.s*fs*0.9, ey = fy - mv.f*fs*0.9, a = Math.atan2(ey - fy, ex - fx);
+    c.strokeStyle = '#6cb6ff'; c.fillStyle = '#6cb6ff'; c.lineWidth = 3; c.beginPath(); c.moveTo(fx, fy); c.lineTo(ex, ey); c.stroke();
+    c.beginPath(); c.moveTo(ex, ey); c.lineTo(ex - 8*Math.cos(a - .5), ey - 8*Math.sin(a - .5)); c.lineTo(ex - 8*Math.cos(a + .5), ey - 8*Math.sin(a + .5)); c.fill();
+  }
+  if (fj){ c.fillStyle = on ? '#2fe07a' : 'rgba(255,255,255,.3)'; c.beginPath(); c.arc(fx + clamp(fj[0], -1, 1)*fs, fy + clamp(fj[1], -1, 1)*fs, on ? 7 : 5, 0, 7); c.fill(); }
+  // crouch bar
+  const cr = phone.cr || 0; c.fillStyle = 'rgba(160,180,210,.2)'; c.fillRect(fx + fs + 8, fy - fs, 6, fs*2);
+  c.fillStyle = '#c58cff'; c.fillRect(fx + fs + 8, fy + fs - cr*fs*2, 6, cr*fs*2);
+  c.fillStyle = '#9fb0c8'; c.fillText(on ? 'finger: walking' : 'finger (walk)', fx, H - 8);
+  c.restore();
 }
 function hudBody(c, S, me, Wd, Hd, part){
   c.textAlign = 'center';
@@ -1994,6 +2065,7 @@ leftyEl.onchange = () => {
   if (phoneConn && phoneConn.open) phoneConn.send({t:'hand', left:lefty});
   pushMsg(lefty ? 'Left-handed: saber goes to your left hand.' : 'Right-handed: saber goes to your right hand.');
 };
+{ const el = document.getElementById('showIn'); el.checked = showInputs; el.onchange = () => { showInputs = el.checked; store.set('saber.inputs', showInputs ? '1' : '0'); }; }
 const tsEl = document.getElementById('ts'), tsv = document.getElementById('tsv');
 tsEl.oninput = () => { timeScale = +tsEl.value; tsv.textContent = timeScale.toFixed(2) + '×'; };
 { const volEl = document.getElementById('vol'), volv = document.getElementById('volv'), sv = store.get('saber.vol');
@@ -2125,7 +2197,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13s (stats)';
+const BUILD = 'build 2026-12-13t (phone inputs panel)';
 function phoneMain(code){
   document.body.insertAdjacentHTML('beforeend', `<div id="pbuild" style="position:fixed;right:6px;bottom:4px;font:11px system-ui;color:#55657d;pointer-events:none">${BUILD}</div>`);
   ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');
