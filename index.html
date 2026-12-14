@@ -23,8 +23,6 @@
   #qr svg{background:#fff;padding:6px;border-radius:6px;margin:8px}
   .warn{color:#ffb35c;font-size:12px}
   #phone{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:space-between;padding:20px 0;background:#05070a}
-  #phone .hilt{width:90px;flex:1;margin:16px 0;border-radius:14px;background:repeating-linear-gradient(180deg,#3a3f47 0 18px,#20242a 18px 26px);box-shadow:0 0 40px #2a7dff44 inset}
-  #phone .emit{width:110px;height:40px;border-radius:10px 10px 4px 4px;background:linear-gradient(#cfd5de,#7d858f)}
   #phone button{font-size:18px;padding:12px 22px;border-radius:10px;border:0;background:#2a6dff;color:#fff;margin:4px}
   #phone #pst{font-size:14px;text-align:center;padding:0 16px}
 </style>
@@ -45,15 +43,17 @@
   <button id="bReset">Restart round (R)</button>
   <button id="bView">Toggle view (V)</button>
   <label>Game speed (lower = slow-mo) <input type="range" autocomplete="off" id="ts" min="0.1" max="1" step="0.05" value="1"><span id="tsv">1.00×</span></label>
+  <label>First-person field of view <input type="range" autocomplete="off" id="fov" min="60" max="125" step="5"><span id="fovv"></span></label>
+  <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="lefty"> Left-handed</label>
   <label>AI reflexes <input type="range" autocomplete="off" id="aiSkill" min="0" max="1" step="0.1" value="0.5"></label>
 </div>
 <div id="help">Mouse = move saber · hold left click = thrust/stab · wheel = blade lean · WASD = move · R restart · V view · C recenter phone</div>
 <div id="modal" hidden><div class="box" id="mbox"></div></div>
 
 <div id="phone">
-  <div class="emit"></div>
-  <div class="hilt"></div>
-  <div id="pst">Hold the phone upright like a saber hilt (portrait, rotation lock on).</div>
+  <div style="font-size:20px;font-weight:600">Phone saber</div>
+  <div id="pdiag"></div>
+  <div id="pst">Hold the phone like the picture: upright like a hilt, side-on to your monitor. Turn rotation lock on.</div>
   <div><button id="pGo">Connect &amp; ignite</button><button id="pCal">Recenter</button></div>
 </div>
 
@@ -292,6 +292,11 @@ function updateSaber(F, c, dt){
   if (s.held){
     const B = basisOf(F);
     const cc = c || {h:V(0.15,-0.1,0.3), d:V(0.1,0.6,0.8)};
+    // handedness: move the saber to the preferred hand if both hands still work
+    if (cc.lh !== undefined){
+      const want = cc.lh ? 9 : 6;
+      if (want !== s.hand && F.pts[6].ctl && F.pts[9].ctl) s.hand = want;
+    }
     let th = toWorld(B, F.pose[1], cc.h);
     const sh = F.pose[s.hand === 6 ? 4 : 7];
     const off = sub(th, sh); if (len(off) > REACH) th = add(sh, mul(norm(off), REACH));
@@ -582,7 +587,7 @@ function aiThink(F, O, dt){
 // =====================================================================================
 let peer = null, myCode = '', conn = null, role = 'solo', phoneConn = null, latestSnap = null, peerReady = false;
 const remote = {c:null, mv:{f:0,s:0}};
-const phone = {a:0, b:0, g:0, a0:null, last:0};
+const phone = {R:null, R0:null, last:0};
 let pendingJoin = null, netStatus = 'connecting...';
 
 function initPeer(){
@@ -622,14 +627,27 @@ function joinGame(code){
   c.on('close', () => { if (conn === c){ conn = null; role = 'solo'; resetRound(); pushMsg('Disconnected from host — back to AI.'); } });
 }
 function setupPhone(c){
-  phoneConn = c; phone.a0 = null;
-  c.on('open', () => pushMsg('Phone saber connected. Point it at the screen and tap Recenter.'));
+  phoneConn = c; phone.R0 = null;
+  c.on('open', () => { c.send({t:'hand', left:lefty}); pushMsg('Phone saber connected. Hold it as shown on the phone, then tap Recenter.'); });
   c.on('data', d => {
-    if (d.t === 'o'){ phone.a = d.a; phone.b = d.b; phone.g = d.g; phone.last = performance.now(); if (phone.a0 === null) phone.a0 = d.a; }
-    else if (d.t === 'cal') phone.a0 = phone.a;
+    if (d.t === 'o'){
+      phone.R = phoneMatrix(d.a, d.b, d.g); phone.last = performance.now();
+      if (!phone.R0) phone.R0 = phone.R;
+    }
+    else if (d.t === 'cal') recenterPhone();
   });
   c.on('close', () => { if (phoneConn === c) phoneConn = null; });
 }
+// Device→earth rotation (W3C DeviceOrientation: R = Rz(alpha)·Rx(beta)·Ry(gamma)), returned as the 3 device axes in earth space
+function phoneMatrix(a, b, g){
+  const D = Math.PI/180, cA=Math.cos(a*D), sA=Math.sin(a*D), cB=Math.cos(b*D), sB=Math.sin(b*D), cG=Math.cos(g*D), sG=Math.sin(g*D);
+  return {
+    x: V(cA*cG - sA*sB*sG, cG*sA + cA*sB*sG, -cB*sG),
+    y: V(-cB*sA, cA*cB, sB),
+    z: V(cG*sA*sB + cA*sG, sA*sG - cA*cG*sB, cB*cG),
+  };
+}
+function recenterPhone(){ if (phone.R){ phone.R0 = phone.R; pushMsg('Phone recentered.'); } }
 let lastBuzz = 0;
 function buzzPhone(ms){
   const now = performance.now();
@@ -641,6 +659,12 @@ function buzzPhone(ms){
 // =====================================================================================
 const mouse = {nx:0, ny:0, down:false, px:0, py:0};
 let lean = 1.0, thrust = 0, view = 'fp';
+const store = {
+  get(k){ try { return localStorage.getItem(k); } catch(_){ return null; } },
+  set(k, v){ try { localStorage.setItem(k, v); } catch(_){} },
+};
+let lefty = store.get('saber.lefty') === '1';
+let fov = +(store.get('saber.fov') || 95);
 const keys = {};
 const myIdx = () => role === 'guest' ? 1 : 0;
 const glc = document.getElementById('gl');
@@ -652,7 +676,7 @@ glc.addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase(); keys[k] = true;
   if (k === 'r') restart();
-  if (k === 'c') phone.a0 = phone.a;
+  if (k === 'c') recenterPhone();
   if (k === 'v') view = view === 'fp' ? 'tp' : 'fp';
 });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
@@ -660,20 +684,28 @@ addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 function mouseCtrl(){
   const mx = clamp(mouse.nx*1.1, -1, 1), my = clamp(mouse.ny*1.1, -1, 1);
   return {
-    h: V(0.12 + mx*0.40, -0.12 + my*0.42, 0.36 + thrust*0.25),
+    h: V((lefty ? -0.12 : 0.12) + mx*0.40, -0.12 + my*0.42, 0.36 + thrust*0.25),
     d: norm(V(mx*1.2, my*1.2 + 0.3, lean + thrust*1.5)),
   };
 }
+// Recenter pose: phone upright (top = blade direction, pointing up), held perpendicular to the monitor,
+// its screen facing left (right hand) or right (left hand). In a right-handed player frame
+// (X right, Y up, Z back toward the player) the device axes are then:
+//   right hand: device x = (0,0,1),  y = (0,1,0), z = (-1,0,0)
+//   left hand:  device x = (0,0,-1), y = (0,1,0), z = (1,0,0)
 function phoneCtrl(){
-  // phone's long axis (device y) in world space, relative to the recentred heading
-  const D = Math.PI/180, rel = (phone.a - (phone.a0||0))*D, b = phone.b*D;
-  const dir = norm(V(-Math.cos(b)*Math.sin(rel), Math.sin(b), Math.cos(b)*Math.cos(rel)));
-  return {h: V(0.15 + dir.x*0.25, -0.1 + dir.y*0.25, 0.22 + Math.max(0,dir.z)*0.22), d: dir};
+  const R = phone.R, R0 = phone.R0 || phone.R;
+  const e = R.y;                                       // phone's long axis in earth space, now
+  const w = V(dot(R0.x, e), dot(R0.y, e), dot(R0.z, e)); // ...expressed in the phone's recenter-pose frame
+  const s = lefty ? -1 : 1;
+  const user = V(-s*w.z, w.y, s*w.x);                  // → player frame (X right, Y up, Z back)
+  const dir = norm(V(user.x, user.y, -user.z));        // → game local frame (z forward)
+  return {h: V(s*0.12 + dir.x*0.25, -0.1 + dir.y*0.25, 0.22 + Math.max(0, dir.z)*0.22), d: dir};
 }
-const usingPhone = () => phoneConn && performance.now() - phone.last < 600;
+const usingPhone = () => phoneConn && phone.R && performance.now() - phone.last < 600;
 function localCtrl(){
   const c = usingPhone() ? phoneCtrl() : mouseCtrl();
-  return {h:{x:r3(c.h.x), y:r3(c.h.y), z:r3(c.h.z)}, d:{x:r3(c.d.x), y:r3(c.d.y), z:r3(c.d.z)}};
+  return {h:{x:r3(c.h.x), y:r3(c.h.y), z:r3(c.h.z)}, d:{x:r3(c.d.x), y:r3(c.d.y), z:r3(c.d.z)}, lh:lefty};
 }
 function restart(){ if (role === 'guest'){ if (conn) conn.send({t:'r'}); } else resetRound(); }
 
@@ -854,6 +886,8 @@ function render(S, rdt){
   const mf = S.f[me], of = S.f[mf.fo] || S.f[1-me];
   const eye = new THREE.Vector3(mf.p[0], mf.p[1], mf.p[2]);
   const look = new THREE.Vector3(of.p[6], of.p[7], of.p[8]); // opponent chest
+  const wantFov = view === 'fp' ? fov : 72;
+  if (camera.fov !== wantFov){ camera.fov = wantFov; camera.updateProjectionMatrix(); }
   if (view === 'fp'){
     const fwd = look.clone().sub(eye); fwd.y = 0; fwd.normalize();
     camera.position.copy(eye).addScaledVector(fwd, 0.06).add(new THREE.Vector3(0, 0.03, 0));
@@ -980,13 +1014,51 @@ document.getElementById('bPhone').onclick = () => {
   openModal(`<h3>Phone as saber hilt</h3><p>Scan with your phone camera, or open this link on the phone:</p>
     <div id="qr">${qrSvg(link)}</div><input readonly value="${link}" onclick="this.select()">
     ${!isHttps() ? '<p class="warn">Phones (iPhone especially) only share motion data with <b>https://</b> pages. Host this file first (see README) and open it from there.</p>' : ''}
-    <p style="font-size:12px;opacity:.8">Hold the phone upright like a hilt, point it at the screen and tap <b>Recenter</b>. Keep using WASD on the keyboard to move.</p>`);
+    ${holdDiagram(lefty)}
+    <p style="font-size:12px;opacity:.8">Hold the phone upright like a hilt, side-on to your monitor with its screen facing ${lefty ? 'right' : 'left'}, then tap <b>Recenter</b> (or press C). Keep using WASD to move.</p>`);
 };
 document.getElementById('bReset').onclick = restart;
 document.getElementById('bView').onclick = () => { view = view === 'fp' ? 'tp' : 'fp'; };
+const fovEl = document.getElementById('fov'), fovv = document.getElementById('fovv'), leftyEl = document.getElementById('lefty');
+fovEl.value = fov; fovv.textContent = fov + '°'; leftyEl.checked = lefty;
+fovEl.oninput = () => { fov = +fovEl.value; fovv.textContent = fov + '°'; store.set('saber.fov', fov); };
+leftyEl.onchange = () => {
+  lefty = leftyEl.checked; store.set('saber.lefty', lefty ? '1' : '0');
+  if (phoneConn && phoneConn.open) phoneConn.send({t:'hand', left:lefty});
+  pushMsg(lefty ? 'Left-handed: saber goes to your left hand.' : 'Right-handed: saber goes to your right hand.');
+};
 const tsEl = document.getElementById('ts'), tsv = document.getElementById('tsv');
 tsEl.oninput = () => { timeScale = +tsEl.value; tsv.textContent = timeScale.toFixed(2) + '×'; };
 for (const el of document.querySelectorAll('#ui button')) el.addEventListener('keydown', e => e.preventDefault());
+
+// How to hold the phone: top view + view from behind the player. Mirrored for left-handers.
+function holdDiagram(left){
+  const M1 = left ? 'translate(150,0) scale(-1,1)' : '', M2 = left ? 'translate(460,0) scale(-1,1)' : '';
+  const T = (x, y, s, extra='') => `<text x="${x}" y="${y}" fill="#a9b8cc" font-size="10" text-anchor="middle" font-family="system-ui" ${extra}>${s}</text>`;
+  return `<svg viewBox="0 0 310 196" width="300" style="max-width:100%;display:block;margin:6px auto">
+  ${T(75, 11, 'TOP VIEW', 'font-weight="bold"')}${T(230, 11, 'FROM BEHIND YOU', 'font-weight="bold"')}
+  <g transform="${M1}">
+    <rect x="20" y="20" width="110" height="7" rx="2" fill="#3a7bd5"/>
+    <circle cx="75" cy="152" r="13" fill="none" stroke="#cfd6e0" stroke-width="2"/>
+    <path d="M70 140 L75 133 L80 140" fill="none" stroke="#cfd6e0" stroke-width="2"/>
+    <line x1="50" y1="170" x2="100" y2="170" stroke="#cfd6e0" stroke-width="3" stroke-linecap="round"/>
+    <line x1="100" y1="170" x2="112" y2="124" stroke="#cfd6e0" stroke-width="3" stroke-linecap="round"/>
+    <rect x="109" y="90" width="7" height="34" rx="2" fill="#e8eef6"/>
+    <line x1="107" y1="107" x2="88" y2="107" stroke="#ffb35c" stroke-width="2"/>
+    <polygon points="83,107 91,102 91,112" fill="#ffb35c"/>
+  </g>
+  ${T(75, 40, 'your monitor')}${T(left ? 55 : 95, 84, `screen faces ${left ? 'right' : 'left'}`, 'fill="#ffb35c"')}
+  ${T(75, 190, 'you')}
+  <g transform="${M2}">
+    <rect x="175" y="20" width="110" height="64" rx="3" fill="none" stroke="#3a7bd5" stroke-width="2"/>
+    <line x1="263" y1="116" x2="263" y2="34" stroke="#5fb0ff" stroke-width="5" stroke-linecap="round" opacity=".5"/>
+    <rect x="259" y="114" width="8" height="48" rx="2" fill="#e8eef6"/>
+    <rect x="251" y="138" width="24" height="22" rx="8" fill="#c9a27e"/>
+    <circle cx="230" cy="150" r="12" fill="none" stroke="#cfd6e0" stroke-width="2"/>
+  </g>
+  ${T(left ? 255 : 205, 56, 'monitor')}${T(230, 178, 'phone edge-on, top pointing up')}${T(230, 190, `(${left ? 'left' : 'right'} hand) — then tap Recenter`)}
+</svg>`;
+}
 
 // =====================================================================================
 // Phone controller page
@@ -994,7 +1066,8 @@ for (const el of document.querySelectorAll('#ui button')) el.addEventListener('k
 function phoneMain(code){
   ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');
   document.getElementById('phone').style.display = 'flex';
-  const st = document.getElementById('pst');
+  const st = document.getElementById('pst'), diag = document.getElementById('pdiag');
+  diag.innerHTML = holdDiagram(false);
   let pc = null, lastSend = 0, got = false;
   const onOri = e => {
     if (e.alpha === null) return;
@@ -1016,8 +1089,11 @@ function phoneMain(code){
     const p = new Peer(PEERCFG);
     p.on('open', () => {
       pc = p.connect('lsduel-' + code, {metadata:{kind:'phone'}, serialization:'json'});
-      pc.on('open', () => { st.textContent = 'Connected! Point at the screen and tap Recenter. Swing away.'; document.getElementById('pGo').style.display = 'none'; });
-      pc.on('data', d => { if (d.t === 'buzz' && navigator.vibrate) navigator.vibrate(d.ms); });
+      pc.on('open', () => { st.textContent = 'Connected! Hold it like the picture and tap Recenter. Swing away.'; document.getElementById('pGo').style.display = 'none'; });
+      pc.on('data', d => {
+        if (d.t === 'buzz' && navigator.vibrate) navigator.vibrate(d.ms);
+        else if (d.t === 'hand') diag.innerHTML = holdDiagram(d.left);
+      });
       pc.on('close', () => { st.textContent = 'Disconnected. Reload to reconnect.'; });
     });
     p.on('error', e => { st.textContent = 'Error: ' + e.type + (e.type === 'peer-unavailable' ? ' — is the game tab still open?' : ''); });

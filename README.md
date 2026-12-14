@@ -5,6 +5,7 @@ One file: `index.html`. Graphics are placeholders: stick figures with a visible 
 ## Play
 - **On this PC:** double-click `index.html`, or run `powershell -File serve.ps1` and open http://localhost:8123
 - **Controls:** the mouse moves the saber (the edges of the screen swing the blade out to that side). Hold left click to thrust/stab. The wheel sets blade lean (more forward = pointier, less = more of a blocking edge). WASD moves you. R restarts, V toggles a third-person camera.
+- First-person field of view and left-handed mode are in the side panel. Both are remembered.
 - Game speed defaults to 1×. Drag the slider down for slow-mo, which applies to both players.
 - **Practice room:** a ring of dummies with their sabers frozen in different guards. You face whichever one is nearest. Their blades still block you.
 - When a round ends (or the practice room is cleared), the next one starts automatically after 3 seconds.
@@ -15,7 +16,7 @@ The public PeerJS broker is only used for the handshake. After that the two brow
 Your PC runs the physics and streams the result to your friend.
 
 ## Phone as the saber hilt
-Click **Use phone as saber** and scan the QR code. On the phone, tap *Connect & ignite*, point it at the screen, then tap *Recenter*.
+Click **Use phone as saber** and scan the QR code. On the phone, tap *Connect & ignite*. Hold the phone upright like a hilt, side-on to your monitor. Its screen should face left if you use your right hand, or right if you tick **Left-handed**. Then tap *Recenter* on the phone, or press C. Both the PC and the phone show a diagram of this grip.
 **Phones only share motion data with https pages**, so the file has to be hosted somewhere first. Free options:
 - **GitHub Pages:** make a repo, upload `index.html`, then Settings → Pages → deploy from main. You get `https://<you>.github.io/<repo>/`
 - **Netlify Drop:** drag this folder onto https://app.netlify.com/drop
