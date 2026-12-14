@@ -31,6 +31,8 @@
   #pad{position:absolute;inset:0;width:100%;height:100%;z-index:1}
   #phone .hilt{position:absolute;left:50%;top:70px;bottom:24px;width:96px;transform:translateX(-50%);z-index:0;border-radius:14px;background:repeating-linear-gradient(180deg,#3a3f47 0 18px,#20242a 18px 26px);box-shadow:0 0 40px #2a7dff44 inset;opacity:.75;pointer-events:none}
   #pSet,#pMove{display:none}
+  #phone.on #pName, #phone.on #ptip{display:none}
+  #ptip{position:relative;z-index:2;font-size:13px;text-align:center;margin:4px 14px;padding:6px;border-radius:8px;background:#1f3a2a;border:1px solid #2f7a4a}
   #phone.on #pst, body.pon #pbuild{display:none}
   #ptop{position:relative;z-index:2;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:10px 6px 4px}
   #phone button{font-size:16px;padding:10px 14px;border-radius:10px;border:0;background:#2a6dff;color:#fff}
@@ -59,17 +61,17 @@
   <button id="bPractice">Practice room (dummies)</button>
   <button id="bHost">Invite a friend</button>
   <button id="bJoin">Join with code</button>
-  <label>Your name <input id="pname" maxlength="16" autocomplete="off" placeholder="Player 1" style="width:100%"></label>
-  <button id="bPhone">Use phone as saber</button>
-  <button id="bSplit">Split screen (2 phones)</button>
+  <input id="pname" type="hidden">
+  <button id="bPhone" style="display:none">Use phone as saber</button>
+  <button id="bSplit">Local splitscreen</button>
   <button id="bCalib">Calibration room</button>
-  <button id="bReset">Restart round (R)</button>
-  <button id="bView">Toggle view (V)</button>
-  <label>Game speed (lower = slow-mo) <input type="range" autocomplete="off" id="ts" min="0.1" max="1" step="0.05" value="0.1"><span id="tsv">0.10×</span></label>
-  <label>First-person field of view <input type="range" autocomplete="off" id="fov" min="60" max="125" step="5"><span id="fovv"></span></label>
+  <button id="bReset" style="display:none">Restart round (R)</button>
+  <button id="bView" style="display:none">Toggle view (V)</button>
+  <label>Game speed (lower = slow-mo) <input type="range" autocomplete="off" id="ts" min="0.1" max="1" step="0.05" value="0.5"><span id="tsv">0.50×</span></label>
+  <label style="display:none">First-person field of view <input type="range" autocomplete="off" id="fov" min="60" max="125" step="5"><span id="fovv"></span></label>
   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="lefty"> Left-handed</label>
-  <label>AI reflexes <input type="range" autocomplete="off" id="aiSkill" min="0" max="1" step="0.1" value="0.5"></label>
-  <label>Sound volume <input type="range" autocomplete="off" id="vol" min="0" max="1" step="0.05"><span id="volv"></span></label>
+  <label style="display:none">AI reflexes <input type="range" autocomplete="off" id="aiSkill" min="0" max="1" step="0.1" value="0.5"></label>
+  <label style="display:none">Sound volume <input type="range" autocomplete="off" id="vol" min="0" max="1" step="0.05"><span id="volv"></span></label>
 </div>
 <div id="help">Played with your phone: swing it as the hilt, thumb on the pad, finger on the back camera to walk. Restart and Recenter are on the phone.</div>
 <div id="modal" hidden><div class="box" id="mbox"></div></div>
@@ -77,7 +79,8 @@
 <div id="phone">
   <div class="hilt"></div>
   <canvas id="pad"></canvas>
-  <div id="ptop"><button id="pGo">Connect &amp; ignite</button><button id="pReady" style="display:none;background:#1f9d55">READY UP</button><button id="pRestart" class="alt">Restart</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button><button id="pMove" class="alt">Move: off</button></div>
+  <div id="ptop"><input id="pName" maxlength="16" autocomplete="off" placeholder="Type your name" style="font-size:17px;padding:10px;border-radius:10px;border:0;width:62%"><button id="pGo">Connect &amp; ignite</button><button id="pReady" style="display:none;background:#1f9d55">READY UP</button><button id="pRestart" class="alt">Restart</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button><button id="pMove" class="alt">Move: off</button></div>
+  <div id="ptip"><b>Use Wi‑Fi</b> (or a very strong cell signal): a weak connection makes your saber lag.</div>
   <div id="pst">Hold the phone like the picture: upright like a hilt, side-on to your monitor. Turn rotation lock on.</div>
   <div id="pdiag"></div>
   <div id="pcal" hidden></div>
@@ -184,7 +187,7 @@ const JOINT_R = {1:0.06, 2:0.095, 3:0.088, 4:0.058, 7:0.058, 5:0.043, 8:0.043, 1
 // =====================================================================================
 let gameTime = 0, lastSdt = MAX_SUB, stepCount = 0;
 let fighters = [], events = [], netEvents = [], over = null;
-let timeScale = 0.1;          // default: slow-mo (your own saber still moves in real time)
+let timeScale = 0.5;          // default: half speed (your own saber still moves in real time)
 let gameMode = 'duel';           // 'duel' (vs AI / friend) or 'practice' (frozen dummies)
 const RESTART_DELAY = 3000;      // ms after a round ends before the next one starts
 
@@ -830,7 +833,9 @@ function initPeer(){
 const LOBBY_SLOTS = 4;
 const LOBBY_PREFIX = 'lsduel-lobby-' + (new URLSearchParams(location.hash.slice(1)).get('lobby') || 'v1') + '-';
 const LB = {state:'idle', slot:0, peer:null, probe:null, t:0, handing:0, retryAt:0};
-function lobbyWanted(){ return peerReady && role === 'solo' && gameMode !== 'split' && !(conn && conn.open) && !CR.active && !pendingJoin; }
+// you have to be calibrated (swing range + walking) before you're put in the public lobby
+const calibrated = () => !!(armCal && pcFinger);
+function lobbyWanted(){ return peerReady && calibrated() && role === 'solo' && gameMode !== 'split' && !(conn && conn.open) && !CR.active && !pendingJoin; }
 function lobbyRelease(){ if (LB.peer){ const p = LB.peer; LB.peer = null; try { p.destroy(); } catch(_){} } if (LB.probe){ try { LB.probe.close(); } catch(_){} LB.probe = null; } }
 function lobbyProbe(k){
   LB.state = 'probing'; LB.slot = k; LB.t = performance.now();
@@ -968,6 +973,7 @@ function setupPhone(c){
     else if (d.t === 'cal') recenterPhone(true);
     else if (d.t === 'restart'){ if (CR.active) crStop(); else restart(); }
     else if (d.t === 'ready') pressReady(curSlot);
+    else if (d.t === 'pname'){ const n = cleanName(d.n); if (n) setName(curSlot, n); }
     else if (d.t === 'phonecal'){
       phone.cal = d.cal;
       const fm = d.cal && d.cal.fingerMap;       // a calibration done on the phone itself gets remembered here too
@@ -1006,7 +1012,7 @@ const store = {
   set(k, v){ try { localStorage.setItem(k, v); } catch(_){} },
 };
 let lefty = store.get('saber.lefty') === '1';
-let fov = +(store.get('saber.fov') || 95);
+let fov = 125;              // widest field of view, always
 const keys = {};
 const myIdx = () => role === 'guest' ? 1 : 0;
 const glc = document.getElementById('gl');
@@ -1563,7 +1569,8 @@ function hudBody(c, S, me, Wd, Hd, part){
     c.fillText(`ONLINE · VS A REAL PLAYER · you are ${me === 0 ? 'BLUE' : 'RED'}`, Wd/2, 66);
   } else if (role === 'solo' && S.mode !== 'practice' && S.mode !== 'split' && !CR.active){
     c.font = '14px system-ui'; c.fillStyle = '#9fb2cc';
-    c.fillText(`Public lobby: ${lobbyText()} You're playing the AI until someone joins.`, Wd/2, 66);
+    if (calibrated()) c.fillText(`Public lobby: ${lobbyText()} You're playing the AI until someone joins.`, Wd/2, 66);
+    else { c.fillStyle = '#ffd24a'; c.fillText('Calibrate first (the yellow Calibrate button) to join the public lobby and play real people.', Wd/2, 66); }
   }
   if (mt){
     if (mt.ph === 'warmup' && !S.over){
@@ -1632,7 +1639,7 @@ function frame(now){
     if (st !== phone.mstate){ phone.mstate = st; phoneConn.send({t:'mstate', ...JSON.parse(st)}); }
   });
   const ph = phoneConn ? (usingPhone() ? 'phone saber: active' + (phone.mv && (phone.mv.f || phone.mv.s || phone.cr) ? ` · walk ${phone.mv.f.toFixed(1)},${phone.mv.s.toFixed(1)} crouch ${(phone.cr||0).toFixed(1)}` : '') : 'phone saber: connected, no motion data') : 'phone saber: not connected';
-  const who = gameMode === 'split' && role === 'solo' ? `Split screen: ${nameOf(1)} (left) vs ${nameOf(2)} (right)` : role === 'guest' ? 'You are RED — vs a REAL PLAYER' : role === 'host' ? 'You are BLUE — vs a REAL PLAYER' : gameMode === 'practice' ? 'Practice room' : 'You are BLUE — vs AI (public lobby: ' + lobbyText() + ')';
+  const who = gameMode === 'split' && role === 'solo' ? `Split screen: ${nameOf(1)} (left) vs ${nameOf(2)} (right)` : role === 'guest' ? 'You are RED — vs a REAL PLAYER' : role === 'host' ? 'You are BLUE — vs a REAL PLAYER' : gameMode === 'practice' ? 'Practice room' : 'You are BLUE — vs AI' + (calibrated() ? ' (public lobby: ' + lobbyText() + ')' : ' (calibrate to join the public lobby)');
   stEl.textContent = `${who}\nnet: ${netStatus}\n${ph}`;
   requestAnimationFrame(frame);
 }
@@ -1655,9 +1662,9 @@ function setName(slot, v){
   const idx = slot === 2 ? 1 : (role === 'guest' ? 1 : 0), F = fighters[idx];
   if (F && role !== 'guest' && (slot === 1 || gameMode === 'split')) F.name = nameOf(slot);
   if (slot === 1 && conn && conn.open) conn.send({t:'name', n:nameOf(1)});
-  if (slot === 1 && pnameEl.value !== n && document.activeElement !== pnameEl) pnameEl.value = n;
+  pushMsg(`${nameOf(slot)} joined${gameMode === 'split' ? (slot === 2 ? ' as player 2' : ' as player 1') : ''}.`);
 }
-pnameEl.oninput = () => setName(1, pnameEl.value);
+
 document.getElementById('bMenu').onclick = () => document.body.classList.toggle('menu');
 setInterval(() => { const sp = gameMode === 'split' && role === 'solo'; if (document.body.classList.contains('split') !== sp){ document.body.classList.toggle('split', sp); document.body.classList.remove('menu'); } }, 300);
 // split screen: two players on one PC, each with their own phone and name
@@ -1665,20 +1672,18 @@ document.getElementById('bSplit').onclick = () => {
   if (!peerReady){ openModal('<p>Still connecting… try again in a second.</p>'); return; }
   const l1 = baseUrl() + '#phone=' + myCode, l2 = baseUrl() + '#phone=' + myCode + '&p=2';
   openModal(`<h3>Split screen: two players, one screen</h3>
-    <p style="font-size:13px;opacity:.8">Each player scans their own code with their own phone. Player 1 plays on the left half, player 2 on the right.</p>
+    <p style="font-size:13px;opacity:.8">Each player scans their own code with their own phone and types their name there. Phones work best on Wi‑Fi. Player 1 plays on the left half, player 2 on the right.</p>
     <div style="display:flex;gap:28px;justify-content:center;flex-wrap:wrap">
-      <div><b style="color:#6cb6ff">Player 1 (left)</b><br><input id="sn1" maxlength="16" placeholder="Player 1 name" style="margin:6px 0"><div id="splitqr1">${qrSvg(l1)}</div><div id="sst1" style="font-size:13px"></div></div>
-      <div><b style="color:#ff7a7a">Player 2 (right)</b><br><input id="sn2" maxlength="16" placeholder="Player 2 name" style="margin:6px 0"><div id="splitqr2">${qrSvg(l2)}</div><div id="sst2" style="font-size:13px"></div></div>
+      <div><b style="color:#6cb6ff">Player 1 (left)</b><br><div id="sn1" style="margin:6px 0;font-weight:700"></div><div id="splitqr1">${qrSvg(l1)}</div><div id="sst1" style="font-size:13px"></div></div>
+      <div><b style="color:#ff7a7a">Player 2 (right)</b><br><div id="sn2" style="margin:6px 0;font-weight:700"></div><div id="splitqr2">${qrSvg(l2)}</div><div id="sst2" style="font-size:13px"></div></div>
     </div>
     <p style="font-size:12px;opacity:.75">Links: <input readonly value="${l1}" onclick="this.select()" style="width:46%"> <input readonly value="${l2}" onclick="this.select()" style="width:46%"></p>
     <button id="sGo">Start split screen</button>`);
-  const n1 = document.getElementById('sn1'), n2 = document.getElementById('sn2');
-  n1.value = store.get('saber.name') || ''; n2.value = store.get('saber.name2') || '';
-  n1.oninput = () => { setName(1, n1.value); pnameEl.value = n1.value; };
-  n2.oninput = () => setName(2, n2.value);
   const upd = setInterval(() => {
     const a = document.getElementById('sst1'), b = document.getElementById('sst2'); if (!a){ clearInterval(upd); return; }
     a.textContent = usingPhone() ? 'phone connected ✓' : phoneConn ? 'phone connected (waiting for motion)' : 'scan to connect';
+    document.getElementById('sn1').textContent = phoneConn ? nameOf(1) : '(types their name on the phone)';
+    document.getElementById('sn2').textContent = phone2Conn ? nameOf(2) : '(types their name on the phone)';
     b.textContent = withSlot(2, usingPhone) ? 'phone connected ✓' : phone2Conn ? 'phone connected (waiting for motion)' : 'scan to connect';
   }, 300);
   document.getElementById('sGo').onclick = () => { leaveOnline(); lobbyRelease(); LB.state = 'idle'; gameMode = 'split'; matchReset(); closeModal(); resetRound(); pushMsg('Split screen! Practice rounds until both phones press READY UP.'); };
@@ -1703,7 +1708,9 @@ document.getElementById('bJoin').onclick = () => {
 document.getElementById('bPhone').onclick = () => {
   if (!peerReady){ openModal('<p>Still connecting… try again in a second.</p>'); return; }
   const link = baseUrl() + '#phone=' + myCode;
-  openModal(`<h3>Phone as saber hilt</h3><p>Scan with your phone camera, or open this link on the phone:</p>
+  openModal(`<h3>Phone as saber hilt</h3>
+    <p style="background:#1f3a2a;border:1px solid #2f7a4a;border-radius:8px;padding:8px;font-size:14px"><b>Tip:</b> put your phone on <b>Wi‑Fi</b> (or a very strong cell signal). A weak connection makes your saber lag and stutter.</p>
+    <p>Scan with your phone camera, or open this link on the phone:</p>
     <div id="qr">${qrSvg(link)}</div><input readonly value="${link}" onclick="this.select()">
     ${!isHttps() ? '<p class="warn">Phones (iPhone especially) only share motion data with <b>https://</b> pages. Host this file first (see README) and open it from there.</p>' : ''}
     ${holdDiagram(lefty)}
@@ -1946,12 +1953,18 @@ crQuick.textContent = 'Calibrate';
 crQuick.style.cssText = 'position:fixed;left:50%;bottom:56px;transform:translateX(-50%);z-index:5;font-size:20px;font-weight:800;padding:12px 34px;border-radius:12px;background:#ffd24a;color:#111;border:0;cursor:pointer;box-shadow:0 4px 18px #0008;display:none';
 crQuick.onclick = () => { crQuick.blur(); crBegin({swing:true, walk:true}); };
 document.body.appendChild(crQuick);
+// the phone is the only controller: if none has been connected for a while, bring the QR window back
+let noPhoneSince = performance.now();
+setInterval(() => {
+  if (phoneConn || gameMode === 'split' || CR.active){ noPhoneSince = performance.now(); return; }
+  if (peerReady && modal.hidden && performance.now() - noPhoneSince > 8000){ noPhoneSince = performance.now(); document.getElementById('bPhone').click(); }
+}, 1000);
 setInterval(() => { crQuick.style.display = usingPhone() && !(armCal && pcFinger) && role === 'solo' && gameMode !== 'split' && !CR.active && modal.hidden ? '' : 'none'; }, 300);
 document.getElementById('bReset').onclick = restart;
 document.getElementById('bView').onclick = () => { view = view === 'fp' ? 'tp' : 'fp'; };
 const fovEl = document.getElementById('fov'), fovv = document.getElementById('fovv'), leftyEl = document.getElementById('lefty');
 fovEl.value = fov; fovv.textContent = fov + '°'; leftyEl.checked = lefty;
-fovEl.oninput = () => { fov = +fovEl.value; fovv.textContent = fov + '°'; store.set('saber.fov', fov); };
+
 leftyEl.onchange = () => {
   lefty = leftyEl.checked; store.set('saber.lefty', lefty ? '1' : '0');
   if (phoneConn && phoneConn.open) phoneConn.send({t:'hand', left:lefty});
@@ -2088,7 +2101,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13q (names + split screen)';
+const BUILD = 'build 2026-12-13r (name on phone)';
 function phoneMain(code){
   document.body.insertAdjacentHTML('beforeend', `<div id="pbuild" style="position:fixed;right:6px;bottom:4px;font:11px system-ui;color:#55657d;pointer-events:none">${BUILD}</div>`);
   ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');
@@ -2618,6 +2631,7 @@ function phoneMain(code){
 
   // ---- connect --------------------------------------------------------------------------
   const onOri = e => { if (e.alpha === null) return; got = true; ori = {a:e.alpha, b:e.beta, g:e.gamma}; if (!mover.haveBasis) recenterMove(); };
+  { const pn = document.getElementById('pName'); pn.value = store.get('saber.pname') || ''; pn.oninput = () => store.set('saber.pname', pn.value.trim().slice(0, 16)); }
   document.getElementById('pGo').onclick = async () => {
     sfxInit();   // must happen right in the tap, before anything waits
     try {
@@ -2638,7 +2652,7 @@ function phoneMain(code){
     p.on('open', () => {
       pc = p.connect('lsduel-' + code, {metadata:{kind:'phone', slot:new URLSearchParams(location.hash.slice(1)).get('p') === '2' ? 2 : 1}, serialization:'json'});
       pc.on('open', () => {
-        connected = true; sendCal(); document.getElementById('phone').classList.add('on'); document.body.classList.add('pon');
+        connected = true; sendCal(); send({t:'pname', n:(document.getElementById('pName').value || '').trim().slice(0, 16)}); document.getElementById('phone').classList.add('on'); document.body.classList.add('pon');
         st.textContent = 'Connected! Hold it like the picture, rest your thumb on the pad, then tap Recenter (or double-tap the pad).';
         document.getElementById('pGo').style.display = 'none';
         diag.style.display = 'none';
