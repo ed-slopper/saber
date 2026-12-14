@@ -83,7 +83,7 @@
 <div id="phone">
   <div class="hilt"></div>
   <canvas id="pad"></canvas>
-  <div id="ptop"><input id="pName" maxlength="16" autocomplete="off" placeholder="Type your name" style="font-size:17px;padding:10px;border-radius:10px;border:0;width:62%"><button id="pGo">Connect &amp; ignite</button><button id="pReady" style="display:none;background:#1f9d55">READY UP</button><button id="pDual" class="alt" style="display:none">Dual wield</button><button id="pRestart" class="alt">Restart</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button><button id="pMove" class="alt">Move: off</button></div>
+  <div id="ptop"><input id="pName" maxlength="16" autocomplete="off" placeholder="Type your name" style="font-size:17px;padding:10px;border-radius:10px;border:0;width:62%"><button id="pGo">Connect &amp; ignite</button><button id="pReady" style="display:none;background:#1f9d55">READY UP</button><button id="pDual" class="alt" style="display:none">Dual wield</button><button id="pMic" class="alt" style="display:none">🎤 Mic on</button><button id="pRestart" class="alt">Restart</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button><button id="pMove" class="alt">Move: off</button></div>
   <div id="pstats"></div>
   <div id="ptip"><b>Use Wi‑Fi</b> (or a very strong cell signal): a weak connection makes your saber lag.</div>
   <div id="pst">Hold the phone like the picture: upright like a hilt, side-on to your monitor. Turn rotation lock on.</div>
@@ -863,6 +863,18 @@ function initPeer(){
   peer = new Peer('lsduel-' + myCode, PEERCFG);
   peer.on('open', () => { peerReady = true; netStatus = 'online · your code: ' + myCode; if (pendingJoin){ const j = pendingJoin; pendingJoin = null; joinGame(j); }
     if (!phoneConn && modal.hidden) document.getElementById('bPhone').click(); });   // the phone is the controller: show its QR code right away
+  peer.on('call', call => {
+    const kind = call.metadata && call.metadata.kind;
+    if (kind === 'mic'){          // your own phone's microphone
+      call.answer(); VOICE.micCall = call;
+      call.on('stream', s => { VOICE.mic = s; VOICE.out = null; pushMsg('Voice chat: your phone mic is on.'); });
+      call.on('close', () => { if (VOICE.micCall === call){ VOICE.mic = null; VOICE.micCall = null; if (VOICE.out){ try { VOICE.out.close(); } catch(_){} VOICE.out = null; } } });
+    } else if (kind === 'voice'){ // the other player's voice, from their PC
+      call.answer(); VOICE.inCall = call;
+      call.on('stream', s => playVoice(s));
+      call.on('close', () => { if (VOICE.inCall === call){ VOICE.inCall = null; VOICE.el.srcObject = null; } });
+    } else call.close();
+  });
   peer.on('connection', c => {
     const kind = c.metadata && c.metadata.kind;
     if (kind === 'phone'){
@@ -971,7 +983,23 @@ function pressReady(slot){
 }
 // heartbeat: a closed tab or lost connection often isn't reported, so 8 s of silence means the other player is gone
 let netLast = 0;
+// ---- voice chat: phone mic → your PC → the other player's PC speakers ----------------------
+const VOICE = {mic:null, micCall:null, out:null, outFor:null, inCall:null, el:document.createElement('audio'), blocked:false};
+VOICE.el.autoplay = true; document.body.appendChild(VOICE.el);
+function playVoice(s){
+  VOICE.el.srcObject = s;
+  VOICE.el.play().then(() => { VOICE.blocked = false; }).catch(() => { VOICE.blocked = true; pushMsg('Click anywhere on the page to hear the other player.'); });
+}
+addEventListener('pointerdown', () => { if (VOICE.blocked && VOICE.el.srcObject) VOICE.el.play().then(() => { VOICE.blocked = false; }).catch(() => {}); });
+setInterval(() => {
+  // send my mic to whoever I'm playing online (again after a reconnect or a new opponent)
+  if (!conn || !conn.open || !VOICE.mic){ if (VOICE.out && (!conn || VOICE.outFor !== conn)){ try { VOICE.out.close(); } catch(_){} VOICE.out = null; } return; }
+  if (VOICE.out && VOICE.outFor === conn && VOICE.out.open !== false) return;
+  try { VOICE.out = peer.call(conn.peer, VOICE.mic, {metadata:{kind:'voice'}}); VOICE.outFor = conn; } catch(_){ VOICE.out = null; }
+}, 1000);
+const voiceText = () => (VOICE.mic ? 'mic on' : 'mic off') + (VOICE.inCall ? (VOICE.blocked ? ' · click to hear them' : ' · hearing them') : '');
 function peerLeft(){
+  if (VOICE.inCall){ try { VOICE.inCall.close(); } catch(_){} VOICE.inCall = null; VOICE.el.srcObject = null; }
   const c = conn; conn = null; remoteName = ''; try { c && c.close(); } catch(_){}
   role = 'solo'; matchReset(); goreClear(); latestSnap = null; resetRound();
   pushMsg('The other player left. Back to the AI while we find someone new.');
@@ -1793,7 +1821,7 @@ function frame(now){
   });
   const ph = phoneConn ? (usingPhone() ? 'phone saber: active' + (phone.mv && (phone.mv.f || phone.mv.s || phone.cr) ? ` · walk ${phone.mv.f.toFixed(1)},${phone.mv.s.toFixed(1)} crouch ${(phone.cr||0).toFixed(1)}` : '') : 'phone saber: connected, no motion data') : 'phone saber: not connected';
   const who = gameMode === 'split' && role === 'solo' ? `Split screen: ${nameOf(1)} (left) vs ${nameOf(2)} (right)` : role === 'guest' ? 'You are RED — vs a REAL PLAYER' : role === 'host' ? 'You are BLUE — vs a REAL PLAYER' : gameMode === 'practice' ? 'Practice room' : 'You are BLUE — vs AI' + (calibrated() ? ' (public lobby: ' + lobbyText() + ')' : ' (calibrate to join the public lobby)');
-  stEl.textContent = `${who}\nnet: ${netStatus}\n${ph}`;
+  stEl.textContent = `${who}\nnet: ${netStatus}\n${ph}` + (role !== 'solo' || VOICE.mic ? `\nvoice: ${voiceText()}` : '');
   requestAnimationFrame(frame);
 }
 
@@ -2270,7 +2298,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13u (dual wield)';
+const BUILD = 'build 2026-12-13v (voice chat)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
@@ -2860,6 +2888,22 @@ function phoneMain(code){
     if (typeof Peer === 'undefined'){ st.textContent = 'PeerJS failed to load.'; return; }
     st.textContent = 'Connecting to your computer...';
     const p = new Peer(PEERCFG);
+    // voice chat: the mic streams to your PC, which passes it on to the other player
+    let micStream = null, micCall = null, micOn = true;
+    const micBtn = document.getElementById('pMic');
+    const showMic = () => { micBtn.style.display = ''; micBtn.textContent = !micStream ? '🎤 Mic off (tap)' : micOn ? '🎤 Mic on' : '🔇 Muted'; micBtn.style.background = micStream && micOn ? '#1f9d55' : ''; };
+    var startMic = async () => {
+      try {
+        if (!micStream) micStream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}, video:false});
+        micStream.getAudioTracks().forEach(t => t.enabled = micOn);
+        if (!micCall || !micCall.open){ micCall = p.call('lsduel-' + code, micStream, {metadata:{kind:'mic'}}); }
+      } catch(e){ micStream = null; flash('Mic not allowed: voice chat off'); }
+      showMic();
+    };
+    micBtn.onclick = () => {
+      if (!micStream){ startMic(); return; }
+      micOn = !micOn; micStream.getAudioTracks().forEach(t => t.enabled = micOn); showMic(); flash(micOn ? 'Mic on' : 'Muted');
+    };
     p.on('open', () => {
       pc = p.connect('lsduel-' + code, {metadata:{kind:'phone', slot:mySlot}, serialization:'json'});
       pc.on('open', () => {
@@ -2867,6 +2911,7 @@ function phoneMain(code){
         st.textContent = 'Connected! Hold it like the picture, rest your thumb on the pad, then tap Recenter (or double-tap the pad).';
         document.getElementById('pGo').style.display = 'none';
         if (mySlot <= 2) document.getElementById('pDual').style.display = '';
+        if (mySlot <= 2) startMic();
         diag.style.display = 'none';
       });
       pc.on('data', d => {
