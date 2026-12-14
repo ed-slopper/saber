@@ -280,7 +280,9 @@ const SFX = {ctx:null, out:null, vol:0.7, last:0};   // vol is loaded from stora
 function sfxInit(){
   if (SFX.ctx){ if (SFX.ctx.state === 'suspended') SFX.ctx.resume().catch(() => {}); return; }
   const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch(_){}   // iPhone: play even with the silent switch on
+  // iPhone: play even with the silent switch on. Once the mic is wanted it has to be play-and-record instead
+  // ("playback" makes iPhone refuse the mic: "audio session category is not compatible with audio capture")
+  try { if (navigator.audioSession) navigator.audioSession.type = window.__micWanted ? 'play-and-record' : 'playback'; } catch(_){}
   const C = SFX.ctx = new AC();
   SFX.out = C.createGain(); SFX.out.gain.value = SFX.vol;
   const comp = C.createDynamicsCompressor(); SFX.out.connect(comp); comp.connect(C.destination);
@@ -2430,7 +2432,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13x (mic fix)';
+const BUILD = 'build 2026-12-13y (iPhone mic fix)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
@@ -3031,6 +3033,7 @@ function phoneMain(code){
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 'This browser can\'t use the mic here (open the link in Safari or Chrome, not inside another app).';
       if (n === 'NotAllowedError' || n === 'SecurityError') return 'The mic is blocked for this site. ' + how;
       if (n === 'NotFoundError') return 'No microphone found on this phone.';
+      if (n === 'InvalidStateError') return 'iPhone wouldn\'t switch audio to recording. Reload this page, connect, and tap the mic button before anything makes a sound. (Needs iOS 16.4 or newer.)';
       if (n === 'NotReadableError' || n === 'AbortError') return 'The mic is busy (another app may be using it). Close other apps using the mic and tap again.';
       return 'Mic error: ' + (n || '') + ' ' + ((e && e.message) || '');
     };
@@ -3044,8 +3047,15 @@ function phoneMain(code){
     var startMic = () => {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ micNote(micHelp(null)); return; }
       micBtn.textContent = '🎤 Asking…';
+      window.__micWanted = true;
+      try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch(_){}
       navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}})
         .catch(e => (e && (e.name === 'OverconstrainedError' || e.name === 'TypeError')) ? navigator.mediaDevices.getUserMedia({audio:true}) : Promise.reject(e))
+        .catch(e => {   // iPhone still in playback mode: switch, then try once more
+          if (!(e && e.name === 'InvalidStateError')) return Promise.reject(e);
+          try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch(_){}
+          return navigator.mediaDevices.getUserMedia({audio:true});
+        })
         .then(gotMic)
         .catch(e => { micStream = null; micNote(micHelp(e)); flash('Mic blocked: see the note'); showMic(); });
     };
