@@ -25,6 +25,12 @@ Click **Use phone as saber** and scan the QR code. On the phone, tap *Connect & 
 **Sound on the phone:** when sabers touch or cut, the phone plays the same hit sound. On iPhone it plays even with the silent switch on. Set the volume under Calibrate, in "Sound".
 
 
+
+**Calibration room (easiest):** connect your phone, then click **Calibration room** (also in the phone window). It sets up everything in one go:
+1. **Copy the trainer.** A trainer stands in front of you and does guard, big circles, left-right sweeps and up-down sweeps with their saber. Copy them like a mirror. This records how far you swing in each direction (your arm range).
+2. **Walk to the boxes.** Glowing boxes appear ahead, behind, left and right of you, eight in all. Put your finger on the phone's back camera the way that feels right for walking toward each one. While your finger is on, you walk to the box, and the room records what your finger looks like for that direction. The result is saved to your phone as your finger joystick calibration.
+
+You can do just one of the two parts, or stop at any time. The game runs at full speed during calibration, then goes back to your speed. The older separate calibrations below still work.
 **Arm range calibration:** in **Use phone as saber**, click **Calibrate arm range**. Follow the steps on the PC screen. The phone buzzes at each new step.
 1. Hold your guard.
 2. With your arm straight out, draw the biggest comfortable circle.
