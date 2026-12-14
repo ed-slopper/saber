@@ -8,6 +8,7 @@ One file: `index.html`. Graphics are placeholders: stick figures with a visible 
 - First-person field of view and left-handed mode are in the side panel. Both are remembered.
 - Game speed defaults to 0.10× (slow-mo). Everything slows down (the AI, bodies, falling limbs, walking) except the sabers of human players, which keep moving in real time, so you get jedi reflexes. Drag the slider up to 1× for full speed.
 - The arena is 20 m across, ringed by tall laser pillars, so you can see yourself moving.
+- **Sound:** blades clashing make an electric plasma zap, and cutting a body makes a hissing burn. Set the volume with the Sound volume slider. Browsers only allow sound after your first click or key press.
 - **Practice room:** a ring of dummies with their sabers frozen in different guards. You face whichever one is nearest. Their blades still block you.
 - When a round ends (or the practice room is cleared), the next one starts automatically after 3 seconds.
 
@@ -20,6 +21,8 @@ Your PC runs the physics and streams the result to your friend.
 Click **Use phone as saber** and scan the QR code. On the phone, tap *Connect & ignite*. Hold the phone upright like a hilt, side-on to your monitor. Its screen should face left if you use your right hand, or right if you tick **Left-handed**. Then tap *Recenter* on the phone, or press C. Both the PC and the phone show a diagram of this grip.
 
 **Thumb pad:** once connected, the phone shows a pad at middle-right (middle-left when left-handed). Rest your thumb on it and slide to move your hand, which is the saber's pivot. It works like a joystick: left/right moves your hand left/right and up/down moves it up/down, whichever way the phone is held. Two other direction modes are in Calibrate. Double-tap the pad to recenter. Tap **Calibrate** on the phone to tune thumb travel, how far the hand reaches in each direction (left reaches farthest by default, and the body twists to reach across), direction, deadzone, curve, smoothing and more. **Copy calibration** (on the phone, or in the PC's phone window) gives you text you can paste back in, or send to Claude to set better defaults.
+
+**Feel and sound on the phone:** when sabers touch or cut, the phone vibrates (short for a clash, medium when you cut them, long when you get cut) and plays the same hit sound. On iPhone it plays even with the silent switch on. iPhones have no vibrate API for web pages, so the game uses Safari's switch-toggle haptic tick, which needs iOS 18 or newer. Turn either off, or set the phone volume, under Calibrate, in "Feel and sound".
 
 
 **Arm range calibration:** in **Use phone as saber**, click **Calibrate arm range**. Follow the steps on the PC screen. The phone buzzes at each new step.

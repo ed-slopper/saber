@@ -57,6 +57,7 @@
   <label>First-person field of view <input type="range" autocomplete="off" id="fov" min="60" max="125" step="5"><span id="fovv"></span></label>
   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="lefty"> Left-handed</label>
   <label>AI reflexes <input type="range" autocomplete="off" id="aiSkill" min="0" max="1" step="0.1" value="0.5"></label>
+  <label>Sound volume <input type="range" autocomplete="off" id="vol" min="0" max="1" step="0.05"><span id="volv"></span></label>
 </div>
 <div id="help">Mouse = move saber · hold left click = thrust/stab · wheel = blade lean · WASD = move · X crouch · R restart · V view · C recenter phone</div>
 <div id="modal" hidden><div class="box" id="mbox"></div></div>
@@ -226,6 +227,68 @@ function pushEv(e){ events.push(e); netEvents.push(e); }
 function pushMsg(s){ pushEv({k:'m', s}); }
 const r3 = v => Math.round(v*1000)/1000;
 function spark(p, n, c, f){ pushEv({k:'sp', p:[r3(p.x),r3(p.y),r3(p.z)], n, c, f}); }
+
+// =====================================================================================
+// Sound effects (PC and phone): synthesized with Web Audio, no sound files
+// =====================================================================================
+const SFX = {ctx:null, out:null, vol:0.7, last:0};   // vol is loaded from storage with the other settings
+// browsers only allow audio after a tap/click/key, so this runs from one
+function sfxInit(){
+  if (SFX.ctx){ if (SFX.ctx.state === 'suspended') SFX.ctx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch(_){}   // iPhone: play even with the silent switch on
+  const C = SFX.ctx = new AC();
+  SFX.out = C.createGain(); SFX.out.gain.value = SFX.vol;
+  const comp = C.createDynamicsCompressor(); SFX.out.connect(comp); comp.connect(C.destination);
+  const n = C.sampleRate;
+  SFX.noise = C.createBuffer(1, n, n); { const d = SFX.noise.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random()*2 - 1; }
+  // crackle: sparse random sparks that ring out briefly
+  SFX.crackle = C.createBuffer(1, n, n); { const d = SFX.crackle.getChannelData(0); let v = 0; for (let i = 0; i < n; i++){ v = Math.random() < 0.015 ? Math.random()*2 - 1 : v*0.55; d[i] = v; } }
+  SFX.dist = new Float32Array(1024); for (let i = 0; i < 1024; i++){ const x = i/512 - 1; SFX.dist[i] = Math.tanh(x*6); }
+}
+function sfxVolume(v){ SFX.vol = v; if (SFX.out) SFX.out.gain.value = v; }
+const sfxEnv = (g, t, a, peak, dec) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec); };
+function sfxNoise(buf, t, dur){ const s = SFX.ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = 0.8 + Math.random()*0.4; s.start(t, Math.random()*0.5, dur); return s; }
+function sfxReady(amt){
+  if (!SFX.ctx || SFX.vol <= 0 || amt <= 0.02) return false;
+  if (SFX.ctx.state === 'suspended') SFX.ctx.resume();
+  const now = performance.now(); if (now - SFX.last < 55) return false;   // a flurry of hits = one sound
+  SFX.last = now; return true;
+}
+// blade on blade: electric zap + crackle + distorted plasma snap + buzzing tail + thump
+function sfxClash(amt = 1){
+  if (!sfxReady(amt)) return;
+  const C = SFX.ctx, t = C.currentTime + 0.005, a = clamp(amt, 0.15, 1), O = SFX.out;
+  const bp = C.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 2.5;
+  bp.frequency.setValueAtTime(5200, t); bp.frequency.exponentialRampToValueAtTime(900, t + 0.3);
+  const g1 = C.createGain(); sfxEnv(g1, t, 0.003, 0.9*a, 0.32); sfxNoise(SFX.noise, t, 0.4).connect(bp).connect(g1).connect(O);
+  const hp = C.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1500;
+  const g2 = C.createGain(); sfxEnv(g2, t, 0.002, 0.9*a, 0.5); sfxNoise(SFX.crackle, t, 0.55).connect(hp).connect(g2).connect(O);
+  const o = C.createOscillator(); o.type = 'sawtooth';
+  o.frequency.setValueAtTime(1300 + Math.random()*500, t); o.frequency.exponentialRampToValueAtTime(130, t + 0.18);
+  const ws = C.createWaveShaper(); ws.curve = SFX.dist; const g3 = C.createGain(); sfxEnv(g3, t, 0.002, 0.3*a, 0.2);
+  o.connect(ws).connect(g3).connect(O); o.start(t); o.stop(t + 0.25);
+  for (const f of [92, 95.5]){
+    const h = C.createOscillator(); h.type = 'sawtooth'; h.frequency.value = f;
+    const lp = C.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(2200, t); lp.frequency.exponentialRampToValueAtTime(180, t + 0.55);
+    const g = C.createGain(); sfxEnv(g, t, 0.01, 0.22*a, 0.6); h.connect(lp).connect(g).connect(O); h.start(t); h.stop(t + 0.7);
+  }
+  const th = C.createOscillator(); th.type = 'sine'; th.frequency.setValueAtTime(130, t); th.frequency.exponentialRampToValueAtTime(45, t + 0.15);
+  const g5 = C.createGain(); sfxEnv(g5, t, 0.002, 0.55*a, 0.18); th.connect(g5).connect(O); th.start(t); th.stop(t + 0.25);
+}
+// blade through a body: hissing, flickering plasma burn
+function sfxCut(amt = 1){
+  if (!sfxReady(amt)) return;
+  const C = SFX.ctx, t = C.currentTime + 0.005, a = clamp(amt, 0.15, 1), O = SFX.out;
+  const hp = C.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2600;
+  const trem = C.createGain(), lfo = C.createOscillator(), lfoG = C.createGain();
+  lfo.frequency.value = 30 + Math.random()*15; lfoG.gain.value = 0.5; trem.gain.value = 0.5; lfo.connect(lfoG).connect(trem.gain); lfo.start(t); lfo.stop(t + 0.7);
+  const g1 = C.createGain(); sfxEnv(g1, t, 0.004, 0.8*a, 0.6); sfxNoise(SFX.noise, t, 0.7).connect(hp).connect(trem).connect(g1).connect(O);
+  const g2 = C.createGain(); sfxEnv(g2, t, 0.002, 0.7*a, 0.4); sfxNoise(SFX.crackle, t, 0.45).connect(g2).connect(O);
+  const o = C.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(75, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.4);
+  const lp = C.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 500;
+  const g3 = C.createGain(); sfxEnv(g3, t, 0.01, 0.35*a, 0.4); o.connect(lp).connect(g3).connect(O); o.start(t); o.stop(t + 0.5);
+}
 
 function computePose(F){
   const B = basisOf(F), o = F.pos, L = l => toWorld(B, o, l), p = F.pose;
@@ -678,9 +741,9 @@ function recenterPhone(fromPhone){
   if (!fromPhone && phoneConn && phoneConn.open) phoneConn.send({t:'recal'});   // phone resets its walking direction too
 }
 let lastBuzz = 0;
-function buzzPhone(ms){
+function buzzPhone(ms, kind, amt){
   const now = performance.now();
-  if (phoneConn && phoneConn.open && now - lastBuzz > 90){ lastBuzz = now; phoneConn.send({t:'buzz', ms}); }
+  if (phoneConn && phoneConn.open && now - lastBuzz > 70){ lastBuzz = now; phoneConn.send({t:'buzz', ms, kind, amt: amt === undefined ? 1 : Math.round(amt*100)/100}); }
 }
 
 // =====================================================================================
@@ -892,7 +955,12 @@ function handleEvent(e){
       const v = new THREE.Vector3(Math.random()-0.5, Math.random()-0.3, Math.random()-0.5).normalize().multiplyScalar(0.6 + Math.random()*3);
       particles.push({x:e.p[0], y:e.p[1], z:e.p[2], v, life:0.25 + Math.random()*0.5, c:Math.random() < 0.4 ? new THREE.Color(1,1,1) : col});
     }
-    if (e.f === -1 || e.f === myIdx()) buzzPhone(e.f === -1 ? 25 : 60);
+    // sound: louder for bigger hits and when it happens near you
+    const amt = clamp(e.n/24, 0.15, 1), d = Math.hypot(e.p[0] - camera.position.x, e.p[1] - camera.position.y, e.p[2] - camera.position.z);
+    const near = clamp(2.2/(0.6 + d), 0.25, 1);
+    if (e.f === -1){ sfxClash(amt*near); buzzPhone(35, 'clash', amt); }               // blades touched
+    else if (e.f === myIdx()){ sfxCut(amt); buzzPhone(130, 'hurt', amt); }          // you got cut
+    else if (e.f >= 0){ sfxCut(amt*near); buzzPhone(60, 'hit', amt); }               // you cut them
   }
 }
 
@@ -1186,6 +1254,13 @@ leftyEl.onchange = () => {
 };
 const tsEl = document.getElementById('ts'), tsv = document.getElementById('tsv');
 tsEl.oninput = () => { timeScale = +tsEl.value; tsv.textContent = timeScale.toFixed(2) + '×'; };
+{ const volEl = document.getElementById('vol'), volv = document.getElementById('volv'), sv = store.get('saber.vol');
+  sfxVolume(sv === null ? 0.7 : clamp(+sv || 0, 0, 1));
+  const show = () => volv.textContent = Math.round(SFX.vol*100) + '%';
+  volEl.value = SFX.vol; show();
+  volEl.oninput = () => { sfxInit(); sfxVolume(+volEl.value); store.set('saber.vol', SFX.vol); show(); sfxClash(0.6); }; }
+// sound can only start after a click/tap/key
+addEventListener('pointerdown', sfxInit); addEventListener('keydown', sfxInit);
 for (const el of document.querySelectorAll('#ui button')) el.addEventListener('keydown', e => e.preventDefault());
 
 // How to hold the phone: top view + view from behind the player. Mirrored for left-handers.
@@ -1224,7 +1299,7 @@ function holdDiagram(left){
 // and is mirrored to the PC so it can be copied from there too.
 const CAL_DEFAULTS = {v:3, range:80, reachL:50, reachR:30, reachU:35, reachD:35, rot:0, invX:false, invY:false, dead:6, curve:1, smooth:30,
   frame:'joy', center:'touch', release:'spring', auto:100, padX:72, padY:55,
-  moveMode:'off', moveGain:100, moveDead:12, steps:true, stepThresh:15, crouchGain:100, swingGate:150, camGain:100, fingerFull:'forward', fingerMin:25, fingerRot:'0', fingerFlip:false, fingerSteer:100, fingerUseMap:true};
+  moveMode:'off', moveGain:100, moveDead:12, steps:true, stepThresh:15, crouchGain:100, swingGate:150, camGain:100, fingerFull:'forward', fingerMin:25, fingerRot:'0', fingerFlip:false, fingerSteer:100, fingerUseMap:true, haptics:true, phoneSound:80};
 const CAL_FIELDS = [
   ['range',  'Thumb travel for full movement', 30, 200, 5, 'px', 'How far your thumb slides to reach the max hand movement.'],
   ['reachL', 'Hand reach: thumb left',  0, 80, 1, 'cm', 'How far your hand (the saber pivot) moves at full thumb travel in each direction.'],
@@ -1243,6 +1318,9 @@ const CAL_FIELDS = [
   ['auto',   'Automatic reach from tilt', 0, 100, 5, '%', 'The hand also moves on its own based on where the blade points. 0 = thumb only.'],
   ['padX',   'Pad position across the screen', 10, 90, 1, '%', 'Mirrored automatically in left-handed mode.'],
   ['padY',   'Pad position down the screen', 10, 90, 1, '%', ''],
+  ['_fxHdr', 'Feel and sound', 'header', 'When sabers touch or cut, the phone vibrates and plays the hit sound.'],
+  ['haptics', 'Vibrate on hits', 'check'],
+  ['phoneSound', 'Phone hit sound volume', 0, 100, 5, '%', 'iPhone: the sound plays even with the silent switch on. 0 = no sound on the phone.'],
   ['_moveHdr', 'Moving around (experimental)', 'header', 'Walk and crouch in real life to move your character. Phones cannot track position exactly, so this guesses from motion. Watch the live readout at the bottom of the pad screen.'],
   ['moveMode', 'Movement source', 'select', [['off','Off (keyboard WASD only)'],['finger','Finger joystick: finger on a back camera walks, lift it to stop'],['motion','Motion sensors: steps + body shifts + crouch'],['camera','Camera: watch the room slide past (rear camera)'],['both','Both: camera for direction, motion sensors for steps']]],
   ['moveGain', 'Walk sensitivity', 20, 300, 10, '%', 'How strongly your real movement moves the character.'],
@@ -1299,12 +1377,29 @@ function sanitizeCal(obj){
   }
   return out;
 }
+// Phone vibration. Android: the vibrate API. iPhone has no vibrate API for web pages, but Safari
+// (iOS 18+) gives a haptic tick when a switch-style checkbox is toggled, so we toggle a hidden one.
+let hapticEl = null;
+function iosTick(){
+  if (!hapticEl){
+    hapticEl = document.createElement('label'); hapticEl.setAttribute('aria-hidden', 'true');
+    hapticEl.style.cssText = 'position:fixed;left:-100px;top:0;width:1px;height:1px;overflow:hidden;opacity:0';
+    const inp = document.createElement('input'); inp.type = 'checkbox'; inp.setAttribute('switch', ''); hapticEl.appendChild(inp);
+    document.body.appendChild(hapticEl);
+  }
+  hapticEl.click();
+}
+function haptic(ms){
+  if (navigator.vibrate){ navigator.vibrate(ms); return; }
+  const ticks = ms >= 100 ? 3 : ms >= 50 ? 2 : 1;           // longer buzz = a few quick ticks
+  for (let i = 0; i < ticks; i++) setTimeout(iosTick, i*45);
+}
 async function copyText(text, fallbackEl){
   try { await navigator.clipboard.writeText(text); return true; }
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13h (big arena)';
+const BUILD = 'build 2026-12-13i (sound + haptics)';
 function phoneMain(code){
   document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;right:6px;bottom:4px;font:11px system-ui;color:#55657d;pointer-events:none">${BUILD}</div>`);
   ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');
@@ -1834,6 +1929,7 @@ function phoneMain(code){
   // ---- connect --------------------------------------------------------------------------
   const onOri = e => { if (e.alpha === null) return; got = true; ori = {a:e.alpha, b:e.beta, g:e.gamma}; if (!mover.haveBasis) recenterMove(); };
   document.getElementById('pGo').onclick = async () => {
+    sfxInit();   // must happen right in the tap, before anything waits
     try {
       if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'){
         const r = await DeviceOrientationEvent.requestPermission();
@@ -1858,7 +1954,10 @@ function phoneMain(code){
         diag.style.display = 'none';
       });
       pc.on('data', d => {
-        if (d.t === 'buzz' && navigator.vibrate) navigator.vibrate(d.ms);
+        if (d.t === 'buzz'){
+          if (cal.haptics) haptic(d.ms);
+          if (d.kind && cal.phoneSound > 0){ sfxVolume(cal.phoneSound/100); const a = clamp(+d.amt || 1, 0, 1); if (d.kind === 'clash') sfxClash(a); else sfxCut(a); }
+        }
         else if (d.t === 'hand'){ left = d.left; diag.innerHTML = holdDiagram(left); recenterMove(); }
         else if (d.t === 'recal'){ recenterMove(); flash('Recentered'); }
       });
