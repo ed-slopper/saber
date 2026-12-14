@@ -176,7 +176,22 @@ const BLADE = 0.95, HEAD_R = 0.11, BRAIN_R = 0.07, HEART_R = 0.055;
 const UA = 0.30, FA = 0.28, TH = 0.45, SH = 0.45;
 const REACH = UA + FA - 0.01;
 const MAX_SUB = 1/240, GRAV = 9.8;
-const ARENA = 10.0;          // arena radius (m)
+let ARENA = 10.0;            // walkable radius (m); grows to the platform's edge once the arena model loads
+// ---- ground height: flat (0) until the arena model loads, then a height map of its platform top ----
+// Off the platform the ground is far below, so anything knocked over the edge falls into the void.
+let HM = null;   // {x0, z0, cell, nx, nz, h: Float32Array (NaN = no floor)}
+const VOID_Y = -60;
+function groundAt(x, z){
+  if (!HM) return 0;
+  const fx = (x - HM.x0)/HM.cell, fz = (z - HM.z0)/HM.cell, i = Math.floor(fx), j = Math.floor(fz);
+  if (i < 0 || j < 0 || i >= HM.nx - 1 || j >= HM.nz - 1) return VOID_Y;
+  const g = (a, b) => HM.h[b*HM.nx + a], h00 = g(i, j), h10 = g(i+1, j), h01 = g(i, j+1), h11 = g(i+1, j+1);
+  if (isNaN(h00) || isNaN(h10) || isNaN(h01) || isNaN(h11)){   // at the very edge: use what's there, else the void
+    const ok = [h00, h10, h01, h11].filter(v => !isNaN(v)); return ok.length >= 3 ? Math.max(...ok) : VOID_Y;
+  }
+  const u = fx - i, v = fz - j;
+  return (h00*(1-u) + h10*u)*(1-v) + (h01*(1-u) + h11*u)*v;
+}
 const PEERCFG = {host:'0.peerjs.com', port:443, secure:true, path:'/', debug:1};
 // joints: 0 head,1 neck,2 chest,3 pelvis,4 shR,5 elR,6 handR,7 shL,8 elL,9 handL,10 hipR,11 knR,12 ftR,13 hipL,14 knL,15 ftL
 const BASE_STICKS = [[3,2,'lowerTorso'],[2,1,'upperTorso'],[1,0,'neck'],
@@ -210,6 +225,7 @@ function toLocal(B, o, w){ const d = sub(w, o); return V(dot(d,B.r), dot(d,B.u),
 
 // foe: index of the fighter this one faces. guardCtrl: fixed saber pose for practice dummies.
 function makeFighter(idx, pos, name, color, foe, fwd, guardCtrl){
+  pos = V(pos.x, groundAt(pos.x, pos.z), pos.z);
   const F = {idx, pos, fwd: fwd || V(0,0,idx?1:-1), foe, name, color, alive:true, pts:[], sticks:[], pose:[], legsUp:2,
     heart:{a:2, b:1, t:0.55}, wounds:[], headCool:0, death:'', dummy: guardCtrl || null,
     saber:{h:V(), v:V(), d:V(0,1,0), dv:V(), held:true, on:true, hand:6, free:null, dropT:0}};
@@ -541,7 +557,9 @@ function updateSaber(F, c, dt){
 function verlet(p, dt, ratio, floor=0.02){
   const vx=(p.x-p.px)*ratio*0.997, vy=(p.y-p.py)*ratio*0.997, vz=(p.z-p.pz)*ratio*0.997;
   p.px=p.x; p.py=p.y; p.pz=p.z; p.x+=vx; p.y+=vy-GRAV*dt*dt; p.z+=vz;
-  if (p.y < floor){ p.y = floor; p.px = p.x-(p.x-p.px)*0.5; p.pz = p.z-(p.z-p.pz)*0.5; p.py = p.y; }
+  floor += groundAt(p.x, p.z);
+  if (p.y < VOID_Y + 5){ p.y = p.py = VOID_Y + 5; p.px = p.x; p.pz = p.z; }   // fell off the platform: stop far below
+  else if (p.y < floor && p.py >= floor - 0.6){ p.y = floor; p.px = p.x-(p.x-p.px)*0.5; p.pz = p.z-(p.z-p.pz)*0.5; p.py = p.y; }
 }
 
 // -------------------------------------------------------------------------------------
@@ -757,6 +775,7 @@ function step(dt, ctrls, moves, sabScale){
     let dir = add(mul(B.f, mv.f), mul(B.r, mv.s)); if (len(dir) > 1) dir = norm(dir);
     F.pos = add(F.pos, mul(dir, sp*dt));
     const rr = Math.hypot(F.pos.x, F.pos.z); if (rr > ARENA){ F.pos.x *= ARENA/rr; F.pos.z *= ARENA/rr; }
+    { const gy = groundAt(F.pos.x, F.pos.z); F.pos.y += (gy - F.pos.y)*Math.min(1, dt*14); }   // follow the floor (steps up and down smoothly)
   }
   // keep standing bodies from overlapping (dummies are planted and don't get pushed)
   for (let i = 0; i < N; i++) for (let j = i+1; j < N; j++){
@@ -1236,10 +1255,11 @@ scene.add(new THREE.HemisphereLight(0x8899bb, 0x101015, 0.9));
 const sun = new THREE.DirectionalLight(0xffffff, 0.5); sun.position.set(2,5,3); scene.add(sun);
 const floor = new THREE.Mesh(new THREE.CircleGeometry(ARENA + 9, 96), new THREE.MeshStandardMaterial({color:0x0e131c, roughness:1}));
 floor.rotation.x = -Math.PI/2; scene.add(floor);
-const grid = new THREE.PolarGridHelper(ARENA, 24, 20, 96, 0x1c2a40, 0x15202f); grid.position.y = 0.002; scene.add(grid);
+const OLD_ARENA = [floor];
+const grid = new THREE.PolarGridHelper(ARENA, 24, 20, 96, 0x1c2a40, 0x15202f); grid.position.y = 0.002; scene.add(grid); OLD_ARENA.push(grid);
 // glowing edge of the arena
 { const ring = new THREE.Mesh(new THREE.RingGeometry(ARENA - 0.04, ARENA + 0.04, 128), new THREE.MeshBasicMaterial({color:0x2f6fb0, side:THREE.DoubleSide}));
-  ring.rotation.x = -Math.PI/2; ring.position.y = 0.004; scene.add(ring); }
+  ring.rotation.x = -Math.PI/2; ring.position.y = 0.004; scene.add(ring); OLD_ARENA.push(ring); }
 // big laser pillars outside the arena, so you can see yourself moving. They ignore the fog so they glow from anywhere.
 const PILLAR_COLORS = [0x38b6ff, 0xff3b4e, 0x9b5cff, 0x3dffa0];
 for (let i = 0; i < 16; i++){
@@ -1250,8 +1270,8 @@ for (let i = 0; i < 16; i++){
   const halo = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, h, 16, 1, true), new THREE.MeshBasicMaterial({color:col, transparent:true, opacity:0.12, blending:THREE.AdditiveBlending, depthWrite:false, fog:false}));
   const base = new THREE.Mesh(new THREE.CircleGeometry(1.3, 32), new THREE.MeshBasicMaterial({color:col, transparent:true, opacity:0.25, blending:THREE.AdditiveBlending, depthWrite:false}));
   base.rotation.x = -Math.PI/2; base.position.set(x, 0.006, z);
-  for (const m of [core, glow, halo]){ m.position.set(x, h/2, z); scene.add(m); }
-  scene.add(base);
+  for (const m of [core, glow, halo]){ m.position.set(x, h/2, z); scene.add(m); OLD_ARENA.push(m); }
+  scene.add(base); OLD_ARENA.push(base);
 }
 
 const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 10, 1);
@@ -1334,7 +1354,7 @@ function simCape(cape, Pv, fwd, now){
         const ab = sub(b, a), t = clamp(dot(sub(q, a), ab)/(dot(ab, ab) || 1), 0, 1), c = add(a, mul(ab, t)), d = sub(q, c), dl = len(d);
         if (dl < rad){ const n = dl > 1e-5 ? mul(d, 1/dl) : mul(fwd, -1); q.x = c.x + n.x*rad; q.y = c.y + n.y*rad; q.z = c.z + n.z*rad; }
       }
-      if (q.y < 0.015) q.y = 0.015;
+      { const gy = groundAt(q.x, q.z) + 0.015; if (q.y < gy && q.y > gy - 0.5) q.y = gy; }
     }
   }
 }
@@ -1437,7 +1457,7 @@ const stainObj = new THREE.Object3D();
 let stainNext = 0, stainCount = 0, drops = [], chunks = [], goreClock = 0;
 const stumpSeen = new Map();        // when each cut end first appeared (for dripping and the fading burn)
 function addStain(x, z, r){
-  stainObj.position.set(x, 0.004, z); stainObj.rotation.set(0, Math.random()*6.3, 0); stainObj.scale.set(r*(0.6 + Math.random()*0.8), 1, r); stainObj.updateMatrix();
+  stainObj.position.set(x, groundAt(x, z) + 0.006, z); stainObj.rotation.set(0, Math.random()*6.3, 0); stainObj.scale.set(r*(0.6 + Math.random()*0.8), 1, r); stainObj.updateMatrix();
   stainMesh.setMatrixAt(stainNext, stainObj.matrix); stainMesh.instanceMatrix.needsUpdate = true;
   stainNext = (stainNext + 1) % STAINMAX; stainCount = Math.min(STAINMAX, stainCount + 1); stainMesh.count = stainCount;
 }
@@ -1475,8 +1495,9 @@ function goreUpdate(gdt, S){
   const g = GRAV*gdt;
   drops = drops.filter(d => {
     d.vy -= g; d.x += d.vx*gdt; d.y += d.vy*gdt; d.z += d.vz*gdt;
-    if (d.y > 0.005) return true;
-    if (Math.hypot(d.x, d.z) < ARENA + 8) addStain(d.x, d.z, d.big ? 0.025 + Math.random()*0.045 : 0.01 + Math.random()*0.018);
+    const gy = groundAt(d.x, d.z);
+    if (d.y > gy + 0.005) return gy > VOID_Y || d.y > VOID_Y + 5;
+    if (gy > VOID_Y) addStain(d.x, d.z, d.big ? 0.025 + Math.random()*0.045 : 0.01 + Math.random()*0.018);
     return false;
   });
   const pa = bloodGeo.attributes.position.array; pa.fill(0);
@@ -1487,8 +1508,10 @@ function goreUpdate(gdt, S){
     const p = c.m.position;
     c.vy -= g; p.x += c.vx*gdt; p.y += c.vy*gdt; p.z += c.vz*gdt; c.m.rotation.x += c.wx*gdt; c.m.rotation.z += c.wz*gdt;
     if (c.trail && Math.random() < gdt*12) drip(p.x, p.y, p.z);
-    if (p.y < c.s*0.5){
-      p.y = c.s*0.5; c.vy *= -0.25; c.vx *= 0.55; c.vz *= 0.55; c.wx *= 0.5; c.wz *= 0.5;
+    const cg = groundAt(p.x, p.z);
+    if (cg <= VOID_Y && p.y < VOID_Y + 5){ c.rest = true; continue; }
+    if (p.y < cg + c.s*0.5 && p.y > cg - 0.4){
+      p.y = cg + c.s*0.5; c.vy *= -0.25; c.vx *= 0.55; c.vz *= 0.55; c.wx *= 0.5; c.wz *= 0.5;
       if (Math.abs(c.vy) < 0.25 && Math.hypot(c.vx, c.vz) < 0.12){ c.rest = true; addStain(p.x, p.z, c.s*1.6); }
     }
   }
@@ -1740,7 +1763,7 @@ function updateEffects(S, rdt){
   pa.fill(0); ca.fill(0);
   particles.forEach((p, k) => {
     p.v.y -= 9.8*gdt; p.x += p.v.x*gdt; p.y += p.v.y*gdt; p.z += p.v.z*gdt;
-    if (p.y < 0){ p.y = 0; p.v.y *= -0.3; }
+    { const gy = groundAt(p.x, p.z); if (p.y < gy && p.y > gy - 0.4){ p.y = gy; p.v.y *= -0.3; } }
     pa[k*3]=p.x; pa[k*3+1]=p.y; pa[k*3+2]=p.z;
     const f = Math.min(1, p.life*3); ca[k*3]=p.c.r*f; ca[k*3+1]=p.c.g*f; ca[k*3+2]=p.c.b*f;
   });
@@ -2212,7 +2235,7 @@ function crNextBox(){
   const me = fighters[0], dir = CR_DIRS[CR.boxes[CR.box]].v;
   let p = add(me.pos, mul(dir, 2.6));
   const r = Math.hypot(p.x, p.z), lim = ARENA - 1.5; if (r > lim){ p.x *= lim/r; p.z *= lim/r; }
-  CR.boxPos = V(p.x, 1.0, p.z); CR.boxT = performance.now() + CR_GAP; CR.onSince = 0;
+  CR.boxPos = V(p.x, groundAt(p.x, p.z) + 1.0, p.z); CR.boxT = performance.now() + CR_GAP; CR.onSince = 0;
   crBox.position.set(p.x, 1.0, p.z); crBox.visible = true;
 }
 function crAbort(){
@@ -2246,7 +2269,7 @@ function crUpdate(now, rdt, mv){
   }
   // walking to the boxes
   const id = CR.boxes[CR.box], fj = usingPhone() ? phone.fj : null, on = !!(fj && fj[4]);
-  crBox.rotation.y += rdt*1.2; crBox.position.y = 1.0 + Math.sin(now/400)*0.08;
+  crBox.rotation.y += rdt*1.2; crBox.position.y = CR.boxPos.y + Math.sin(now/400)*0.08;
   const to = sub(CR.boxPos, me.pos); to.y = 0;
   const dist = len(to), bt = (now - CR.boxT)/1000;
   // settle: the finger must be on for CR_SETTLE ms (counted after the gap) before it records or walks you
@@ -2456,7 +2479,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14a (mic meter fix 2)';
+const BUILD = 'build 2026-12-14b (arena model)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
@@ -3188,9 +3211,95 @@ function phoneMain(code){
 // Boot
 // =====================================================================================
 const hash = new URLSearchParams(location.hash.slice(1));
+// =====================================================================================
+// The arena: a 3D model (arena-model/), scaled so its length is 30× a fighter's height.
+// Its platform top becomes the ground (height map), and its edge the edge of the arena.
+// =====================================================================================
+const ARENA_DIR = 'arena-model/', ARENA_OBJ = ARENA_DIR + '3d_6701bbb4626244b98962fe22_1790052529116.obj';
+const FIGHTER_H = 0.86 + 0.7 + HEAD_R;      // standing height, feet to top of head (m)
+async function loadArena(){
+  try {
+    const txt = await (await fetch(ARENA_OBJ)).text();
+    const v = [], t = [], n = [], idx = [];
+    for (const line of txt.split('\n')){
+      const c0 = line.charCodeAt(0), c1 = line.charCodeAt(1);
+      if (c0 === 118){ const p = line.trim().split(/\s+/); if (c1 === 32) v.push(+p[1], +p[2], +p[3]); else if (c1 === 116) t.push(+p[1], +p[2]); else if (c1 === 110) n.push(+p[1], +p[2], +p[3]); }
+      else if (c0 === 102){ const p = line.trim().split(/\s+/); const a = parseInt(p[1]) - 1; for (let k = 2; k < p.length - 1; k++) idx.push(a, parseInt(p[k]) - 1, parseInt(p[k + 1]) - 1); }
+    }
+    // size: its longest horizontal side = 30 fighters tall
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < v.length; i += 3){ x0 = Math.min(x0, v[i]); x1 = Math.max(x1, v[i]); z0 = Math.min(z0, v[i+2]); z1 = Math.max(z1, v[i+2]); }
+    const k = FIGHTER_H*30/Math.max(x1 - x0, z1 - z0), cx = (x0 + x1)/2, cz = (z0 + z1)/2;
+    for (let i = 0; i < v.length; i += 3){ v[i] = (v[i] - cx)*k; v[i+1] *= k; v[i+2] = (v[i+2] - cz)*k; }
+    // height map of the walkable top: highest surface under each spot, ignoring anything well above
+    // the middle of the platform (spires etc.), so you walk on the floor, not on top of the decorations
+    const cell = 0.35, half = Math.max(x1 - x0, z1 - z0)*k/2 + cell, nx = Math.ceil(half*2/cell) + 1;
+    const h = new Float32Array(nx*nx).fill(NaN);
+    const topNear = (px, pz) => {   // height of the surface at the centre, from the triangles there
+      let best = -Infinity;
+      for (let f = 0; f < idx.length; f += 3){
+        const a = idx[f]*3, b = idx[f+1]*3, c = idx[f+2]*3;
+        const y = triY(v, a, b, c, px, pz); if (y !== null && y > best) best = y;
+      }
+      return best;
+    };
+    const cy = topNear(0, 0), cap = cy + 2.2;
+    for (let f = 0; f < idx.length; f += 3){
+      const a = idx[f]*3, b = idx[f+1]*3, c = idx[f+2]*3;
+      const minx = Math.min(v[a], v[b], v[c]), maxx = Math.max(v[a], v[b], v[c]), minz = Math.min(v[a+2], v[b+2], v[c+2]), maxz = Math.max(v[a+2], v[b+2], v[c+2]);
+      for (let i = Math.max(0, Math.ceil((minx + half)/cell)); i <= Math.min(nx - 1, Math.floor((maxx + half)/cell)); i++)
+        for (let j = Math.max(0, Math.ceil((minz + half)/cell)); j <= Math.min(nx - 1, Math.floor((maxz + half)/cell)); j++){
+          const y = triY(v, a, b, c, i*cell - half, j*cell - half);
+          if (y !== null && y <= cap && !(h[j*nx + i] >= y)) h[j*nx + i] = y;
+        }
+    }
+    // the floor height at the centre becomes 0
+    for (let i = 0; i < v.length; i += 3) v[i+1] -= cy;
+    for (let i = 0; i < h.length; i++) if (!isNaN(h[i])) h[i] -= cy;
+    // a spot only counts as floor if it isn't far below the platform top (that's the tower underneath)
+    for (let i = 0; i < h.length; i++) if (h[i] < -3) h[i] = NaN;
+    HM = {x0:-half, z0:-half, cell, nx, nz:nx, h};
+    // walkable radius: out to where the platform still has floor all the way round, minus a margin
+    let edge = 0;
+    for (let r = 1; r < half; r += 0.25){
+      let ok = true; for (let a = 0; a < 64 && ok; a++){ const g = groundAt(Math.cos(a/64*6.283)*r, Math.sin(a/64*6.283)*r); if (g <= VOID_Y) ok = false; }
+      if (!ok) break; edge = r;
+    }
+    ARENA = Math.max(6, edge - 1.2);
+    // the mesh
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+    if (t.length/2 === v.length/3) g.setAttribute('uv', new THREE.Float32BufferAttribute(t, 2));
+    if (n.length === v.length) g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); else g.computeVertexNormals();
+    g.setIndex(idx);
+    const tl = new THREE.TextureLoader(), tex = f => { const x = tl.load(ARENA_DIR + f); x.anisotropy = 8; return x; };
+    const map = tex('arena-color.jpg'); map.encoding = THREE.sRGBEncoding;
+    const metal = tex('arena-metal.jpg');
+    const mat = new THREE.MeshStandardMaterial({map, emissiveMap:tex('emissiveMap1.png'), emissive:0xffffff, metalnessMap:metal, roughnessMap:metal, normalMap:tex('arena-normal.jpg')});
+    const mesh = new THREE.Mesh(g, mat); scene.add(mesh);
+    OLD_ARENA.forEach(m => m.visible = false);
+    // the model's surfaces are dark metal: light it up so the platform (and the fighters) read clearly
+    scene.add(new THREE.HemisphereLight(0xb8c8e8, 0x202430, 1.1));
+    const key = new THREE.DirectionalLight(0xdfe8ff, 0.9); key.position.set(-30, 40, 20); scene.add(key);
+    const rim = new THREE.DirectionalLight(0x7fd8ff, 0.5); rim.position.set(25, 18, -30); scene.add(rim);
+    // a big space needs to be seen further
+    scene.fog.near = 30; scene.fog.far = 150; camera.far = 400; camera.updateProjectionMatrix();
+    // put everyone on the new floor
+    for (const F of fighters){ const gy = groundAt(F.pos.x, F.pos.z), dy = gy - F.pos.y; F.pos.y = gy; for (const p of F.pts){ p.y += dy; p.py += dy; } }
+    window.__arena = {k, edge, cy, mesh};
+  } catch(e){ console.warn('arena model failed to load, keeping the flat arena', e); }
+}
+// height of triangle (a,b,c) above (px,pz), or null if (px,pz) is outside it seen from above
+function triY(v, a, b, c, px, pz){
+  const x1 = v[a], z1 = v[a+2], x2 = v[b], z2 = v[b+2], x3 = v[c], z3 = v[c+2];
+  const d = (z2 - z3)*(x1 - x3) + (x3 - x2)*(z1 - z3); if (Math.abs(d) < 1e-12) return null;
+  const l1 = ((z2 - z3)*(px - x3) + (x3 - x2)*(pz - z3))/d, l2 = ((z3 - z1)*(px - x3) + (x1 - x3)*(pz - z3))/d, l3 = 1 - l1 - l2;
+  if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) return null;
+  return l1*v[a+1] + l2*v[b+1] + l3*v[c+1];
+}
 if (hash.get('phone')) phoneMain(hash.get('phone').toUpperCase());
 else {
-  resize(); resetRound(); initPeer();
+  resize(); resetRound(); initPeer(); loadArena();
   if (hash.get('join')) joinGame(hash.get('join'));
   requestAnimationFrame(frame);
 }

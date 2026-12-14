@@ -1,2 +1,7 @@
 .claude/
 New Text Document.txt
+
+# arena model: the game uses the smaller JPEG copies (arena-*.jpg); these big originals stay local
+arena-model/material8.png
+arena-model/metalnessMap1.png
+arena-model/normalMap1.png
