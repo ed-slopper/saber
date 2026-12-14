@@ -232,13 +232,20 @@ function computePose(F){
   let py = 0.86;
   if (F.legsUp === 1) py = 0.74 + Math.sin(gameTime*10)*0.03;
   else if (F.legsUp === 0) py = 0.14;
-  p[3] = L(V(0,py,0)); p[2] = L(V(0,py+0.25,0.01)); p[1] = L(V(0,py+0.5,0.02)); p[0] = L(V(0,py+0.7,0.04));
-  p[4] = L(V(0.18,py+0.47,0)); p[7] = L(V(-0.18,py+0.47,0));
+  // Reaching across the body: twist the shoulders (saber-side shoulder comes forward) and lean the
+  // upper body toward the hand, so the arm can actually get there.
+  const s = F.saber, side = s.hand === 6 ? 1 : -1;
+  let cross = 0;
+  if (s.held){ const hl = toLocal(B, o, s.h); cross = clamp((0.1 - side*hl.x)/0.45, 0, 1); }
+  F.twist = (F.twist || 0) + (cross - (F.twist || 0))*0.08;
+  F.anchor = L(V(0, py+0.5, 0.02));   // un-leaned shoulder centre: controls are measured from here
+  const tw = F.twist, th = tw*0.8, lean = -side*tw*0.13, cT = Math.cos(th), sT = Math.sin(th);
+  p[3] = L(V(0,py,0)); p[2] = L(V(lean*0.5,py+0.25,0.01+tw*0.03)); p[1] = L(V(lean,py+0.5,0.02+tw*0.06)); p[0] = L(V(lean*1.1,py+0.7,0.04+tw*0.06));
+  p[4] = L(V(lean + 0.18*cT, py+0.47, 0.06*tw + side*0.18*sT)); p[7] = L(V(lean - 0.18*cT, py+0.47, 0.06*tw - side*0.18*sT));
   p[10] = L(V(0.1,py-0.03,0)); p[13] = L(V(-0.1,py-0.03,0));
   const fwdPole = B.f;
   let k = ik(p[10], L(V(0.14,0,0.2)), TH, SH, fwdPole); p[11]=k.m; p[12]=k.e;
   k = ik(p[13], L(V(-0.14,0,-0.15)), TH, SH, fwdPole); p[14]=k.m; p[15]=k.e;
-  const s = F.saber;
   const hR = (s.held && s.hand===6) ? s.h : L(V(0.24, py+0.12, 0.12));
   const hL = (s.held && s.hand===9) ? s.h : L(V(-0.24, py+0.12, 0.12));
   k = ik(p[4], hR, UA, FA, add(mul(B.r,0.6), mul(B.u,-1))); p[5]=k.m; p[6]=k.e;
@@ -309,7 +316,7 @@ function updateSaber(F, c, dt){
       const want = cc.lh ? 9 : 6;
       if (want !== s.hand && F.pts[6].ctl && F.pts[9].ctl) s.hand = want;
     }
-    let th = toWorld(B, F.pose[1], cc.h);
+    let th = toWorld(B, F.anchor || F.pose[1], cc.h);
     const sh = F.pose[s.hand === 6 ? 4 : 7];
     const off = sub(th, sh); if (len(off) > REACH) th = add(sh, mul(norm(off), REACH));
     const td = norm(toWorld(B, V(), cc.d));
@@ -1095,11 +1102,14 @@ function holdDiagram(left){
 // =====================================================================================
 // Thumb-pad calibration. Lives on the phone (localStorage), is copied/pasted as JSON,
 // and is mirrored to the PC so it can be copied from there too.
-const CAL_DEFAULTS = {v:2, range:80, gain:25, rot:0, invX:false, invY:false, dead:6, curve:1, smooth:30,
+const CAL_DEFAULTS = {v:3, range:80, reachL:50, reachR:30, reachU:35, reachD:35, rot:0, invX:false, invY:false, dead:6, curve:1, smooth:30,
   frame:'joy', center:'touch', release:'spring', auto:100, padX:72, padY:55};
 const CAL_FIELDS = [
   ['range',  'Thumb travel for full movement', 30, 200, 5, 'px', 'How far your thumb slides to reach the max hand movement.'],
-  ['gain',   'Hand movement at full travel', 0, 60, 1, 'cm', 'How far the saber pivot (your hand) moves at full thumb travel.'],
+  ['reachL', 'Hand reach: thumb left',  0, 80, 1, 'cm', 'How far your hand (the saber pivot) moves at full thumb travel in each direction.'],
+  ['reachR', 'Hand reach: thumb right', 0, 80, 1, 'cm', ''],
+  ['reachU', 'Hand reach: thumb up',    0, 80, 1, 'cm', ''],
+  ['reachD', 'Hand reach: thumb down',  0, 80, 1, 'cm', ''],
   ['rot',    'Rotate thumb direction', -180, 180, 15, '°', 'Turn this if sliding one way moves the hand at an angle.'],
   ['invX',   'Flip across (phone left/right)', 'check'],
   ['invY',   'Flip along (phone up/down)', 'check'],
@@ -1114,11 +1124,16 @@ const CAL_FIELDS = [
   ['padY',   'Pad position down the screen', 10, 90, 1, '%', ''],
 ];
 function loadCal(){
-  try {
-    const saved = JSON.parse(store.get('saber.phonecal') || '{}');
-    if (!(saved.v >= 2)) delete saved.frame;   // v1 defaulted to "move with the phone"; joystick is the new default
-    return sanitizeCal({...CAL_DEFAULTS, ...saved});
-  } catch(_){ return {...CAL_DEFAULTS}; }
+  try { return migrateCal(JSON.parse(store.get('saber.phonecal') || '{}')); } catch(_){ return {...CAL_DEFAULTS}; }
+}
+// upgrade calibrations saved/copied by older versions
+function migrateCal(saved){
+  saved = {...saved};
+  if (!(saved.v >= 2)) delete saved.frame;   // v1 defaulted to "move with the phone"; joystick is the new default
+  if (!(saved.v >= 3) && saved.gain !== undefined){ // v2 had one "gain" for every direction
+    saved.reachR = saved.reachU = saved.reachD = saved.gain; saved.reachL = Math.max(50, saved.gain);
+  }
+  return sanitizeCal(saved);
 }
 function sanitizeCal(obj){
   const out = {...CAL_DEFAULTS};
@@ -1171,8 +1186,8 @@ function phoneMain(code){
     m = Math.min(1, m);
     const dz = cal.dead/100;
     m = m <= dz ? 0 : Math.pow((m - dz)/(1 - dz), cal.curve);
-    const g = cal.gain/100;
-    return {x:ux*m*g, y:uy*m*g};
+    const gx = (ux < 0 ? cal.reachL : cal.reachR)/100, gy = (uy > 0 ? cal.reachU : cal.reachD)/100;
+    return {x:ux*m*gx, y:uy*m*gy};
   }
 
   pad.addEventListener('touchstart', e => {
@@ -1229,8 +1244,8 @@ function phoneMain(code){
     c.fillStyle = '#7f8ea3'; c.font = '12px system-ui'; c.textAlign = 'center';
     c.fillText('thumb pad · double-tap = recenter', p.x, p.y + R + 18);
     // current hand offset, drawn in pad space
-    const g = Math.max(0.001, cal.gain/100);
-    const hx = p.x + cur.x/g*R, hy = p.y - cur.y/g*R;
+    const gx = Math.max(0.001, (cur.x < 0 ? cal.reachL : cal.reachR)/100), gy = Math.max(0.001, (cur.y > 0 ? cal.reachU : cal.reachD)/100);
+    const hx = p.x + cur.x/gx*R, hy = p.y - cur.y/gy*R;
     c.fillStyle = '#5fb0ff'; c.beginPath(); c.arc(hx, hy, 9, 0, Math.PI*2); c.fill();
     if (touch.id !== null){ c.strokeStyle = '#ffffff55'; c.beginPath(); c.arc(touch.x, touch.y, 26, 0, Math.PI*2); c.stroke(); }
     if (now - flashT < 900){ c.fillStyle = '#ffb35c'; c.font = 'bold 18px system-ui'; c.fillText(flashMsg, innerWidth/2, innerHeight - 40); }
@@ -1267,7 +1282,7 @@ function phoneMain(code){
     };
     document.getElementById('cReset').onclick = () => { cal = {...CAL_DEFAULTS}; saveCal(); buildPanel(); };
     document.getElementById('cApply').onclick = () => {
-      try { cal = sanitizeCal(JSON.parse(document.getElementById('cTxt').value)); saveCal(); buildPanel(); document.getElementById('cMsg').textContent = 'Applied.'; }
+      try { const pasted = JSON.parse(document.getElementById('cTxt').value); cal = migrateCal(pasted.phone || pasted); saveCal(); buildPanel(); document.getElementById('cMsg').textContent = 'Applied.'; }
       catch(_){ msg("That isn't valid calibration text."); }
     };
   }
