@@ -25,9 +25,6 @@ Click **Use phone as saber** and scan the QR code. On the phone, tap *Connect & 
 - **camera:** the rear camera watches the room slide past and walks your character at a matching speed. This needs camera permission, a lit room and walls with some detail.
 - **both:** the camera sets the direction and the motion sensors count steps.
 
-
-**Arm reach without the thumb (experimental, on by default):** the phone also double-integrates its own acceleration to feel how far your real hand moved since you recentered. Push your hand out and the character's arm stretches out. Reach right or up and the character does too. Recenter with your arm in your relaxed guard. Fast wrist twists are ignored, because they fool the sensor. Small errors build up over time, so the sensed reach slowly settles back to your guard. Tune the scale, drift correction and twist limit under Calibrate, in "Arm reach from sensors". The thumb pad still works on top.
-
 A live readout at the bottom of the phone screen shows what it detects. Tune it under Calibrate, in the "Moving around" section. WASD still works and overrides the phone. X crouches from the keyboard.
 
 **Phones only share motion data with https pages**, so the file has to be hosted somewhere first. Free options:
