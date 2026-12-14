@@ -475,7 +475,9 @@ function bodyStep(F, dt, ratio){
   }
 }
 
-function step(dt, ctrls, moves){
+// sabScale[i]: how fast fighter i's saber runs compared with the game clock. Human players get
+// 1/timeScale, so their saber moves in real time even when the game is slowed down.
+function step(dt, ctrls, moves, sabScale){
   gameTime += dt; stepCount++;
   const ratio = dt/lastSdt; lastSdt = dt;
   const N = fighters.length;
@@ -500,7 +502,7 @@ function step(dt, ctrls, moves){
   const order = [...Array(N).keys()]; if (stepCount%2) order.reverse();
   for (const i of order){
     const F = fighters[i];
-    updateSaber(F, F.alive ? (F.dummy || ctrls[i]) : null, dt);
+    updateSaber(F, F.alive ? (F.dummy || ctrls[i]) : null, dt*((sabScale && sabScale[i]) || 1));
     for (const O of fighters){
     if (O === F) continue;
     if (bladeActive(F) && bladeActive(O)){
@@ -521,7 +523,7 @@ function step(dt, ctrls, moves){
     }
     }
   }
-  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (i !== j) bladeVsBody(fighters[i], fighters[j], prev[i], dt);
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (i !== j) bladeVsBody(fighters[i], fighters[j], prev[i], dt*((sabScale && sabScale[i]) || 1));
 
   for (const F of fighters){
     if (!F.alive) continue;
@@ -1025,13 +1027,15 @@ function frame(now){
     S = latestSnap;
   } else {
     AI.skill = +document.getElementById('aiSkill').value;
-    const gdt = rdt * timeScale, n = Math.max(1, Math.ceil(gdt/MAX_SUB)), sdt = gdt/n;
+    // players' sabers run in real time; enough substeps that a real-time swing still cuts cleanly
+    const gdt = rdt * timeScale, n = Math.max(1, Math.ceil(Math.max(gdt, rdt)/MAX_SUB)), sdt = gdt/n;
+    const humanSab = 1/timeScale, sabScale = role === 'host' ? [humanSab, humanSab] : [humanSab];
     for (let k = 0; k < n; k++){
       let c1, m1;
       if (role === 'host'){ c1 = remote.c; m1 = remote.mv; }
       else if (gameMode === 'practice'){ c1 = null; m1 = null; }
       else { const a = aiThink(fighters[1], fighters[0], sdt); c1 = a.c; m1 = a.mv; }
-      step(sdt, [myC, c1], [mv, m1]);
+      step(sdt, [myC, c1], [mv, m1], sabScale);
     }
     const ev = events.splice(0);
     ev.forEach(handleEvent);
@@ -1284,7 +1288,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-13f (finger off = stop)';
+const BUILD = 'build 2026-12-13g (real-time saber in slow-mo)';
 function phoneMain(code){
   document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;right:6px;bottom:4px;font:11px system-ui;color:#55657d;pointer-events:none">${BUILD}</div>`);
   ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');
