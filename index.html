@@ -369,6 +369,7 @@ function sfxChime(){
 }
 // pain: a synthesized voice. A buzzy vocal-cord source (pitch jumps up then falls, with a shake in it)
 // through the resonances of an open "ah" that closes toward "uh", plus a breathy gasp on top.
+const PAIN_SOUND = false;
 function sfxPain(who, amt = 1){
   if (!SFX.ctx || SFX.ctx.state !== 'running' || SFX.vol <= 0) return;
   const C = SFX.ctx, t = C.currentTime + 0.01, O = SFX.out, a = clamp(amt, 0.15, 1);
@@ -1672,8 +1673,9 @@ function handleEvent(e){
   if (e.k === 'm'){ messages.push({s:e.s, t:performance.now()}); if (messages.length > 5) messages.shift(); }
   else if (e.k === 'bl') spawnGore(e);
   else if (e.k === 'pn'){
-    const d = Math.hypot(e.p[0] - camera.position.x, e.p[1] - camera.position.y, e.p[2] - camera.position.z);
-    sfxPain(e.f, (+e.a || 0.6)*(e.f === myIdx() ? 1 : clamp(2.2/(0.6 + d), 0.3, 1)));
+    // the pain cry is muted (players found it annoying); flip PAIN_SOUND to bring it back
+    if (PAIN_SOUND){ const d = Math.hypot(e.p[0] - camera.position.x, e.p[1] - camera.position.y, e.p[2] - camera.position.z);
+      sfxPain(e.f, (+e.a || 0.6)*(e.f === myIdx() ? 1 : clamp(2.2/(0.6 + d), 0.3, 1))); }
   }
   else if (e.k === 'ig'){ const d = Math.hypot(e.p[0] - camera.position.x, e.p[1] - camera.position.y, e.p[2] - camera.position.z); sfxIgnite(e.on, clamp(2.2/(0.6 + d), 0.25, 1)); }
   else if (e.k === 'st'){
@@ -2750,7 +2752,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14s (your own blade can hurt you, pain sound)';
+const BUILD = 'build 2026-12-14t (pain sound muted)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
