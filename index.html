@@ -41,6 +41,7 @@
   #pIgn{display:none;position:absolute;left:50%;top:150px;transform:translateX(-50%);z-index:3;width:92px;height:92px;border-radius:50%!important;padding:0!important;font-size:38px!important;line-height:1;border:4px solid #1a1d22!important;background:radial-gradient(circle at 40% 35%,#ff8a7a,#d01818 55%,#6a0606)!important;box-shadow:0 0 26px #ff3030cc,inset 0 -4px 8px #0008;color:#fff8!important}
   #pIgn.off{background:radial-gradient(circle at 40% 35%,#8a8f98,#4a4f58 55%,#23262b)!important;box-shadow:inset 0 -4px 8px #0008,0 2px 6px #0008;color:#fff5!important}
   #phone.on #pIgn{display:block}
+  body.replaying #status, body.replaying #help, body.replaying #crQuick, body.replaying #hlFloat{display:none!important}
   #ptop{position:relative;z-index:2;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:10px 6px 4px}
   #phone button{font-size:16px;padding:10px 14px;border-radius:10px;border:0;background:#2a6dff;color:#fff}
   #phone button.alt{background:#223047}
@@ -74,6 +75,7 @@
   <button id="bSplit">Local splitscreen</button>
   <button id="bCalib">Calibration room</button>
   <button id="bTut">Tutorial video</button>
+  <button id="bHl" title="Replays the best moments of the last round (H)">View highlights (H)</button>
   <button id="bReset" style="display:none">Restart round (R)</button>
   <button id="bView" style="display:none">Toggle view (V)</button>
   <label>Game speed vs AI (lower = slow-mo; real players are always 1×) <input type="range" autocomplete="off" id="ts" min="0.1" max="1" step="0.05" value="0.5"><span id="tsv">0.50×</span></label>
@@ -84,6 +86,7 @@
   <label style="display:none">Sound volume <input type="range" autocomplete="off" id="vol" min="0" max="1" step="0.05"><span id="volv"></span></label>
 </div>
 <div id="help">Played with your phone: swing it as the hilt, thumb on the pad, finger on the back camera to walk. Restart and Recenter are on the phone.</div>
+<button id="hlFloat" hidden style="position:fixed;left:50%;bottom:16%;transform:translateX(-50%);z-index:6;font-size:18px;padding:10px 22px;border-radius:12px;border:0;background:#2a6dff;color:#fff;cursor:pointer">▶ View highlights</button>
 <div id="modal" hidden><div class="box" id="mbox"></div></div>
 
 <div id="phone">
@@ -546,6 +549,7 @@ function kill(F, reason){
   for (const p of F.pts){ const k = 0.0006 + Math.max(0, p.y)*0.0016; p.px -= tip.x*k; p.pz -= tip.z*k; }
   dropSaber(F);
   pushMsg(`${F.name} ${reason}.`);
+  if (gameMode === 'duel' || gameMode === 'split') pushEv({k:'kl', f:F.idx});   // viewers replay the kill shot
   const killer = gameMode === 'practice' ? (F.idx !== 0 ? 0 : -1) : fighters.length === 2 ? 1 - F.idx : -1;
   stat(F.idx, 'death'); if (killer >= 0 && fighters[killer] && fighters[killer].alive) stat(killer, 'kill');
   if (over) return;
@@ -1257,7 +1261,7 @@ function recenterPhone(fromPhone){
   if (!recenterBoth){ recenterBoth = true; try { const o = curSlot <= 2 ? curSlot + 2 : curSlot - 2; withSlot(o, () => { if (phone.R){ phone.R0 = phone.R; if (phoneConn && phoneConn.open) phoneConn.send({t:'recal'}); } }); } finally { recenterBoth = false; } }   // phone resets its walking direction too
 }
 let lastBuzz = 0;
-function buzzPhone(ms, kind, amt){
+function buzzPhone(ms, kind, amt){ if (REPLAY) return;
   const now = performance.now();
   if (phoneConn && phoneConn.open && now - lastBuzz > 70){ lastBuzz = now; phoneConn.send({t:'buzz', ms, kind, amt: amt === undefined ? 1 : Math.round(amt*100)/100}); }
 }
@@ -1683,7 +1687,8 @@ function handleEvent(e){
     const slot = e.f === myIdx() ? 1 : (S_MODE_SPLIT() && e.f === 1) ? 2 : 0;
     if (slot) withSlot(slot, () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'stat', s:e.s, p:e.p}); });
   }
-  else if (e.k === 'rs') goreClear();
+  else if (e.k === 'rs'){ goreClear(); hlRoundEnd(); }
+  else if (e.k === 'kl') hlOnKill(e);
   else if (e.k === 'sp'){
     const col = new THREE.Color(e.c);
     for (let i = 0; i < e.n && particles.length < MAXP; i++){
@@ -2131,6 +2136,178 @@ function hudBody(c, S, me, Wd, Hd, part){
 }
 
 // =====================================================================================
+// Replays: every round is recorded (the snapshots the screen is drawn from). A kill is replayed right away
+// in super slow-mo (kill cam); "View highlights" replays the best moments of the round; at the end of a
+// real online match every round's best moments play as a montage.
+// =====================================================================================
+const REC = {cur:[], clock:0, last:null, ph:'', prevPh:'', lastRound:null, match:[], roundNo:0, killCam:null};
+let REPLAY = null;
+function hlRecord(S, rdt){
+  if (!S || (REPLAY && role === 'solo')) return;               // solo: the game is paused while a replay plays
+  if (S.mode !== 'duel' && S.mode !== 'split') return;
+  REC.clock += rdt*(S.ts || 1);
+  const ph = S.mt ? S.mt.ph : '';
+  if (ph === 'match' && REC.prevPh !== 'match' && REC.prevPh !== 'done'){ REC.match = []; REC.roundNo = 0; }   // a new match
+  REC.prevPh = ph; if (ph === 'match' || ph === 'done') REC.ph = ph;
+  if (S !== REC.last){ REC.last = S; REC.cur.push({t:REC.clock, s:S}); if (REC.cur.length > 12000) REC.cur.splice(0, 2000); }
+  // kill cam: once a moment has passed after the kill (to see the body fall), replay it
+  if (REC.killCam && REC.clock >= REC.killCam.t + 0.75){ const k = REC.killCam; REC.killCam = null; startKillCam(k); }
+}
+function hlOnKill(e){ if (!REPLAY) REC.killCam = {t:REC.clock, f:e.f}; }
+function hlRoundEnd(){
+  if (REC.cur.length > 30){
+    const clips = hlPick(REC.cur, 5);
+    if (clips.length) REC.lastRound = clips;
+    if (REC.ph === 'match') REC.match.push(...montagePick(clips, ++REC.roundNo));
+  }
+  REC.cur = []; REC.ph = ''; REC.killCam = null; REC.last = null;
+}
+// how exciting one snapshot's events are
+function hlScore(ev){
+  let s = 0, kill = -1;
+  for (const e of ev || []){
+    if (e.k === 'sp') s += e.f === -1 ? 1.5*clamp(e.n/24, 0, 1.4) : 2.5*clamp(e.n/24, 0, 1.2);
+    else if (e.k === 'pn') s += 2*(+e.a || 0.5);
+    else if (e.k === 'm' && /knocked aside|lost the|cut off|dangling|grazed|their own/.test(e.s)) s += 4;
+    else if (e.k === 'kl'){ s += 12; kill = e.f; }
+  }
+  return {s, kill};
+}
+// the best moments of a recording: hits close together count as one moment; the kill is always kept
+function hlPick(frames, maxClips){
+  if (frames.length < 10) return [];
+  const mom = [];
+  for (const fr of frames){
+    const sc = hlScore(fr.s.ev); if (sc.s <= 0) continue;
+    const m = mom[mom.length - 1];
+    if (m && fr.t - m.t1 < 0.6){ m.s += sc.s; m.t1 = fr.t; if (sc.s > m.peakS){ m.peakS = sc.s; m.peak = fr.t; } if (sc.kill >= 0){ m.kill = sc.kill; m.kt = fr.t; } }
+    else mom.push({t0:fr.t, t1:fr.t, s:sc.s, peak:fr.t, peakS:sc.s, kill:sc.kill, kt:sc.kill >= 0 ? fr.t : null});
+  }
+  const ranked = mom.filter(m => m.s >= 2.5 || m.kill >= 0).sort((a, b) => (b.kill >= 0) - (a.kill >= 0) || b.s - a.s).slice(0, maxClips).sort((a, b) => a.t0 - b.t0);
+  const tA = frames[0].t, tB = frames[frames.length - 1].t, clips = [];
+  for (const m of ranked){
+    const from = Math.max(tA, m.t0 - 1.6), to = Math.min(tB, m.t1 + (m.kill >= 0 ? 0.9 : 1.0));
+    const prev = clips[clips.length - 1];
+    if (prev && from < prev.to){ prev.to = Math.max(prev.to, to); prev.score += m.s; if (m.kill >= 0){ prev.kill = m.kill; prev.kt = m.kt; } continue; }
+    clips.push({from, to, focus:m.peak, kill:m.kill, kt:m.kt, score:m.s});
+  }
+  for (const c of clips) c.frames = frames.filter(f => f.t >= c.from - 0.1 && f.t <= c.to + 0.1);
+  return clips;
+}
+// for the match montage: each round's kill shot, plus its best other moment if it was a big one
+function montagePick(clips, rn){
+  const k = clips.find(c => c.kill >= 0), others = clips.filter(c => c !== k && c.score >= 6).sort((a, b) => b.score - a.score).slice(0, 1);
+  const out = [...others, ...(k ? [{...k, from:Math.max(k.from, k.kt - 1.2), to:Math.min(k.to, k.kt + 0.6)}] : [])].sort((a, b) => a.from - b.from);
+  return out.map(c => ({...c, label:'Round ' + rn}));
+}
+// playback speed through a clip: the kill shot in super slow-mo
+function clipSpeed(c, t){
+  if (c.kt != null){
+    const d = t - c.kt;
+    if (c.mode === 'killcam') return d < -0.5 ? 0.6 : d < -0.12 ? 0.25 : d < 0.2 ? 0.07 : 0.3;
+    return d < -0.35 ? 0.8 : d < 0.3 ? 0.18 : 0.6;
+  }
+  return Math.abs(t - c.focus) < 0.35 ? 0.35 : 1;
+}
+function startKillCam(k){
+  if (REPLAY) return;
+  const frames = REC.cur.filter(f => f.t >= k.t - 1.35 && f.t <= k.t + 0.8);
+  if (frames.length < 4) return;
+  const clip = {frames, from:Math.max(frames[0].t, k.t - 1.25), to:Math.min(frames[frames.length - 1].t, k.t + 0.7), kt:k.t, kill:k.f, mode:'killcam', focus:k.t};
+  startReplay([clip], 'KILL CAM', () => { const L = REC.last; if (L && L.online && L.mt && L.mt.ph === 'done') startMontage(); });
+}
+function startMontage(){
+  const clips = [...REC.match, ...montagePick(hlPick(REC.cur, 5), REC.roundNo + 1)].slice(-14);
+  REC.match = []; REC.ph = '';                    // the last round is already in it
+  startReplay(clips, 'MATCH HIGHLIGHTS');
+}
+function viewHighlights(){
+  if (REPLAY){ stopReplay(); return; }
+  const roundOver = REC.last && REC.last.over;
+  const clips = roundOver && REC.cur.length > 30 ? hlPick(REC.cur, 5) : REC.lastRound;
+  if (!clips || !clips.length){ pushMsg('No highlights yet: finish a round first.'); return; }
+  startReplay(clips, 'HIGHLIGHTS');
+}
+function startReplay(clips, title, onEnd){
+  clips = clips.filter(c => c.frames && c.frames.length > 1);
+  if (!clips.length){ if (onEnd) onEnd(); return; }
+  REPLAY = {clips, i:0, t:clips[0].from, k:0, title, onEnd, ang:Math.random()*6.28, T:0, cam:null};
+  trailHist = []; document.body.classList.add('replaying');
+}
+function stopReplay(){
+  const r = REPLAY; REPLAY = null; trailHist = []; document.body.classList.remove('replaying');
+  if (over) over.at = Math.max(over.at, performance.now() - RESTART_DELAY + 2000);   // a moment to see who won
+  if (r && r.onEnd) r.onEnd();
+}
+function lerpSnap(A, B, u){
+  const out = {...B, ev:[], over:null};
+  const L = (a, b) => a.map((v, k) => v + (b[k] - v)*u);
+  out.f = B.f.map((fb, i) => {
+    const fa = A.f[i]; if (!fa || fa.p.length !== fb.p.length) return fb;
+    const sb = x => fa[x] && fb[x] ? {...fb[x], h:L(fa[x].h, fb[x].h), d:L(fa[x].d, fb[x].d)} : fb[x];
+    const fr = x => fa[x] && fb[x] ? L(fa[x], fb[x]) : fb[x];
+    return {...fb, p:L(fa.p, fb.p), ht:L(fa.ht, fb.ht), sb:sb('sb'), sb2:sb('sb2'), fr:fr('fr'), fr2:fr('fr2')};
+  });
+  return out;
+}
+// one frame of a replay; returns false once it has ended
+function replayFrame(rdt){
+  const R = REPLAY;
+  let c = R.clips[R.i];
+  const sp = clipSpeed(c, R.t), t0 = R.t;
+  R.t += rdt*sp; R.T += rdt;
+  // sparks and sounds of the moments we pass
+  for (const f of c.frames) if (f.t > t0 && f.t <= R.t) for (const e of f.s.ev || []) if (e.k === 'sp' || e.k === 'ig' || e.k === 'pn') handleEvent(e);
+  if (R.t > c.to){
+    R.i++; trailHist = [];
+    if (R.i >= R.clips.length){ stopReplay(); return false; }
+    c = R.clips[R.i]; R.t = c.from; R.cam = null; R.ang += 2.2;
+  }
+  const F = c.frames; let k = 0;
+  while (k < F.length - 2 && F[k + 1].t <= R.t) k++;
+  const A = F[k], B = F[k + 1] || A, u = B.t > A.t ? clamp((R.t - A.t)/(B.t - A.t), 0, 1) : 0;
+  const RS = lerpSnap(A.s, B.s, u); RS.ts = sp;
+  updateEffects(RS, rdt);
+  drawPass = 0;
+  RS.f.forEach((f, i) => drawFighter(f, i, false));
+  for (let i = RS.f.length; i < fviews.length; i++) hideView(fviews[i]);
+  replayCamera(RS, c, R);
+  renderer.render(scene, camera);
+  replayHud(R, c, sp);
+  return true;
+}
+// a slow orbit around the action (the victim, for a kill)
+function replayCamera(S, c, R){
+  const chest = f => new THREE.Vector3(f.p[6], f.p[7], f.p[8]);
+  const a = S.f[0], b = S.f[1] || S.f[0];
+  let ctr = c.kill >= 0 && S.f[c.kill] ? chest(S.f[c.kill]).lerp(chest(S.f[1 - c.kill] || S.f[c.kill]), 0.3) : chest(a).lerp(chest(b), 0.5);
+  if (R.cam) ctr = R.cam.lerp(ctr, 0.08); R.cam = ctr.clone();
+  const gap = chest(a).distanceTo(chest(b));
+  const rad = c.mode === 'killcam' ? 1.7 + gap*0.3 : clamp(1.8 + gap*0.6, 2, 4.2), ang = R.ang + R.T*(c.mode === 'killcam' ? 0.12 : 0.2);
+  const aspect = innerWidth/innerHeight; if (Math.abs(camera.aspect - aspect) > 1e-4){ camera.aspect = aspect; camera.updateProjectionMatrix(); }
+  if (camera.fov !== 55){ camera.fov = 55; camera.updateProjectionMatrix(); }
+  const x = ctr.x + Math.cos(ang)*rad, z = ctr.z + Math.sin(ang)*rad;
+  camera.position.set(x, Math.max(ctr.y + 0.35, groundAt(x, z) + 0.5), z);
+  camera.lookAt(ctr);
+}
+function replayHud(R, c, sp){
+  const g = hctx, dpr = devicePixelRatio, W = hud.width/dpr, H = hud.height/dpr, bar = Math.round(H*0.09);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  g.fillStyle = '#000'; g.fillRect(0, 0, W, bar); g.fillRect(0, H - bar, W, bar);
+  g.font = 'bold 20px system-ui'; g.textBaseline = 'middle';
+  g.textAlign = 'left'; g.fillStyle = '#fff'; g.fillText(R.title + (R.clips.length > 1 ? `  ${R.i + 1}/${R.clips.length}` : '') + (c.label ? '  ·  ' + c.label : ''), 18, bar/2);
+  if (sp < 0.2){ g.textAlign = 'right'; g.fillStyle = '#ff5050'; g.fillText('SUPER SLOW-MO', W - 18, bar/2); }
+  else if (sp < 0.9){ g.textAlign = 'right'; g.fillStyle = '#ffc860'; g.fillText('SLOW-MO', W - 18, bar/2); }
+  g.textAlign = 'center'; g.font = '14px system-ui'; g.fillStyle = '#bbb'; g.fillText('Click or press Space to skip', W/2, H - bar/2);
+  g.textBaseline = 'alphabetic';
+}
+addEventListener('keydown', e => {
+  if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+  if (REPLAY && (e.key === ' ' || e.key === 'Escape')){ e.preventDefault(); stopReplay(); }
+  else if (e.key.toLowerCase() === 'h') viewHighlights();
+});
+
+// =====================================================================================
 // Main loop
 // =====================================================================================
 let lastT = performance.now(), frameNo = 0;
@@ -2152,7 +2329,7 @@ function frame(now){
     const humanSab = 1/spd, sabScale = role === 'host' || gameMode === 'split' ? [humanSab, humanSab] : [humanSab];
     // split screen: player 2 plays with the second phone
     const p2C = gameMode === 'split' ? (() => { const c = withSlot(2, localCtrl), o = offCtrl(4); if (o) c.c2 = o; return c; })() : null, p2M = gameMode === 'split' ? withSlot(2, () => usingPhone() && phone.mv ? phone.mv : {f:0, s:0}) : null;
-    for (let k = 0; k < n; k++){
+    if (!(REPLAY && role === 'solo')) for (let k = 0; k < n; k++){
       let c1, m1;
       if (role === 'host'){ c1 = remote.c; m1 = remote.mv; }
       else if (gameMode === 'practice' || gameMode === 'calib'){ c1 = null; m1 = null; }
@@ -2165,9 +2342,11 @@ function frame(now){
     S = makeSnap(ev);
     if (role === 'host' && conn && conn.open && frameNo % 2 === 0) conn.send({t:'s', s:makeSnap(netEvents.splice(0))});
     if (role !== 'host') netEvents.length = 0;
-    if (over && now - over.at > RESTART_DELAY) resetRound();   // auto next round
+    if (over && now - over.at > RESTART_DELAY && !REPLAY) resetRound();   // auto next round (not during a replay)
   }
-  render(S, rdt);
+  hlRecord(S, rdt);
+  if (!(REPLAY && replayFrame(rdt))) render(S, rdt);
+  { const b = document.getElementById('hlFloat'); if (b){ const show = !REPLAY && S && S.over && REC.cur.length > 30; if (b.hidden === !!show) b.hidden = !show; } }
   // tell the phone whether to show its READY UP button
   if (frameNo % 15 === 0) for (const slot of [1, 2]) withSlot(slot, () => {
     if (!phoneConn || !phoneConn.open) return;
@@ -2542,10 +2721,13 @@ function crFinish(){
 }
 document.getElementById('bCalib').onclick = startCalibRoom;
 document.getElementById('bTut').onclick = () => showTutorial(false);
+document.getElementById('bHl').onclick = () => viewHighlights();
+document.getElementById('hlFloat').onclick = () => viewHighlights();
+glc.addEventListener('pointerdown', () => { if (REPLAY) stopReplay(); });
 function crStop(){ crAbort(); gameMode = CR.prevMode === 'practice' ? 'practice' : 'duel'; resetRound(); }
 // big Calibrate button that shows once your phone is connected
 const crQuick = document.createElement('button');
-crQuick.textContent = 'Calibrate';
+crQuick.textContent = 'Calibrate'; crQuick.id = 'crQuick';
 crQuick.style.cssText = 'position:fixed;left:50%;bottom:56px;transform:translateX(-50%);z-index:5;font-size:20px;font-weight:800;padding:12px 34px;border-radius:12px;background:#ffd24a;color:#111;border:0;cursor:pointer;box-shadow:0 4px 18px #0008;display:none';
 crQuick.onclick = () => { crQuick.blur(); crBegin({swing:true, walk:true}); };
 document.body.appendChild(crQuick);
@@ -2553,7 +2735,7 @@ document.body.appendChild(crQuick);
 let noPhoneSince = performance.now();
 setInterval(() => {
   if (phoneConn || gameMode === 'split' || CR.active){ noPhoneSince = performance.now(); return; }
-  if (peerReady && modal.hidden && performance.now() - noPhoneSince > 8000){ noPhoneSince = performance.now(); document.getElementById('bPhone').click(); }
+  if (peerReady && modal.hidden && !REPLAY && performance.now() - noPhoneSince > 8000){ noPhoneSince = performance.now(); document.getElementById('bPhone').click(); }
 }, 1000);
 setInterval(() => { crQuick.style.display = usingPhone() && !(armCal && pcFinger) && role === 'solo' && gameMode !== 'split' && !CR.active && modal.hidden ? '' : 'none'; }, 300);
 document.getElementById('bReset').onclick = restart;
@@ -2752,7 +2934,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14t (pain sound muted)';
+const BUILD = 'build 2026-12-14u (kill cam slow-mo, highlights, match montage)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
