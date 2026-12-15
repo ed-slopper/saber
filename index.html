@@ -736,20 +736,20 @@ function bladeSegVsBody(Att, Def, cur, pv, sdt){
   // A lightsaber is plasma, not an edge: it burns on contact but needs speed to cut cleanly. Below the clean-cut
   // speed (where it touches) the blade sears the body and melts through over time; pushing or dragging it melts
   // faster, and thick parts take longer. A real swing still slices straight through.
-  const STRIKE = 1.5;                                  // m/s: a strike that kills at once on the heart or brain
+  const STRIKE = 4;                                    // m/s: a strike that kills at once on the heart or brain
 
   if (Def.alive){
     const brain = Def.pts[0], db = ptSeg(brain, cur.b, cur.t);
     if (db.d < BRAIN_R){
       const m = moveAt(db.t), slow = !self && m.spd <= STRIKE;
       if (slow){ Def.brainBurn = (gameTime - (Def.brainT || -9) < 0.1 ? Def.brainBurn || 0 : 0) + sdt; Def.brainT = gameTime; }
-      if (self ? m.spd > MINSPD : (!slow || Def.brainBurn >= 0.25)){ spark(db.c, 30, '#ff9', Def.idx); gore(db.c, m.m, 36, 4); statA('brain'); kill(Def, self ? 'stabbed themselves in the head' : slow ? 'had their brain burned' : stabby(m) ? 'was stabbed through the brain' : 'had their skull split'); return; }
+      if (self ? m.spd > MINSPD : (!slow || Def.brainBurn >= 0.6)){ spark(db.c, 30, '#ff9', Def.idx); gore(db.c, m.m, 36, 4); statA('brain'); kill(Def, self ? 'stabbed themselves in the head' : slow ? 'had their brain burned' : stabby(m) ? 'was stabbed through the brain' : 'had their skull split'); return; }
     }
     const hp = attPos(Def, Def.heart), dh = ptSeg(hp, cur.b, cur.t);
     if (dh.d < HEART_R && Def.pts[Def.heart.a].ctl){
       const m = moveAt(dh.t), slow = !self && m.spd <= STRIKE;
       if (slow){ Def.heartBurn = (gameTime - (Def.heartT || -9) < 0.1 ? Def.heartBurn || 0 : 0) + sdt; Def.heartT = gameTime; }
-      if (self ? m.spd > MINSPD : (!slow || Def.heartBurn >= 0.35)){
+      if (self ? m.spd > MINSPD : (!slow || Def.heartBurn >= 0.8)){
         spark(dh.c, 30, '#ff9', Def.idx); gore(dh.c, m.m, 40, 3); statA('heart');
         // the blade leaves a hole where it went in (and out the back if it went through)
         const h = Def.heart; addWound(Def, h.a, h.b, h.t, mul(cur.d, -1), 'upperTorso', 'stab'); if ((1 - dh.t)*BLADE > 0.3) addWound(Def, h.a, h.b, h.t, cur.d, 'upperTorso', 'stab');
@@ -784,15 +784,17 @@ function bladeSegVsBody(Att, Def, cur, pv, sdt){
     const name = PART_NAME[st.part];
     const attached = P.ctl;               // is this piece still part of the living body?
     const wasAlive = Def.alive && attached;
-    const torso = isTorso(st.part), CLEAN = torso ? 3.2 : 2.2;
+    const torso = isTorso(st.part), CLEAN = torso ? 7 : 5;
     let melted = false;
     if (m.spd < CLEAN){
       // burning: seconds of resting contact to melt through, quicker the harder it's pushed or dragged
-      const T = torso ? 3 : st.part === 'neck' ? 1.3 : 1.5;
-      st.burn = (st.burn || 0) + sdt*(1 + 2.5*m.spd)/T;
+      const T = torso ? 6 : st.part === 'neck' ? 2.6 : 3;
+      st.burn = (st.burn || 0) + sdt*(1 + 1.2*m.spd)/T;
+      // the body resists: the blade drags while it's burning its way in rather than cutting
+      if (!self){ const k = Math.exp(-sdt*(torso ? 14 : 9)); Att.saber.v = mul(Att.saber.v, k); Att.saber.dv = mul(Att.saber.dv, k); }
       const fresh = gameTime - (st.hitT || -9) > 0.3; st.hitT = gameTime;
       const bp = lerpV(cur.b, cur.t, u), side = len(sub(bp, hitP)) > 1e-4 ? norm(sub(bp, hitP)) : (len(m.m) > 1e-6 ? mul(norm(m.m), -1) : V(0, 1, 0));
-      if (fresh && m.spd >= 0.8){
+      if (fresh && m.spd >= 1.5){
         // a medium blow bites in partway: a burnt gash, not a clean cut
         st.burn += 0.35*m.spd/CLEAN;
         for (const k of [-1, -0.5, 0, 0.5, 1]) addWound(Def, st.a, st.b, clamp(t + k*0.05*0.3/Math.max(0.1, st.len), 0.02, 0.98), side, st.part, 'gash');
@@ -2966,7 +2968,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14w (plasma burns: slow contact melts through, speed cuts)';
+const BUILD = 'build 2026-12-14x (more resistance: harder to cut, slower burns, blade drags)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
