@@ -365,16 +365,38 @@ function sfxChime(){
   [[880, 0], [1320, 0.09]].forEach(([f, dt]) => { const o = C.createOscillator(), g = C.createGain(); o.type = 'sine'; o.frequency.value = f;
     sfxEnv(g, t + dt, 0.005, 0.35, 0.35); o.connect(g).connect(SFX.out); o.start(t + dt); o.stop(t + dt + 0.45); });
 }
-// ignite (rising hum) or retract (falling hum)
+// ignite / retract: a gritty plasma "vrooom". A buzzing low hum that swells in (or dies out) while a filter
+// opens (or closes) over it, with a hissing whoosh and a burst of crackle as the plasma catches.
 function sfxIgnite(on, amt = 1){
   if (!SFX.ctx || SFX.ctx.state !== 'running' || SFX.vol <= 0) return;
-  const C = SFX.ctx, t = C.currentTime + 0.01, o = C.createOscillator(), o2 = C.createOscillator(), g = C.createGain();
-  o.type = 'sawtooth'; o2.type = 'sine';
-  o.frequency.setValueAtTime(on ? 60 : 160, t); o.frequency.exponentialRampToValueAtTime(on ? 160 : 50, t + (on ? 0.35 : 0.3));
-  o2.frequency.setValueAtTime(on ? 120 : 320, t); o2.frequency.exponentialRampToValueAtTime(on ? 320 : 90, t + (on ? 0.35 : 0.3));
-  sfxEnv(g, t, 0.02, 0.28*amt, on ? 0.45 : 0.32);
-  const f = C.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1400;
-  o.connect(f); o2.connect(f); f.connect(g).connect(SFX.out); o.start(t); o2.start(t); o.stop(t + 0.6); o2.stop(t + 0.6);
+  const C = SFX.ctx, t = C.currentTime + 0.01, O = SFX.out, a = clamp(amt, 0.2, 1);
+  const T = on ? 0.95 : 0.7;                                   // how long the hum lasts
+  // the hum: detuned saws (plus an octave up), distorted for grit, with a fast buzzing flutter
+  const mix = C.createGain(); mix.gain.value = 0.3;
+  const oscs = [[1, -6], [1, 5], [2, 3], [0.5, 0]].map(([m, det]) => { const o = C.createOscillator(); o.type = 'sawtooth'; o.detune.value = det*3;
+    const f0 = (on ? 52 : 92)*m, f1 = (on ? 88 : 46)*m;
+    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + (on ? 0.28 : 0.42));
+    o.connect(mix); o.start(t); o.stop(t + T + 0.05); return o; });
+  const sh = C.createWaveShaper(); sh.curve = SFX.dist;
+  const lp = C.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 6;
+  if (on){ lp.frequency.setValueAtTime(160, t); lp.frequency.exponentialRampToValueAtTime(2400, t + 0.22); lp.frequency.exponentialRampToValueAtTime(700, t + T); }
+  else { lp.frequency.setValueAtTime(2000, t); lp.frequency.exponentialRampToValueAtTime(120, t + T); }
+  const flutter = C.createGain(), lfo = C.createOscillator(), lfoG = C.createGain();
+  lfo.frequency.value = on ? 34 : 26; lfoG.gain.value = 0.35; flutter.gain.value = 0.65; lfo.connect(lfoG).connect(flutter.gain); lfo.start(t); lfo.stop(t + T + 0.05);
+  const g = C.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  if (on){ g.gain.exponentialRampToValueAtTime(0.55*a, t + 0.12); g.gain.setValueAtTime(0.55*a, t + 0.45); g.gain.linearRampToValueAtTime(0.0001, t + T); }
+  else { g.gain.exponentialRampToValueAtTime(0.38*a, t + 0.02); g.gain.setValueAtTime(0.38*a, t + 0.1); g.gain.linearRampToValueAtTime(0.0001, t + T); }
+  mix.connect(sh).connect(lp).connect(flutter).connect(g).connect(O);
+  // the whoosh: noise through a band that sweeps up (ignite) or down (retract)
+  const bp = C.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.4;
+  bp.frequency.setValueAtTime(on ? 500 : 3500, t); bp.frequency.exponentialRampToValueAtTime(on ? 4500 : 400, t + (on ? 0.3 : 0.4));
+  const gn = C.createGain(); sfxEnv(gn, t, on ? 0.05 : 0.01, 0.35*a, on ? 0.35 : 0.38);
+  sfxNoise(SFX.noise, t, 0.6).connect(bp).connect(gn).connect(O);
+  // crackle as the plasma catches (or sputters out)
+  const gc = C.createGain(); sfxEnv(gc, t + (on ? 0 : 0.05), 0.003, 0.4*a, on ? 0.25 : 0.3);
+  const hp = C.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1200;
+  sfxNoise(SFX.crackle, t, 0.45).connect(hp).connect(gc).connect(O);
 }
 // swinging: wind noise whose loudness and pitch follow how fast the blade tip moves (a stick whipping through air)
 const swingVoices = [];
@@ -1281,8 +1303,6 @@ function phoneCtrl(){
     const ay = t.fr === 'phone' ? toLocal(R.y) : V(0, 1, 0);
     h = add(h, add(mul(ax, t.x), mul(ay, t.y)));
   }
-  // double-bladed saber: held upright at recenter = horizontal across your body (turned 90° in the plane in front of you)
-  if (phone.db) return {h, d: V(s*dir.y, -s*dir.x, dir.z)};
   return {h, d: dir};
 }
 // how hard the real phone is being swung: 0 = held still, 1 = a fast swing, up to 1.5 for a really hard one
@@ -2687,7 +2707,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14q (double blade rests horizontal)';
+const BUILD = 'build 2026-12-14r (plasma ignite sound, double blade upright)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
