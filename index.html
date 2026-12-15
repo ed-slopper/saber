@@ -1071,7 +1071,7 @@ function setupPhone(c){
   c.on('open', () => {
     c.send({t:'hand', left:curSlot > 2 ? !lefty : lefty, off:curSlot > 2});
     if (curSlot > 2){ pushMsg(`${nameOf(ownerSlot(curSlot))}'s second phone connected: dual wield!`); withSlot(ownerSlot(curSlot), () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'dual', on:true}); }); }
-    if (pcFinger && curSlot === 1) c.send({t:'fingerMap', map:pcFinger.map, min:pcFinger.min, quiet:true});
+    if (pcFinger && curSlot === 1) c.send(pcFinger.joy ? {t:'fingerJoy', joy:pcFinger.joy, min:pcFinger.min, quiet:true} : {t:'fingerMap', map:pcFinger.map, min:pcFinger.min, quiet:true});
     if (document.getElementById('qr')) closeModal();          // the QR window isn't needed once the phone is in
     if (curSlot === 1 && !localStorage.getItem('saber.tutSeen')){ localStorage.setItem('saber.tutSeen', '1'); showTutorial(true); }   // first phone on this PC: show the tutorial video
     pushMsg('Phone saber connected. Hold it as shown on the phone, then tap Recenter.');
@@ -1094,7 +1094,7 @@ function setupPhone(c){
     else if (d.t === 'phonecal'){
       phone.cal = d.cal;
       const fm = d.cal && d.cal.fingerMap;       // a calibration done on the phone itself gets remembered here too
-      if (curSlot === 1 && fm && Object.keys(fm).length && JSON.stringify(fm) !== JSON.stringify(pcFinger && pcFinger.map)) savePcFinger(fm, +d.cal.fingerMin || 25);
+      if (curSlot === 1 && !(d.cal && d.cal.fingerJoy) && fm && Object.keys(fm).length && JSON.stringify(fm) !== JSON.stringify(pcFinger && pcFinger.map)) savePcFinger(fm, +d.cal.fingerMin || 25);
     }
   });
   c.on('close', () => { if (phoneConn === c){ phoneConn = null;
@@ -1166,8 +1166,8 @@ function mouseCtrl(){
 // player comfortably swings in each direction, so their full swing = the character's full reach.
 const ARM_REACH = {across:0.55, out:0.40, up:0.45, down:0.40, fwd:0.22};   // character's hand travel at full swing (m)
 // the finger-walking calibration is kept on the PC too, and handed to the phone whenever it connects
-let pcFinger = (() => { try { const f = JSON.parse(store.get('saber.fingermap') || 'null'); return f && f.map && Object.keys(f.map).length ? f : null; } catch(_){ return null; } })();
-function savePcFinger(map, min){ pcFinger = {map, min}; store.set('saber.fingermap', JSON.stringify(pcFinger)); }
+let pcFinger = (() => { try { const f = JSON.parse(store.get('saber.fingermap') || 'null'); return f && ((f.map && Object.keys(f.map).length) || validJoy(f.joy)) ? f : null; } catch(_){ return null; } })();
+function savePcFinger(map, min, joy){ pcFinger = joy ? {joy, min} : {map, min}; store.set('saber.fingermap', JSON.stringify(pcFinger)); }
 let armCal = (() => { try { const a = JSON.parse(store.get('saber.armcal') || 'null'); return a && a.v === 1 ? a : null; } catch(_){ return null; } })();
 let armOn = store.get('saber.armon') !== '0', armStr = +(store.get('saber.armstr') || 100);
 // an earth-space vector → the phone's recenter-pose frame → game local (x right, y up, z forward)
@@ -2222,7 +2222,7 @@ function startCalibRoom(){
   if (!usingPhone()){ openModal('<h3>Calibration room</h3><p>Connect your phone first (<b>Use phone as saber</b>), hold it like the picture, and make sure it is sending motion.</p>'); return; }
   openModal(`<h3>Calibration room</h3>
     <p style="text-align:left"><b>1. Copy the trainer.</b> A trainer stands in front of you and moves their saber. Move yours the same way, like a mirror: when their blade goes to your left, yours goes left too. Move from the shoulder and keep your wrist fairly still.</p>
-    <p style="text-align:left"><b>2. Walk to the boxes.</b> Glowing boxes appear around you. Put your finger on the phone's back camera the way that feels right for walking toward each one. You walk to it while your finger is on.</p>
+    <p style="text-align:left"><b>2. Finger joystick.</b> Your finger on the phone's back camera works like a joystick. A box with an arrow tells you what to do: first rest your finger in the middle (that's standing still), then push it FORWARD, RIGHT, BACK and LEFT, and last follow the spinning arrow round in a circle. Your player walks that way while you do it.</p>
     <button id="crGo">Start</button> <button id="crSwingOnly" class="alt">Only the swing part</button> <button id="crWalkOnly" class="alt">Only the walking part</button>`);
   document.getElementById('crGo').onclick = () => crBegin({swing:true, walk:true});
   document.getElementById('crSwingOnly').onclick = () => crBegin({swing:true, walk:false});
@@ -2235,7 +2235,7 @@ function crBegin(parts){
   crSetSpeed(1);                      // full speed while calibrating, so walking to the boxes doesn't take ages
   gameMode = 'calib'; resetRound();
   crHud.style.display = '';
-  crHud.innerHTML = '<div id="crText"></div><button id="crStop" style="margin-top:8px;font-size:12px">Stop calibrating</button>';
+  crHud.innerHTML = '<div id="crText"></div><div id="crArrow" style="display:none;width:130px;height:130px;margin:10px auto 2px;border:3px solid #5fffd0;border-radius:16px;background:#0b1a1acc;align-items:center;justify-content:center"><svg id="crArrowI" viewBox="-50 -50 100 100" width="104" height="104"><path d="M0,-40 L26,-6 L9,-6 L9,38 L-9,38 L-9,-6 L-26,-6 Z" fill="#5fffd0"/></svg><div id="crDot" style="display:none;width:34px;height:34px;border-radius:50%;background:#5fffd0"></div></div><button id="crStop" style="margin-top:8px;font-size:12px">Stop calibrating</button>';
   document.getElementById('crStop').onclick = crStop;
   CR.lastHtml = '';
   if (parts.swing) crSwingStep(0); else crStartWalk();
@@ -2249,9 +2249,24 @@ function crStartWalk(){
   if (phoneConn && phoneConn.open) phoneConn.send({t:'setMove', mode:'finger'});
   const me = fighters[0]; me.fixedFwd = true; me.fwd = V(0,0,-1);
   fighters[1].pos = V(0, 0, -7); fighters[1].fwd = V(0,0,1);         // trainer steps back out of the way
-  const order = ['forward','right','back','left'], more = [...order].sort(() => Math.random() - 0.5);
-  CR.boxes = [...order, ...more]; CR.box = -1;
-  crNextBox();
+  CR.jsteps = [
+    {id:'rest',    title:'REST your finger in the MIDDLE', sub:'Cover the back camera with your finger resting in the middle. That is standing still.', secs:2.5},
+    {id:'forward', title:'Push FORWARD', sub:'Slide or press your finger the way that feels like forward on a joystick.', th:0, secs:2.5},
+    {id:'right',   title:'Push RIGHT', sub:'Now the way that feels like right.', th:Math.PI/2, secs:2.5},
+    {id:'back',    title:'Push BACK', sub:'Now the way that feels like back.', th:Math.PI, secs:2.5},
+    {id:'left',    title:'Push LEFT', sub:'Now the way that feels like left.', th:-Math.PI/2, secs:2.5},
+    {id:'spin',    title:'Follow the arrow round in a CIRCLE', sub:'Move your finger round the lens as the arrow spins, like circling a joystick.', spin:true, secs:2*CR_SPIN},
+  ];
+  CR.js = -1; CR.jrest = []; CR.jsam = []; CR.jfrac = [];
+  document.getElementById('crArrow').style.display = 'flex';
+  crNextJoy();
+}
+const CR_SPIN = 5;   // seconds per turn of the spinning arrow
+function crNextJoy(){
+  CR.js++;
+  if (CR.js >= CR.jsteps.length) return crFinish();
+  CR.boxT = performance.now() + CR_GAP; CR.onSince = 0;
+  if (CR.js > 0) sfxChime();
 }
 // walking boxes: a short gap between boxes, then your finger has to sit still this long before anything moves
 const CR_GAP = 1200, CR_SETTLE = 1000;
@@ -2266,6 +2281,7 @@ function crNextBox(){
 }
 function crAbort(){
   CR.active = false; crHud.style.display = 'none'; crBox.visible = false;
+  { const a = document.getElementById('crArrow'); if (a) a.style.display = 'none'; }
   if (fighters[0]) fighters[0].fixedFwd = false;
   crSetSpeed(CR.prevSpeed || timeScale);
 }
@@ -2293,50 +2309,55 @@ function crUpdate(now, rdt, mv){
     }
     return {f:0, s:0};
   }
-  // walking to the boxes
-  const id = CR.boxes[CR.box], fj = usingPhone() ? phone.fj : null, on = !!(fj && fj[4]);
-  crBox.rotation.y += rdt*1.2; crBox.position.y = CR.boxPos.y + Math.sin(now/400)*0.08;
-  const to = sub(CR.boxPos, me.pos); to.y = 0;
-  const dist = len(to), bt = (now - CR.boxT)/1000;
+  // finger joystick: follow the arrow in the box
+  const st = CR.jsteps[CR.js], fj = usingPhone() ? phone.fj : null, on = !!(fj && fj[4]), bt = (now - CR.boxT)/1000;
   // settle: the finger must be on for CR_SETTLE ms (counted after the gap) before it records or walks you
   if (!on) CR.onSince = 0; else if (!CR.onSince) CR.onSince = now;
   const settleFrom = Math.max(CR.onSince || Infinity, CR.boxT), settleLeft = on ? Math.max(0, CR_SETTLE - (now - settleFrom)) : CR_SETTLE;
   const settled = on && bt >= 0 && settleLeft <= 0;
-  if (settled) (CR.finger[id] = CR.finger[id] || []).push(fj);
-  const fStat = !fj ? 'waiting for the phone camera… (Move: finger)'
-    : bt < 0 ? 'Get ready… place your finger where you want it'
-    : !on ? 'finger off: put it on the camera'
-    : !settled ? `finger ON: hold it still… ${(settleLeft/1000).toFixed(1)}s`
-    : 'finger ON: walking';
-  crText(`<div style="font-size:13px;opacity:.8">Calibration room · box ${CR.box + 1} of ${CR.boxes.length}</div>
-    <div style="font-size:28px;font-weight:800;color:#5fffd0">Walk to the box ${CR_DIRS[id].word}</div>
-    <div style="font-size:15px">Put your finger on the back camera the way that feels right for walking that way.</div>
-    <div style="font-size:14px;margin-top:4px;color:${settled ? '#7dff9a' : on ? '#ffe066' : '#ffb35c'}">${fStat}</div>`);
-  if (dist < 0.55 || bt > 14){                                    // reached it (or gave up on it)
-    if (dist < 0.55){ spark(CR.boxPos, 18, '#5fffd0', -2); sfxChime(); }
-    crNextBox(); return {f:0, s:0};
+  if (settled && !CR.recFrom) CR.recFrom = now;
+  if (!settled && st.id !== 'spin') CR.recFrom = 0;              // directions restart if the finger comes off; the circle carries on
+  const rt = CR.recFrom ? (now - CR.recFrom)/1000 : 0;
+  const th = st.spin ? 2*Math.PI*rt/CR_SPIN : st.th;
+  if (settled){
+    CR.jfrac.push(fj[2]);
+    if (st.id === 'rest') CR.jrest.push([fj[0], fj[1]]);
+    else if (st.spin){ if (rt > 0.6) CR.jsam.push([fj[0], fj[1], 2*Math.PI*Math.max(0, rt - 0.25)/CR_SPIN]); }   // you follow the arrow a moment late
+    else if (rt > 0.4) CR.jsam.push([fj[0], fj[1], th]);
   }
-  if (!settled) return {f:0, s:0};
-  // while your finger is on, you walk straight to the box, so any natural finger move gets recorded for this direction
-  const B = basisOf(me), n = norm(to);
-  return {f:dot(n, B.f), s:dot(n, B.r)};
+  // the arrow box
+  const ai = document.getElementById('crArrowI'), dot = document.getElementById('crDot');
+  if (ai){ ai.style.display = st.id === 'rest' ? 'none' : ''; dot.style.display = st.id === 'rest' ? '' : 'none'; ai.style.transform = `rotate(${(th || 0)*180/Math.PI}deg)`; }
+  const fStat = !fj ? 'waiting for the phone camera… (Move: finger)'
+    : bt < 0 ? 'Get ready…'
+    : !on ? 'finger off: put it on the back camera'
+    : !settled ? `finger ON: hold it still… ${(settleLeft/1000).toFixed(1)}s`
+    : st.id === 'rest' ? 'finger ON: resting' : 'finger ON: walking';
+  crText(`<div style="font-size:13px;opacity:.8">Calibration room · finger joystick ${CR.js + 1} of ${CR.jsteps.length}</div>
+    <div style="font-size:28px;font-weight:800;color:#5fffd0">${st.title}</div>
+    <div style="font-size:15px">${st.sub}</div>
+    <div style="font-size:14px;margin-top:4px;color:${settled ? '#7dff9a' : on ? '#ffe066' : '#ffb35c'}">${fStat}${settled ? ' · ' + Math.max(1, Math.ceil(st.secs - rt)) : ''}</div>`);
+  if ((CR.recFrom && rt >= st.secs) || bt > 25){ CR.recFrom = 0; crNextJoy(); return {f:0, s:0}; }   // done (or gave up on this step)
+  if (!settled || st.id === 'rest') return {f:0, s:0};
+  // you walk the way the arrow points (so the circle step walks you round in a circle)
+  return {f:Math.cos(th)*0.7, s:Math.sin(th)*0.7};
 }
 // only touch the page when the text changes (so the Stop button stays clickable)
 function crText(html){ if (html !== CR.lastHtml){ CR.lastHtml = html; const el = document.getElementById('crText'); if (el) el.innerHTML = html; } }
 function crFinish(){
-  const res = CR.res, walks = {};
-  for (const k in CR.finger){ const S = CR.finger[k]; if (S.length >= 8){ const avg = i => S.reduce((a, v) => a + v[i], 0)/S.length; walks[k] = [avg(0), avg(1), avg(2), avg(3)].map(v => Math.round(v*1000)/1000); } }
+  const res = CR.res;
   let fingerMsg = '';
   if (CR.parts.walk){
-    const got = Object.keys(walks);
-    if (got.length >= 2){
-      const minCov = Math.min(...got.map(k => walks[k][2])), min = minCov > 0.08 ? clamp(Math.round(minCov*100*0.6/5)*5, 5, 80) : 25;
-      if (phoneConn && phoneConn.open) phoneConn.send({t:'fingerMap', map:walks, min});
-      savePcFinger(walks, min);
-      const d = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1], (a[2]-b[2])*0.5, (a[3]-b[3])*0.8), close = [];
-      for (let i = 0; i < got.length; i++) for (let j = i + 1; j < got.length; j++) if (d(walks[got[i]], walks[got[j]]) < 0.06) close.push(got[i] + ' / ' + got[j]);
-      fingerMsg = `<p><b>Walking:</b> recorded ${got.join(', ')}. Saved to your phone.${close.length ? `<br><span class="warn">These looked almost the same to the camera, so they may mix up: ${close.join('; ')}.</span>` : ''}</p>`;
-    } else fingerMsg = `<p class="warn"><b>Walking:</b> the camera barely saw your finger, so nothing was saved. Check that the phone shows a back camera in [brackets] and that Move says finger.</p>`;
+    const J = buildFingerJoy(CR.jrest || [], CR.jsam || []);
+    if (J){
+      const fr = [...(CR.jfrac || [])].sort((a, b) => a - b), minCov = fr.length ? fr[Math.floor(fr.length*0.1)] : 0;
+      const min = minCov > 0.08 ? clamp(Math.round(minCov*100*0.6/5)*5, 5, 80) : 25;
+      if (phoneConn && phoneConn.open) phoneConn.send({t:'fingerJoy', joy:J, min});
+      savePcFinger(null, min, J);
+      // how far apart your pushes were from your resting spot, compared with how much the resting spot wobbled
+      const spread = [...J.r].sort((a, b) => a - b)[JOY_NB >> 1];
+      fingerMsg = `<p><b>Finger joystick:</b> saved to your phone. Rest your finger in the middle to stand still, push it toward a side to walk that way (further = faster), lift it to stop.${spread < 0.08 ? '<br><span class="warn">Your pushes only moved a little on the camera, so walking may be twitchy. Try pushing further toward the edges and calibrate again.</span>' : ''}</p>`;
+    } else fingerMsg = `<p class="warn"><b>Finger joystick:</b> the camera didn't see enough of your finger, so nothing was saved. Check that the phone shows a back camera in [brackets] and that Move says finger.</p>`;
   }
   let armMsg = '';
   if (CR.parts.swing){
@@ -2475,6 +2496,55 @@ function migrateCal(saved){
   return sanitizeCal(saved);
 }
 // the guided finger-joystick calibration's steps: what to do, and which way that should walk
+// ---- finger joystick calibration (from the calibration room) ----
+// The finger reading is the darkness-weighted centre of the back camera image (jx, jy). Calibration records
+// where it sits when you rest your finger (the centre: stand still) and where it goes while you push toward
+// arrows (forward/right/back/left, then round in a circle). From that we make a table: for each direction your
+// finger moves in (36 slices round the centre), which way you walk and how far a full push goes.
+const JOY_NB = 36;
+function buildFingerJoy(rest, sam){
+  if (sam.length < 20) return null;
+  const mean = (a, i) => a.reduce((s, v) => s + v[i], 0)/a.length;
+  const cx = rest.length >= 5 ? mean(rest, 0) : mean(sam, 0), cy = rest.length >= 5 ? mean(rest, 1) : mean(sam, 1);
+  const restR = rest.length ? rest.reduce((s, v) => s + Math.hypot(v[0] - cx, v[1] - cy), 0)/rest.length : 0;
+  const ux = new Array(JOY_NB).fill(0), uy = new Array(JOY_NB).fill(0), rs = new Array(JOY_NB).fill(0), n = new Array(JOY_NB).fill(0);
+  for (const [x, y, th] of sam){
+    const dx = x - cx, dy = y - cy, r = Math.hypot(dx, dy); if (r < 1e-4) continue;
+    const b = Math.floor((Math.atan2(dy, dx) + Math.PI)/(2*Math.PI)*JOY_NB) % JOY_NB;
+    ux[b] += Math.cos(th); uy[b] += Math.sin(th); rs[b] += r; n[b]++;
+  }
+  // a slice counts if it had samples that mostly agree on a direction
+  const ok = n.map((k, b) => k >= 2 && Math.hypot(ux[b], uy[b])/k > 0.35);
+  const filled = ok.filter(Boolean).length; if (filled < 4) return null;
+  const th = new Array(JOY_NB), r = new Array(JOY_NB);
+  for (let b = 0; b < JOY_NB; b++) if (ok[b]){ th[b] = Math.atan2(uy[b], ux[b]); r[b] = rs[b]/n[b]; }
+  for (let b = 0; b < JOY_NB; b++) if (!ok[b]){        // empty slice: blend the nearest filled ones either side
+    let p = 1; while (!ok[(b - p + JOY_NB) % JOY_NB]) p++;
+    let q = 1; while (!ok[(b + q) % JOY_NB]) q++;
+    const P = (b - p + JOY_NB) % JOY_NB, Q = (b + q) % JOY_NB, w = p/(p + q);
+    th[b] = Math.atan2((1 - w)*Math.sin(th[P]) + w*Math.sin(th[Q]), (1 - w)*Math.cos(th[P]) + w*Math.cos(th[Q]));
+    r[b] = (1 - w)*r[P] + w*r[Q];
+  }
+  const med = [...r].sort((a, b) => a - b)[JOY_NB >> 1];
+  const dead = Math.min(med*0.5, Math.max(restR*1.6, med*0.18));
+  const q3 = v => Math.round(v*1000)/1000;
+  return {c:[q3(cx), q3(cy)], th:th.map(q3), r:r.map(q3), dead:q3(dead)};
+}
+function fingerJoyWalk(F, J, gain){
+  const dx = F.jx - J.c[0], dy = F.jy - J.c[1], rho = Math.hypot(dx, dy);
+  if (rho <= J.dead) return {f:0, s:0};                       // resting in the middle: stand still
+  const pos = (Math.atan2(dy, dx) + Math.PI)/(2*Math.PI)*JOY_NB - 0.5, i = Math.floor(pos), w = pos - i;
+  const a = (i + JOY_NB) % JOY_NB, b = (i + 1 + JOY_NB) % JOY_NB;
+  const th = Math.atan2((1 - w)*Math.sin(J.th[a]) + w*Math.sin(J.th[b]), (1 - w)*Math.cos(J.th[a]) + w*Math.cos(J.th[b]));
+  const R = (1 - w)*J.r[a] + w*J.r[b];
+  const m = clamp((rho - J.dead)/Math.max(1e-3, R*0.85 - J.dead), 0, 1)*gain;   // push further = faster
+  return {f:Math.cos(th)*m, s:Math.sin(th)*m};
+}
+function validJoy(J){
+  return J && Array.isArray(J.c) && J.c.length === 2 && Array.isArray(J.th) && J.th.length === JOY_NB && Array.isArray(J.r) && J.r.length === JOY_NB
+    && [...J.c, ...J.th, ...J.r, J.dead].every(v => isFinite(+v))
+    ? {c:J.c.map(v => clamp(+v, -1, 1)), th:J.th.map(v => clamp(+v, -4, 4)), r:J.r.map(v => clamp(+v, 0, 2)), dead:clamp(+J.dead, 0, 1)} : null;
+}
 const FINGER_DIRS = [
   {id:'forward', text:'WALK FORWARD',  sub:'Do whatever feels right with your finger on the camera.', f:1,  s:0},
   {id:'back',    text:'WALK BACKWARD', sub:'Do whatever feels right with your finger on the camera.', f:-1, s:0},
@@ -2499,6 +2569,7 @@ function sanitizeCal(obj){
     }
     if (Object.keys(m).length >= 2) out.fingerMap = m;
   }
+  const J = validJoy(obj.fingerJoy); if (J) out.fingerJoy = J;
   return out;
 }
 async function copyText(text, fallbackEl){
@@ -2506,7 +2577,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14f (real matches at full speed)';
+const BUILD = 'build 2026-12-14i (finger joystick calibration)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
@@ -2806,6 +2877,7 @@ function phoneMain(code){
   function fingerWalk(){
     const F = mover.cam.finger;
     if (!F || !F.on) return {f:0, s:0};
+    if (cal.fingerJoy) return fingerJoyWalk(F, cal.fingerJoy, Math.min(1, cal.moveGain/100));
     if (cal.fingerUseMap && cal.fingerMap) return fingerFromMap(F);
     let x = F.jx, y = F.jy;
     if (cal.fingerFlip) x = -x;
@@ -3023,7 +3095,7 @@ function phoneMain(code){
     if (walks.length < 2){
       msg = `<b>Not enough was recorded</b><br>The camera barely saw your finger (${got.length} of ${FINGER_DIRS.length} steps). Make sure the bracket shows a back camera, and press over the lens.`;
     } else {
-      cal.fingerMap = r.rec; cal.fingerUseMap = true;
+      cal.fingerMap = r.rec; cal.fingerUseMap = true; delete cal.fingerJoy;
       // "finger on" threshold: a bit under the least-covered walking step
       const minCov = Math.min(...walks.map(k => r.rec[k][2]));
       if (minCov > 0.08) cal.fingerMin = clamp(Math.round(minCov*100*0.6/5)*5, 5, 80);
@@ -3227,6 +3299,7 @@ function phoneMain(code){
         }
         // from the PC's calibration room
         else if (d.t === 'setMove' && ['off','finger','motion','camera','both'].includes(d.mode)){ cal.moveMode = d.mode; saveCal(); showMoveBtn(); }
+        else if (d.t === 'fingerJoy'){ const J = validJoy(d.joy); if (J){ cal = sanitizeCal({...cal, fingerJoy:J, fingerMin:d.min}); saveCal(); if (!d.quiet) flash('Finger joystick calibration saved'); } }
         else if (d.t === 'fingerMap'){ cal = sanitizeCal({...cal, fingerMap:d.map, fingerMin:d.min, fingerUseMap:true}); saveCal(); if (!d.quiet) flash('Finger calibration saved'); }
       });
       pc.on('error', () => { if (!connected) stuck(STUCK2); });
