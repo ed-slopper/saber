@@ -295,6 +295,8 @@ const foeOf = F => fighters[F.foe];
 function pushEv(e){ events.push(e); netEvents.push(e); }
 function pushMsg(s){ pushEv({k:'m', s}); }
 const r3 = v => Math.round(v*1000)/1000;
+// someone got hurt: a cry of pain (not more than one every 0.4 s per fighter)
+function pain(F, p, amt, self){ if ((F.painT || 0) > gameTime) return; F.painT = gameTime + 0.4; pushEv({k:'pn', f:F.idx, p:P3(p), a:r3(amt), s:self ? 1 : 0}); }
 function spark(p, n, c, f){ pushEv({k:'sp', p:[r3(p.x),r3(p.y),r3(p.z)], n, c, f}); }
 
 // =====================================================================================
@@ -364,6 +366,35 @@ function sfxChime(){
   const C = SFX.ctx, t = C.currentTime + 0.01;
   [[880, 0], [1320, 0.09]].forEach(([f, dt]) => { const o = C.createOscillator(), g = C.createGain(); o.type = 'sine'; o.frequency.value = f;
     sfxEnv(g, t + dt, 0.005, 0.35, 0.35); o.connect(g).connect(SFX.out); o.start(t + dt); o.stop(t + dt + 0.45); });
+}
+// pain: a synthesized voice. A buzzy vocal-cord source (pitch jumps up then falls, with a shake in it)
+// through the resonances of an open "ah" that closes toward "uh", plus a breathy gasp on top.
+function sfxPain(who, amt = 1){
+  if (!SFX.ctx || SFX.ctx.state !== 'running' || SFX.vol <= 0) return;
+  const C = SFX.ctx, t = C.currentTime + 0.01, O = SFX.out, a = clamp(amt, 0.15, 1);
+  const voice = [1, 1.18, 0.88, 1.32][((who | 0) % 4 + 4) % 4]*(0.94 + Math.random()*0.12);   // each fighter sounds different
+  const big = amt > 0.85, T = big ? 0.75 : 0.42 + Math.random()*0.12;
+  const f0 = 135*voice;
+  const src = C.createOscillator(); src.type = 'sawtooth';
+  src.frequency.setValueAtTime(f0*1.25, t); src.frequency.linearRampToValueAtTime(f0*(big ? 1.9 : 1.6), t + 0.06);
+  src.frequency.exponentialRampToValueAtTime(f0*(big ? 1.2 : 0.95), t + T);
+  const vib = C.createOscillator(), vibG = C.createGain(); vib.frequency.value = 7 + Math.random()*3; vibG.gain.value = f0*0.05;
+  vib.connect(vibG).connect(src.frequency); vib.start(t); vib.stop(t + T + 0.05);
+  const grit = C.createWaveShaper(); grit.curve = SFX.dist;
+  const pre = C.createGain(); pre.gain.value = 0.25;
+  src.connect(pre).connect(grit);
+  // formants: "ah" (700 / 1150 / 2600 Hz) closing to "uh" (550 / 950 / 2400 Hz)
+  const env = C.createGain(); env.gain.setValueAtTime(0.0001, t); env.gain.exponentialRampToValueAtTime(0.9*a, t + 0.025);
+  env.gain.setValueAtTime(0.9*a, t + T*0.45); env.gain.exponentialRampToValueAtTime(0.0001, t + T);
+  [[700, 550, 9, 1], [1150, 950, 11, 0.55], [2600, 2400, 14, 0.25]].forEach(([fa, fb, q, gain]) => {
+    const bp = C.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = q;
+    bp.frequency.setValueAtTime(fa*Math.sqrt(voice), t); bp.frequency.linearRampToValueAtTime(fb*Math.sqrt(voice), t + T);
+    const g = C.createGain(); g.gain.value = gain*4; grit.connect(bp).connect(g).connect(env); });
+  env.connect(O); src.start(t); src.stop(t + T + 0.05);
+  // the gasp: breath noise through the same "ah"
+  const bp = C.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1300*Math.sqrt(voice); bp.Q.value = 1.2;
+  const gn = C.createGain(); sfxEnv(gn, t, 0.01, 0.18*a, T*0.8);
+  sfxNoise(SFX.noise, t, T + 0.05).connect(bp).connect(gn).connect(O);
 }
 // ignite / retract: a gritty plasma "vrooom". A buzzing low hum that swells in (or dies out) while a filter
 // opens (or closes) over it, with a hissing whoosh and a burst of crackle as the plasma catches.
@@ -677,36 +708,43 @@ function bladeSegVsBody(Att, Def, cur, pv, sdt){
   const moveAt = u => {
     const c = lerpV(cur.b, cur.t, u), p = lerpV(pv.b, pv.t, u), m = sub(c, p);
     const ax = dot(m, cur.d), lat = len(sub(m, mul(cur.d, ax)));
-    return {m, ax, lat, spd: len(m)/sdt};
+    // your own blade: only as fast as you are really swinging it (not the saber springing into your guard at round start)
+    const own = self ? (Att.saber.tvh || 0) + (Att.saber.tva || 0)*((cur.off || 0.05) + (cur.len || BLADE)*u) : Infinity;
+    return {m, ax, lat, spd: Math.min(len(m)/sdt, own)};
   };
-  const MINSPD = 0.3;
+  // your own blade can hurt you too, but only in a real swing: holding it or walking with it near you doesn't
+  // (and never the forearm of the hand holding it). It doesn't count in your stats as a hit.
+  const self = Att === Def, MINSPD = self ? 3 : 0.3;
+  const statA = (...a) => { if (!self) stat(Att.idx, ...a); };
+  const handArm = self ? (Att.saber.hand === 9 ? 'forearmL' : 'forearmR') : '';
+  const ouch = (p, amt) => pain(Def, p, amt, self);
   const stabby = m => m.ax > m.lat*1.3;
 
   if (Def.alive){
     const brain = Def.pts[0], db = ptSeg(brain, cur.b, cur.t);
     if (db.d < BRAIN_R){
       const m = moveAt(db.t);
-      if (m.spd > MINSPD){ spark(db.c, 30, '#ff9', Def.idx); gore(db.c, m.m, 36, 4); stat(Att.idx, 'brain'); kill(Def, stabby(m) ? 'was stabbed through the brain' : 'had their skull split'); return; }
+      if (m.spd > MINSPD){ spark(db.c, 30, '#ff9', Def.idx); gore(db.c, m.m, 36, 4); statA('brain'); kill(Def, self ? 'stabbed themselves in the head' : stabby(m) ? 'was stabbed through the brain' : 'had their skull split'); return; }
     }
     const hp = attPos(Def, Def.heart), dh = ptSeg(hp, cur.b, cur.t);
     if (dh.d < HEART_R && Def.pts[Def.heart.a].ctl){
       const m = moveAt(dh.t);
       if (m.spd > MINSPD){
-        spark(dh.c, 30, '#ff9', Def.idx); gore(dh.c, m.m, 40, 3); stat(Att.idx, 'heart');
+        spark(dh.c, 30, '#ff9', Def.idx); gore(dh.c, m.m, 40, 3); statA('heart');
         // the blade leaves a hole where it went in (and out the back if it went through)
         const h = Def.heart; addWound(Def, h.a, h.b, h.t, mul(cur.d, -1), 'upperTorso', 'stab'); if ((1 - dh.t)*BLADE > 0.3) addWound(Def, h.a, h.b, h.t, cur.d, 'upperTorso', 'stab');
-        kill(Def, stabby(m) ? 'was stabbed through the heart' : 'had their heart cut'); return; }
+        ouch(dh.c, 1); kill(Def, self ? 'stabbed themselves through the heart' : stabby(m) ? 'was stabbed through the heart' : 'had their heart cut'); return; }
     }
     if (db.d < HEAD_R && Def.headCool < gameTime){
       const m = moveAt(db.t);
-      if (m.spd > MINSPD){ Def.headCool = gameTime+0.4; spark(db.c, 10, '#f80', Def.idx); pushMsg(`${Def.name}'s head is grazed.`); }
+      if (m.spd > MINSPD){ Def.headCool = gameTime+0.4; spark(db.c, 10, '#f80', Def.idx); ouch(db.c, 0.5); pushMsg(self ? `${Def.name} grazed their own head!` : `${Def.name}'s head is grazed.`); }
     }
   }
 
   let changed = false;
   for (let si = Def.sticks.length-1; si >= 0; si--){
     const st = Def.sticks[si];
-    if (!st || st.cool > gameTime) continue;
+    if (!st || st.cool > gameTime || st.part === handArm) continue;
     const P = Def.pts[st.a], Q = Def.pts[st.b];
     if (dist(P,Q) < 0.05) continue;
     const r = partR(st.part);
@@ -734,16 +772,16 @@ function bladeSegVsBody(Att, Def, cur, pv, sdt){
         addWound(Def, st.a, st.b, t, mul(cur.d, -1), st.part, 'stab');                 // entry hole
         if (remain > 2*r + 0.02) addWound(Def, st.a, st.b, t, cur.d, st.part, 'stab');   // ran clean through: exit hole
         gore(hitP, cur.d, 20, 1);
-        if (wasAlive) stat(Att.idx, 'stab', st.part);
+        if (wasAlive) statA('stab', st.part);
       } else {
         // a gash: a burnt line on the side the blade came in from
         const fr = stickFrame(Def, st.a, st.b), inn = mul(m.m, -1);
         for (const k of [-1, -0.5, 0, 0.5, 1]) addWound(Def, st.a, st.b, clamp(t + k*0.05*0.3/Math.max(0.1, st.len), 0.02, 0.98), inn, st.part, 'gash');
         gore(hitP, m.m, 16, 1);
-        if (wasAlive) stat(Att.idx, 'gash', st.part);
+        if (wasAlive) statA('gash', st.part);
       }
       spark(hitP, 12, '#f80', Def.idx);
-      if (wasAlive) pushMsg(`${Def.name} is ${kind==='stab'?'stabbed':'cut'} in the ${name}.`);
+      if (wasAlive){ ouch(hitP, kind === 'stab' ? 0.8 : 0.6); pushMsg(self ? `${Def.name} ${kind==='stab'?'stabbed':'cut'} their own ${name}!` : `${Def.name} is ${kind==='stab'?'stabbed':'cut'} in the ${name}.`); }
       continue;
     }
     const full = kind === 'sever';
@@ -752,12 +790,13 @@ function bladeSegVsBody(Att, Def, cur, pv, sdt){
     spark(hitP, full ? 26 : 16, '#f80', Def.idx);
     gore(hitP, m.m, full ? (isTorso(st.part) ? 90 : 45) : 22, full ? (isTorso(st.part) ? 14 : 7) : 2);
     if (wasAlive){
-      if (full){ stat(Att.idx, 'sever', st.part); stat(Def.idx, 'lost', st.part); } else stat(Att.idx, 'cut', st.part);
-      if (full && st.part === 'neck') stat(Att.idx, 'behead');
-      if (full && isTorso(st.part)) stat(Att.idx, 'halve');
-      if (st.part === 'neck') kill(Def, full ? 'was beheaded' : 'had their throat cut');
-      else if (isTorso(st.part)) kill(Def, 'was cut in half');
-      else pushMsg(full ? `${Def.name} lost the ${name}!` : `${Def.name}'s ${name} is left dangling!`);
+      if (full){ statA('sever', st.part); stat(Def.idx, 'lost', st.part); } else statA('cut', st.part);
+      if (full && st.part === 'neck') statA('behead');
+      if (full && isTorso(st.part)) statA('halve');
+      ouch(hitP, full ? 1 : 0.75);
+      if (st.part === 'neck') kill(Def, self ? (full ? 'cut off their own head' : 'cut their own throat') : full ? 'was beheaded' : 'had their throat cut');
+      else if (isTorso(st.part)) kill(Def, self ? 'cut themselves in half' : 'was cut in half');
+      else pushMsg(self ? (full ? `${Def.name} cut off their own ${name}!` : `${Def.name} cut into their own ${name}!`) : full ? `${Def.name} lost the ${name}!` : `${Def.name}'s ${name} is left dangling!`);
     }
   }
   if (changed) updateTopology(Def);
@@ -865,7 +904,7 @@ function step(dt, ctrls, moves, sabScale){
     }
     }));
   }
-  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (i !== j){
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (i !== j || (gameMode !== 'calib' && !fighters[i].dummy)){
     const F = fighters[i];
     sabersOf(F).forEach((s, k) => { if (prev[i][k]) withSaber(F, s, () => bladeVsBody(F, fighters[j], prev[i][k], dt*((sabScale && sabScale[i]) || 1))); });
   }
@@ -1632,6 +1671,10 @@ const S_MODE_SPLIT = () => gameMode === 'split' && role === 'solo';
 function handleEvent(e){
   if (e.k === 'm'){ messages.push({s:e.s, t:performance.now()}); if (messages.length > 5) messages.shift(); }
   else if (e.k === 'bl') spawnGore(e);
+  else if (e.k === 'pn'){
+    const d = Math.hypot(e.p[0] - camera.position.x, e.p[1] - camera.position.y, e.p[2] - camera.position.z);
+    sfxPain(e.f, (+e.a || 0.6)*(e.f === myIdx() ? 1 : clamp(2.2/(0.6 + d), 0.3, 1)));
+  }
   else if (e.k === 'ig'){ const d = Math.hypot(e.p[0] - camera.position.x, e.p[1] - camera.position.y, e.p[2] - camera.position.z); sfxIgnite(e.on, clamp(2.2/(0.6 + d), 0.25, 1)); }
   else if (e.k === 'st'){
     // only real players here get them: you (or player 2 in local splitscreen)
@@ -2707,7 +2750,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14r (plasma ignite sound, double blade upright)';
+const BUILD = 'build 2026-12-14s (your own blade can hurt you, pain sound)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
