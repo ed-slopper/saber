@@ -77,8 +77,6 @@
   <label style="display:none">First-person field of view <input type="range" autocomplete="off" id="fov" min="60" max="125" step="5"><span id="fovv"></span></label>
   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="lefty"> Left-handed</label>
   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="showIn" checked> Show phone inputs</label>
-  <label style="flex-direction:row;align-items:center;gap:6px" title="Test: no thumb pad. Moving the phone itself moves your hand, made bigger."><input type="checkbox" autocomplete="off" id="handMo"> Test: hand follows phone movement (no thumb pad)</label>
-  <label id="handGainL">Movement exaggeration <input type="range" autocomplete="off" id="handGain" min="1" max="8" step="0.5"><span id="handGainV"></span></label>
   <label style="display:none">AI reflexes <input type="range" autocomplete="off" id="aiSkill" min="0" max="1" step="0.1" value="0.5"></label>
   <label style="display:none">Sound volume <input type="range" autocomplete="off" id="vol" min="0" max="1" step="0.05"><span id="volv"></span></label>
 </div>
@@ -1123,7 +1121,6 @@ function setupPhone(c){
       phone.mv = {f:clamp(+d.mf || 0, -1, 1), s:clamp(+d.ms || 0, -1, 1)};
       phone.fj = Array.isArray(d.fj) && d.fj.length === 5 ? d.fj.map(x => clamp(+x || 0, -1, 1)) : null;   // raw finger-camera reading
       phone.cr = clamp(+d.cr || 0, 0, 1);
-      phone.hd = Array.isArray(d.hd) && d.hd.length === 3 ? d.hd.map(v => clamp(+v || 0, -0.5, 0.5)) : null;   // how far the phone moved: right, up, forward (m)
       phone.sw = Array.isArray(d.sw) ? {g:clamp(+d.sw[0] || 0, 0, 60), a:clamp(+d.sw[1] || 0, 0, 200)} : null;   // swing speed: spin (rad/s), acceleration (m/s²)
       if (!phone.R0) phone.R0 = phone.R;
     }
@@ -1236,11 +1233,6 @@ function phoneCtrl(){
   let h;
   if (armOn && armCal) h = add(V(s*0.12, 0.15, 0.22), armOffset());   // calibrated: the arm follows the phone's aim
   else h = V(s*0.12 + dir.x*0.25*au, -0.1 + dir.y*0.25*au, 0.22 + Math.max(0, dir.z)*0.22*au);
-  // test mode: the phone's own movement (made bigger) moves the hand, and the thumb pad is ignored
-  if (handMotion){
-    const m = phone.hd || [0, 0, 0];
-    return {h: add(h, V(m[0]*handGain, m[1]*handGain, m[2]*handGain)), d: dir};
-  }
   // thumb pad: moves the hand (the saber's pivot). x = toward the phone's right edge, y = toward its top.
   if (t.x || t.y){
     // joy: thumb across = left/right, along = up/down (like a joystick, whatever way the phone faces)
@@ -1836,7 +1828,6 @@ function drawHud(S, meArg, x0 = 0, part = 0){
 }
 // ---- corner panel: what the phone is sending right now -----------------------------------
 let showInputs = store.get('saber.inputs') !== '0';
-let handMotion = store.get('saber.handMotion') === '1', handGain = clamp(+store.get('saber.handGain') || 3, 1, 8);
 // voice levels for the panel: your phone mic and the other player's voice. Read from the connection's own
 // stats (incoming audio level), which works without the page ever being clicked and for network audio
 // (Web Audio would need a click first, and Chrome feeds it silence for a remote stream).
@@ -2448,11 +2439,6 @@ leftyEl.onchange = () => {
   if (phoneConn && phoneConn.open) phoneConn.send({t:'hand', left:lefty});
   pushMsg(lefty ? 'Left-handed: saber goes to your left hand.' : 'Right-handed: saber goes to your right hand.');
 };
-{ const el = document.getElementById('handMo'), g = document.getElementById('handGain'), gv = document.getElementById('handGainV'), gl = document.getElementById('handGainL');
-  const show = () => { gl.style.display = handMotion ? '' : 'none'; gv.textContent = handGain.toFixed(1) + '×'; };
-  el.checked = handMotion; g.value = handGain; show();
-  el.onchange = () => { handMotion = el.checked; store.set('saber.handMotion', handMotion ? '1' : '0'); show(); pushMsg(handMotion ? 'Test: move the phone itself to move your hand (thumb pad off).' : 'Thumb pad moves your hand again.'); };
-  g.oninput = () => { handGain = +g.value; store.set('saber.handGain', String(handGain)); show(); }; }
 { const el = document.getElementById('showIn'); el.checked = showInputs; el.onchange = () => { showInputs = el.checked; store.set('saber.inputs', showInputs ? '1' : '0'); }; }
 const tsEl = document.getElementById('ts'), tsv = document.getElementById('tsv');
 tsEl.oninput = () => { timeScale = +tsEl.value; tsv.textContent = timeScale.toFixed(2) + '×'; };
@@ -2639,7 +2625,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14o (test: hand follows phone movement)';
+const BUILD = 'build 2026-12-14n (strike power knockback)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
@@ -2766,14 +2752,6 @@ function phoneMain(code){
     if (mover.swinging){ const k = Math.exp(-dt/0.08); mover.vf *= k; mover.vr *= k; }
     else { mover.vf = (mover.vf + p.f*dt)*Math.exp(-dt/0.7); mover.vr = (mover.vr + p.r*dt)*Math.exp(-dt/0.7); }
     if (still){ const k = Math.exp(-dt/0.1); mover.vf *= k; mover.vr *= k; mover.vu *= k; }
-    // hand motion (test): how far the phone has moved, right/up/forward. Leaky double integration: it follows a
-    // push or a lunge and then drifts back to 0 (your guard), so sensor drift can't carry the hand away.
-    { const H = mover.hd || (mover.hd = {v:[0, 0, 0], x:[0, 0, 0]}), a = [p.r, p.u, p.f], kv = Math.exp(-dt/0.35), kx = Math.exp(-dt/0.6);
-      for (let i = 0; i < 3; i++){
-        const ai = Math.abs(a[i]) < 0.25 ? 0 : a[i];
-        H.v[i] = (H.v[i] + ai*dt)*kv; if (still) H.v[i] *= Math.exp(-dt/0.08);
-        H.x[i] = clamp((H.x[i] + H.v[i]*dt)*kx, -0.5, 0.5);
-      } }
     // vertical: double integration with leaks -> a short-term "how far did I dip" estimate
     if (!mover.swinging){ mover.vu = (mover.vu + p.u*dt)*Math.exp(-dt/0.6); mover.pu = (mover.pu + mover.vu*dt)*Math.exp(-dt/2.5); }
     else { mover.vu *= Math.exp(-dt/0.1); mover.pu *= Math.exp(-dt/1.0); }
@@ -3058,7 +3036,7 @@ function phoneMain(code){
       const o = mover.out;
       const FF = cal.moveMode === 'finger' && mover.cam.finger, q = v => Math.round(v*1000)/1000;
       const sw = [Math.round((mover.swPk || 0)*Math.PI/180*10)/10, Math.round((mover.acPk || 0)*10)/10]; mover.swPk = (mover.swPk || 0)*0.5; mover.acPk = (mover.acPk || 0)*0.5;
-      send({t:'o', sw, hd:mover.hd ? mover.hd.x.map(v => Math.round(v*1000)/1000) : null, ml:!window.__micActive ? -1 : Math.round((window.__micLvl || 0)*100)/100, mx:window.__micActive ? (window.__micState || '') : '', a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100, mf:o.f, ms:o.s, cr:o.cr,
+      send({t:'o', sw, ml:!window.__micActive ? -1 : Math.round((window.__micLvl || 0)*100)/100, mx:window.__micActive ? (window.__micState || '') : '', a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100, mf:o.f, ms:o.s, cr:o.cr,
         fj: FF ? [q(FF.jx), q(FF.jy), q(FF.frac), q(FF.mdark), FF.on ? 1 : 0] : null});
     }
     drawPad(now);
