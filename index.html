@@ -73,7 +73,7 @@
   <button id="bTut">Tutorial video</button>
   <button id="bReset" style="display:none">Restart round (R)</button>
   <button id="bView" style="display:none">Toggle view (V)</button>
-  <label>Game speed (lower = slow-mo) <input type="range" autocomplete="off" id="ts" min="0.1" max="1" step="0.05" value="0.5"><span id="tsv">0.50×</span></label>
+  <label>Game speed vs AI (lower = slow-mo; real players are always 1×) <input type="range" autocomplete="off" id="ts" min="0.1" max="1" step="0.05" value="0.5"><span id="tsv">0.50×</span></label>
   <label style="display:none">First-person field of view <input type="range" autocomplete="off" id="fov" min="60" max="125" step="5"><span id="fovv"></span></label>
   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="lefty"> Left-handed</label>
   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="showIn" checked> Show phone inputs</label>
@@ -220,6 +220,7 @@ const JOINT_R = {1:0.06, 2:0.095, 3:0.088, 4:0.058, 7:0.058, 5:0.043, 8:0.043, 1
 let gameTime = 0, lastSdt = MAX_SUB, stepCount = 0;
 let fighters = [], events = [], netEvents = [], over = null;
 let timeScale = 0.5;          // default: half speed (your own saber still moves in real time)
+const gameSpeed = () => role !== 'solo' ? 1 : timeScale;   // a match against a real player always runs at full speed
 let gameMode = 'duel';           // 'duel' (vs AI / friend) or 'practice' (frozen dummies)
 const RESTART_DELAY = 3000;      // ms after a round ends before the next one starts
 
@@ -1243,7 +1244,7 @@ function snapFighter(F){
   };
 }
 const myMicLvl = () => usingPhone() && phone.ml !== undefined ? phone.ml : -1;
-const makeSnap = ev => ({f:fighters.map(snapFighter), ts:timeScale, ev, mode:gameMode, online:role !== 'solo', vl:role === 'host' ? myMicLvl() : -1,
+const makeSnap = ev => ({f:fighters.map(snapFighter), ts:gameSpeed(), ev, mode:gameMode, online:role !== 'solo', vl:role === 'host' ? myMicLvl() : -1,
   mt: matchOn() ? {ph:MATCH.ph, rd:MATCH.ready, w:MATCH.wins} : null,
   over: over && {t:over.t, r:over.r, cd:Math.max(0, Math.ceil((RESTART_DELAY - (performance.now() - over.at))/1000))}});
 
@@ -1979,8 +1980,8 @@ function frame(now){
   } else {
     AI.skill = +document.getElementById('aiSkill').value;
     // players' sabers run in real time; enough substeps that a real-time swing still cuts cleanly
-    const gdt = rdt * timeScale, n = Math.max(1, Math.ceil(Math.max(gdt, rdt)/MAX_SUB)), sdt = gdt/n;
-    const humanSab = 1/timeScale, sabScale = role === 'host' || gameMode === 'split' ? [humanSab, humanSab] : [humanSab];
+    const spd = gameSpeed(), gdt = rdt * spd, n = Math.max(1, Math.ceil(Math.max(gdt, rdt)/MAX_SUB)), sdt = gdt/n;
+    const humanSab = 1/spd, sabScale = role === 'host' || gameMode === 'split' ? [humanSab, humanSab] : [humanSab];
     // split screen: player 2 plays with the second phone
     const p2C = gameMode === 'split' ? (() => { const c = withSlot(2, localCtrl), o = offCtrl(4); if (o) c.c2 = o; return c; })() : null, p2M = gameMode === 'split' ? withSlot(2, () => usingPhone() && phone.mv ? phone.mv : {f:0, s:0}) : null;
     for (let k = 0; k < n; k++){
@@ -2505,7 +2506,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14e (tutorial sound, lobby without calibrating)';
+const BUILD = 'build 2026-12-14f (real matches at full speed)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
