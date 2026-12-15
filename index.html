@@ -1281,6 +1281,8 @@ function phoneCtrl(){
     const ay = t.fr === 'phone' ? toLocal(R.y) : V(0, 1, 0);
     h = add(h, add(mul(ax, t.x), mul(ay, t.y)));
   }
+  // double-bladed saber: held upright at recenter = horizontal across your body (turned 90° in the plane in front of you)
+  if (phone.db) return {h, d: V(s*dir.y, -s*dir.x, dir.z)};
   return {h, d: dir};
 }
 // how hard the real phone is being swung: 0 = held still, 1 = a fast swing, up to 1.5 for a really hard one
@@ -2685,7 +2687,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14p (double-bladed saber, ignition button)';
+const BUILD = 'build 2026-12-14q (double blade rests horizontal)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
