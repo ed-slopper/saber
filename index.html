@@ -22,6 +22,8 @@
   #help{position:fixed;bottom:6px;left:10px;font-size:12px;opacity:.65;pointer-events:none}
   #modal{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;z-index:10}
   #modal[hidden]{display:none}
+  #modal .box.tut{max-width:min(860px, 94vw)}
+  #tutVid{width:min(820px, 88vw);aspect-ratio:16/9;border:0;border-radius:6px;display:block;margin:10px auto 0}
   #modal .box{background:#121822;border:1px solid #2f3d52;border-radius:10px;padding:18px;max-width:460px;text-align:center}
   #modal input{width:90%;background:#0b0f16;color:#fff;border:1px solid #2f3d52;padding:6px;border-radius:4px;font:inherit}
   #modal button{margin-top:10px;background:#223047;color:#fff;border:1px solid #3c4f6b;border-radius:6px;padding:7px 14px;cursor:pointer}
@@ -68,6 +70,7 @@
   <button id="bPhone" style="display:none">Use phone as saber</button>
   <button id="bSplit">Local splitscreen</button>
   <button id="bCalib">Calibration room</button>
+  <button id="bTut">Tutorial video</button>
   <button id="bReset" style="display:none">Restart round (R)</button>
   <button id="bView" style="display:none">Toggle view (V)</button>
   <label>Game speed (lower = slow-mo) <input type="range" autocomplete="off" id="ts" min="0.1" max="1" step="0.05" value="0.5"><span id="tsv">0.50×</span></label>
@@ -1068,6 +1071,7 @@ function setupPhone(c){
     if (curSlot > 2){ pushMsg(`${nameOf(ownerSlot(curSlot))}'s second phone connected: dual wield!`); withSlot(ownerSlot(curSlot), () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'dual', on:true}); }); }
     if (pcFinger && curSlot === 1) c.send({t:'fingerMap', map:pcFinger.map, min:pcFinger.min, quiet:true});
     if (document.getElementById('qr')) closeModal();          // the QR window isn't needed once the phone is in
+    if (curSlot === 1 && !localStorage.getItem('saber.tutSeen')){ localStorage.setItem('saber.tutSeen', '1'); showTutorial(true); }   // first phone on this PC: show the tutorial video
     pushMsg('Phone saber connected. Hold it as shown on the phone, then tap Recenter.');
   });
   c.on('data', d => {
@@ -2011,7 +2015,15 @@ function frame(now){
 // =====================================================================================
 const modal = document.getElementById('modal'), mbox = document.getElementById('mbox');
 function openModal(html){ mbox.innerHTML = html + '<br><button id="mClose">Close</button>'; modal.hidden = false; document.getElementById('mClose').onclick = closeModal; }
-function closeModal(){ modal.hidden = true; }
+function closeModal(){ modal.hidden = true; const v = document.getElementById('tutVid'); if (v) v.remove(); mbox.classList.remove('tut'); }
+// the phone controls tutorial video (YouTube), shown the first time a phone connects and from the "Tutorial video" button
+const TUTORIAL_YT = 'HBUL9geqibU';
+function showTutorial(first){
+  openModal(`<b>${first ? 'Phone connected! ' : ''}How the phone controls work</b>
+    <iframe id="tutVid" src="https://www.youtube-nocookie.com/embed/${TUTORIAL_YT}?autoplay=1&mute=1&rel=0&playsinline=1" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="Phone controls tutorial"></iframe>
+    <div style="font-size:12px;opacity:.75;margin-top:6px">Starts muted: click the video for sound. You can watch it again any time with <b>Tutorial video</b> in the side panel.</div>`);
+  mbox.classList.add('tut');
+}
 const baseUrl = () => location.href.split('#')[0];
 const isHttps = () => location.protocol === 'https:';
 function qrSvg(text){ if (typeof qrcode === 'undefined') return ''; const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag(4, 2); }
@@ -2323,6 +2335,7 @@ function crFinish(){
   document.getElementById('crAgain').onclick = startCalibRoom;
 }
 document.getElementById('bCalib').onclick = startCalibRoom;
+document.getElementById('bTut').onclick = () => showTutorial(false);
 function crStop(){ crAbort(); gameMode = CR.prevMode === 'practice' ? 'practice' : 'duel'; resetRound(); }
 // big Calibrate button that shows once your phone is connected
 const crQuick = document.createElement('button');
@@ -2479,7 +2492,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14b (arena model)';
+const BUILD = 'build 2026-12-14c (tutorial video)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
