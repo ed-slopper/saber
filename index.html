@@ -77,7 +77,6 @@
   <label style="display:none">First-person field of view <input type="range" autocomplete="off" id="fov" min="60" max="125" step="5"><span id="fovv"></span></label>
   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="lefty"> Left-handed</label>
   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="showIn" checked> Show phone inputs</label>
-  <label style="flex-direction:row;align-items:center;gap:6px" title="Experimental: no lock-on. You and the camera face whichever way the phone faces."><input type="checkbox" autocomplete="off" id="freeFace"> Free facing (no lock-on: view turns with the phone)</label>
   <label style="display:none">AI reflexes <input type="range" autocomplete="off" id="aiSkill" min="0" max="1" step="0.1" value="0.5"></label>
   <label style="display:none">Sound volume <input type="range" autocomplete="off" id="vol" min="0" max="1" step="0.05"><span id="volv"></span></label>
 </div>
@@ -727,12 +726,6 @@ function step(dt, ctrls, moves, sabScale){
   // fighters face their foe (dummies keep their fixed facing)
   for (const F of fighters){
     if (!F.alive || F.dummy || F.fixedFwd) continue;
-    const c = ctrls[F.idx], fy = c && typeof c.fy === 'number' && isFinite(c.fy) ? c.fy : null;
-    if (fy !== null){
-      if (F.yaw0 === undefined){ F.yaw0 = Math.atan2(F.fwd.x, F.fwd.z); F.fy0 = fy; }   // starts facing the foe, then turns with the phone
-      const a = F.yaw0 - (fy - F.fy0); F.fwd = V(Math.sin(a), 0, Math.cos(a)); continue;
-    }
-    F.yaw0 = undefined;
     const d = sub(foeOf(F).pos, F.pos); d.y = 0; if (len(d) > 0.05) F.fwd = norm(d);
   }
   for (const F of fighters){ const c = F.dummy ? null : ctrls[F.idx]; const want = F.alive && c ? clamp(+c.cr || 0, 0, 1) : 0; F.crouch = (F.crouch || 0) + (want - (F.crouch || 0))*Math.min(1, dt*10); }
@@ -879,7 +872,6 @@ function withSlot(slot, fn){
 const ownerSlot = s => s > 2 ? s - 2 : s;     // which player a phone belongs to
 // the off hand's controls: same as the main hand's, mirrored to the other side of the body
 function offCtrl(slot){
-  ffBorrow = withSlot(ownerSlot(slot), () => phone.ffOn && phone.ff ? phone.ff.Ys - phone.ff.acc : 0);
   return withSlot(slot, () => {
     if (!usingPhone()) return null;
     const L = lefty; lefty = !L;
@@ -1181,32 +1173,7 @@ let armOn = store.get('saber.armon') !== '0', armStr = +(store.get('saber.armstr
 // an earth-space vector → the phone's recenter-pose frame → game local (x right, y up, z forward)
 function phoneLocal(e){
   const R0 = phone.R0 || phone.R, s = lefty ? -1 : 1;
-  const w = V(dot(R0.x, e), dot(R0.y, e), dot(R0.z, e)), l = V(-s*w.z, w.y, -s*w.x);
-  const dl = phoneRaw ? 0 : phone.ffOn ? phone.ff.Ys - phone.ff.acc : curSlot > 2 ? ffBorrow : 0;   // free facing: how far the body has turned (right +) from the recenter frame
-  if (!dl) return l;
-  const c = Math.cos(dl), sn = Math.sin(dl);
-  return V(l.x*c - l.z*sn, l.y, l.z*c + l.x*sn);
-}
-let phoneRaw = false, ffBorrow = 0;   // ffBorrow: the off-hand phone turns with its owner's body
-// ---- free facing (experimental): no lock-on; you (and the camera) face wherever the phone faces, instantly ----
-// "Facing" is read from the phone's screen direction: in the hilt grip you tilt the blade forward and back by
-// turning the phone around that axis, so tilting doesn't turn you; turning the phone left/right does.
-// Sends fy = how far you've turned (radians, right +) since you started.
-const FF_LAG = 0;   // seconds the body takes to follow (0 = instant)
-function freeFaceUpdate(){
-  const now = performance.now(), R0 = phone.R0 || phone.R;
-  phoneRaw = true; const p = phoneLocal(phone.R.z); phoneRaw = false;
-  const aim = Math.atan2(p.x, p.z), horiz = Math.hypot(p.x, p.z);
-  let f = phone.ff;
-  if (!f){ f = phone.ff = {acc:-aim, aimU:aim, prev:aim, Y:0, Ys:0, R0, last:now}; }
-  const dt = Math.min(0.1, (now - f.last)/1000); f.last = now;
-  if (f.R0 !== R0){ f.R0 = R0; f.acc = f.Y - aim; f.aimU = aim; f.prev = aim; }   // recentered: keep facing where you are
-  if (horiz > 0.35){
-    let d = aim - f.prev; d -= Math.round(d/(2*Math.PI))*2*Math.PI; f.aimU += d; f.prev = aim;
-    f.Y = f.acc + f.aimU;
-  }
-  f.Ys = FF_LAG > 0 ? f.Ys + (f.Y - f.Ys)*(1 - Math.exp(-dt/FF_LAG)) : f.Y;
-  phone.ffOn = true;
+  const w = V(dot(R0.x, e), dot(R0.y, e), dot(R0.z, e)); return V(-s*w.z, w.y, -s*w.x);
 }
 function armAim(){
   const p = phoneLocal(mul(phone.R.x, lefty ? 1 : -1));   // the phone edge that points at the monitor in the guard grip
@@ -1242,13 +1209,9 @@ function phoneCtrl(){
 const usingPhone = () => phoneConn && phone.R && performance.now() - phone.last < 600;
 function localCtrl(){
   // the phone is the only controller: without it you just hold your guard
-  const ff = freeFace && usingPhone() && !CR.active && curSlot <= 2;
-  if (ff) freeFaceUpdate(); else phone.ffOn = false;
   const c = usingPhone() ? phoneCtrl() : {h:V(lefty ? -0.12 : 0.12, 0.15, 0.22), d:norm(V(0, 1, 0.15))};
   const cr = usingPhone() ? (phone.cr || 0) : 0;
-  const out = {h:{x:r3(c.h.x), y:r3(c.h.y), z:r3(c.h.z)}, d:{x:r3(c.d.x), y:r3(c.d.y), z:r3(c.d.z)}, lh:lefty, cr};
-  if (ff) out.fy = r3(phone.ff.Ys);
-  return out;
+  return {h:{x:r3(c.h.x), y:r3(c.h.y), z:r3(c.h.z)}, d:{x:r3(c.d.x), y:r3(c.d.y), z:r3(c.d.z)}, lh:lefty, cr};
 }
 // vs AI: restart now. Online: both players have to ask (R key or the phone's Restart button)
 const restartVotes = {host:0, guest:0};
@@ -1824,7 +1787,6 @@ function drawHud(S, meArg, x0 = 0, part = 0){
 }
 // ---- corner panel: what the phone is sending right now -----------------------------------
 let showInputs = store.get('saber.inputs') !== '0';
-let freeFace = store.get('saber.freeFace') === '1';
 // voice levels for the panel: your phone mic and the other player's voice. Read from the connection's own
 // stats (incoming audio level), which works without the page ever being clicked and for network audio
 // (Web Audio would need a click first, and Chrome feeds it silence for a remote stream).
@@ -2412,7 +2374,6 @@ leftyEl.onchange = () => {
   if (phoneConn && phoneConn.open) phoneConn.send({t:'hand', left:lefty});
   pushMsg(lefty ? 'Left-handed: saber goes to your left hand.' : 'Right-handed: saber goes to your right hand.');
 };
-{ const el = document.getElementById('freeFace'); el.checked = freeFace; el.onchange = () => { freeFace = el.checked; store.set('saber.freeFace', freeFace ? '1' : '0'); pushMsg(freeFace ? 'Free facing ON: turn your phone to turn your view.' : 'Free facing OFF: you lock on to your opponent.'); }; }
 { const el = document.getElementById('showIn'); el.checked = showInputs; el.onchange = () => { showInputs = el.checked; store.set('saber.inputs', showInputs ? '1' : '0'); }; }
 const tsEl = document.getElementById('ts'), tsv = document.getElementById('tsv');
 tsEl.oninput = () => { timeScale = +tsEl.value; tsv.textContent = timeScale.toFixed(2) + '×'; };
@@ -2545,7 +2506,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14h (free facing: view follows phone)';
+const BUILD = 'build 2026-12-14f (real matches at full speed)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
