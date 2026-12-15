@@ -2222,7 +2222,7 @@ function startCalibRoom(){
   if (!usingPhone()){ openModal('<h3>Calibration room</h3><p>Connect your phone first (<b>Use phone as saber</b>), hold it like the picture, and make sure it is sending motion.</p>'); return; }
   openModal(`<h3>Calibration room</h3>
     <p style="text-align:left"><b>1. Copy the trainer.</b> A trainer stands in front of you and moves their saber. Move yours the same way, like a mirror: when their blade goes to your left, yours goes left too. Move from the shoulder and keep your wrist fairly still.</p>
-    <p style="text-align:left"><b>2. Finger joystick.</b> Your finger on the phone's back camera works like a joystick. A box with an arrow tells you what to do: first rest your finger in the middle (that's standing still), then push it FORWARD, RIGHT, BACK and LEFT, and last follow the spinning arrow round in a circle. Your player walks that way while you do it.</p>
+    <p style="text-align:left"><b>2. Finger joystick.</b> Your finger on the phone's back camera works like a joystick. A box with an arrow tells you what to do: first rest your finger in the middle (that marks the centre), then push it FORWARD, RIGHT, BACK and LEFT, and last follow the spinning arrow round in a circle. Your player walks that way while you do it.</p>
     <button id="crGo">Start</button> <button id="crSwingOnly" class="alt">Only the swing part</button> <button id="crWalkOnly" class="alt">Only the walking part</button>`);
   document.getElementById('crGo').onclick = () => crBegin({swing:true, walk:true});
   document.getElementById('crSwingOnly').onclick = () => crBegin({swing:true, walk:false});
@@ -2250,7 +2250,7 @@ function crStartWalk(){
   const me = fighters[0]; me.fixedFwd = true; me.fwd = V(0,0,-1);
   fighters[1].pos = V(0, 0, -7); fighters[1].fwd = V(0,0,1);         // trainer steps back out of the way
   CR.jsteps = [
-    {id:'rest',    title:'REST your finger in the MIDDLE', sub:'Cover the back camera with your finger resting in the middle. That is standing still.', secs:2.5},
+    {id:'rest',    title:'REST your finger in the MIDDLE', sub:'Cover the back camera with your finger resting in the middle. That marks the centre of your joystick.', secs:2.5},
     {id:'forward', title:'Push FORWARD', sub:'Slide or press your finger the way that feels like forward on a joystick.', th:0, secs:2.5},
     {id:'right',   title:'Push RIGHT', sub:'Now the way that feels like right.', th:Math.PI/2, secs:2.5},
     {id:'back',    title:'Push BACK', sub:'Now the way that feels like back.', th:Math.PI, secs:2.5},
@@ -2356,7 +2356,7 @@ function crFinish(){
       savePcFinger(null, min, J);
       // how far apart your pushes were from your resting spot, compared with how much the resting spot wobbled
       const spread = [...J.r].sort((a, b) => a - b)[JOY_NB >> 1];
-      fingerMsg = `<p><b>Finger joystick:</b> saved to your phone. Rest your finger in the middle to stand still, push it toward a side to walk that way (further = faster), lift it to stop.${spread < 0.08 ? '<br><span class="warn">Your pushes only moved a little on the camera, so walking may be twitchy. Try pushing further toward the edges and calibrate again.</span>' : ''}</p>`;
+      fingerMsg = `<p><b>Finger joystick:</b> saved to your phone. Finger on the camera = walking the way you push it; lift it to stop. If the camera loses track for a moment, you keep going the way you were.${spread < 0.08 ? '<br><span class="warn">Your pushes only moved a little on the camera, so walking may be twitchy. Try pushing further toward the edges and calibrate again.</span>' : ''}</p>`;
     } else fingerMsg = `<p class="warn"><b>Finger joystick:</b> the camera didn't see enough of your finger, so nothing was saved. Check that the phone shows a back camera in [brackets] and that Move says finger.</p>`;
   }
   let armMsg = '';
@@ -2540,6 +2540,53 @@ function fingerJoyWalk(F, J, gain){
   const m = clamp((rho - J.dead)/Math.max(1e-3, R*0.85 - J.dead), 0, 1)*gain;   // push further = faster
   return {f:Math.cos(th)*m, s:Math.sin(th)*m};
 }
+// Which way the finger says to walk, and how sure that is (a finger near the centre, or between slices that
+// disagree, is unsure).
+function fingerJoyDir(F, J){
+  const dx = F.jx - J.c[0], dy = F.jy - J.c[1], rho = Math.hypot(dx, dy);
+  const pos = (Math.atan2(dy, dx) + Math.PI)/(2*Math.PI)*JOY_NB - 0.5, i = Math.floor(pos), w = pos - i;
+  const a = (i + JOY_NB) % JOY_NB, b = (i + 1 + JOY_NB) % JOY_NB;
+  const ux = (1 - w)*Math.cos(J.th[a]) + w*Math.cos(J.th[b]), uy = (1 - w)*Math.sin(J.th[a]) + w*Math.sin(J.th[b]);
+  const R = (1 - w)*J.r[a] + w*J.r[b];
+  const sure = clamp((rho - J.dead)/Math.max(1e-3, R*0.45 - J.dead), 0, 1)*clamp(Math.hypot(ux, uy)*1.4 - 0.4, 0, 1);
+  return {th:Math.atan2(uy, ux), sure};
+}
+// Finger joystick with memory: finger on = walking at full speed, lifting it = stop. When the reading gets unsure
+// (the camera loses where your finger is), keep walking the way you were going, still turning the way you were
+// turning, until it's sure again. A blink of "finger off" shorter than OFF_GRACE doesn't stop you either.
+function makeJoyTracker(){
+  const OFF_GRACE = 250, HOLD = 1500;
+  let th = null, w = 0, lastT = 0, lastSure = 0, lastOn = 0;
+  const wrap = a => a - Math.round(a/(2*Math.PI))*2*Math.PI;
+  return {
+    get th(){ return th; },
+    step(F, J, gain, now){
+      const dt = lastT ? Math.min(0.1, (now - lastT)/1000) : 0; lastT = now;
+      if (!F || !F.on){
+        if (th === null || now - lastOn > OFF_GRACE){ th = null; w = 0; return {f:0, s:0, held:false}; }
+        th += w*dt; w *= Math.exp(-dt/0.4);                         // brief blink: keep going
+        return {f:Math.cos(th)*gain, s:Math.sin(th)*gain, held:true};
+      }
+      lastOn = now;
+      const d = fingerJoyDir(F, J);
+      if (d.sure > 0.25 || th === null){
+        if (th === null) th = d.th;
+        else {
+          // follow the reading; the surer it is, the faster we snap to it
+          const k = 1 - Math.exp(-dt/(0.05 + 0.15*(1 - d.sure))), step = wrap(d.th - th)*k;
+          th = wrap(th + step);
+          const rate = dt > 0 ? step/dt : 0; w += (clamp(rate, -6, 6) - w)*(1 - Math.exp(-dt/0.2));
+        }
+        if (d.sure > 0.25) lastSure = now;
+        return {f:Math.cos(th)*gain, s:Math.sin(th)*gain, held:false};
+      }
+      // unsure: carry on along the same path (the turn slowly straightens out)
+      const age = now - lastSure;
+      if (age < HOLD){ th = wrap(th + w*dt); w *= Math.exp(-dt/0.6); }
+      return {f:Math.cos(th)*gain, s:Math.sin(th)*gain, held:true};
+    },
+  };
+}
 function validJoy(J){
   return J && Array.isArray(J.c) && J.c.length === 2 && Array.isArray(J.th) && J.th.length === JOY_NB && Array.isArray(J.r) && J.r.length === JOY_NB
     && [...J.c, ...J.th, ...J.r, J.dead].every(v => isFinite(+v))
@@ -2577,7 +2624,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14i (finger joystick calibration)';
+const BUILD = 'build 2026-12-14j (finger joystick keeps its course)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
@@ -2874,10 +2921,11 @@ function phoneMain(code){
     const g = Math.min(1, cal.moveGain/100);
     return {f: f/m*g, s: s/m*g};                         // finger on = full walking speed that way
   }
+  const joyT = makeJoyTracker();
   function fingerWalk(){
     const F = mover.cam.finger;
+    if (cal.fingerJoy && cal.moveMode === 'finger'){ const r = joyT.step(F, cal.fingerJoy, Math.min(1, cal.moveGain/100), performance.now()); return {f:r.f, s:r.s}; }
     if (!F || !F.on) return {f:0, s:0};
-    if (cal.fingerJoy) return fingerJoyWalk(F, cal.fingerJoy, Math.min(1, cal.moveGain/100));
     if (cal.fingerUseMap && cal.fingerMap) return fingerFromMap(F);
     let x = F.jx, y = F.jy;
     if (cal.fingerFlip) x = -x;
