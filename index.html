@@ -90,6 +90,7 @@
   <div id="pmicnote" hidden style="position:relative;z-index:2;font-size:13px;margin:4px 14px;padding:8px;border-radius:8px;background:#3a1f1f;border:1px solid #8a3a3a;text-align:left"></div>
   <div id="pstats"></div>
   <div id="ptip"><b>Use Wi‑Fi</b> (or a very strong cell signal): a weak connection makes your saber lag.</div>
+  <div id="pretry" hidden style="margin:6px 0;text-align:center"><button id="pRetry" style="font-size:17px;padding:10px 22px;border-radius:10px;border:0;background:#2a6dff;color:#fff">Retry</button></div>
   <div id="pst">Hold the phone like the picture: upright like a hilt, side-on to your monitor. Turn rotation lock on.</div>
   <div id="pdiag"></div>
   <div id="pcal" hidden></div>
@@ -2492,7 +2493,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14c (tutorial video)';
+const BUILD = 'build 2026-12-14d (phone connect status)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
@@ -3080,8 +3081,16 @@ function phoneMain(code){
     addEventListener('devicemotion', onMotion);
     try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch(_){}
     if (typeof Peer === 'undefined'){ st.textContent = 'PeerJS failed to load.'; return; }
-    st.textContent = 'Connecting to your computer...';
+    // connecting happens in two steps; each one says what it's doing, and if it hangs the phone says why and offers Retry
+    const retryBox = document.getElementById('pretry');
+    document.getElementById('pRetry').onclick = () => location.reload();
+    let connStep = 1, connStuck = false;
+    const stuck = msg => { if (connected) return; connStuck = true; st.textContent = msg; retryBox.hidden = false; };
+    const STUCK1 = 'Stuck at step 1 of 2: couldn\'t reach the matchmaking server. Your internet may be blocking it, or the free server is busy. Check your signal (Wi-Fi is best), then tap Retry.';
+    const STUCK2 = 'Stuck at step 2 of 2: your phone reached the server but couldn\'t link to your computer. This is usually the network blocking a direct connection (common on mobile data, school/work Wi-Fi). Try: put the phone on the same Wi-Fi as the PC, open this link in Safari or Chrome (not inside the camera or another app), keep the game tab open and in front on the PC. Then tap Retry.';
+    st.textContent = 'Step 1 of 2: reaching the matchmaking server...';
     const p = new Peer(PEERCFG);
+    setTimeout(() => { if (connStep === 1 && !connStuck) stuck(STUCK1); }, 15000);
     // voice chat: the mic streams to your PC, which passes it on to the other player
     let micStream = null, micCall = null, micOn = true;
     const micBtn = document.getElementById('pMic');
@@ -3168,9 +3177,17 @@ function phoneMain(code){
       micOn = !micOn; micStream.getAudioTracks().forEach(t => t.enabled = micOn); showMic(); flash(micOn ? 'Mic on' : 'Muted');
     };
     p.on('open', () => {
+      connStep = 2; if (!connStuck) st.textContent = 'Step 2 of 2: connecting to your computer...';
       pc = p.connect('lsduel-' + code, {metadata:{kind:'phone', slot:mySlot}, serialization:'json'});
+      setTimeout(() => { if (!connected && !connStuck) stuck(STUCK2); }, 15000);
+      // if the direct link fails outright, say so right away instead of waiting
+      const iceWatch = setInterval(() => {
+        if (connected || connStuck){ clearInterval(iceWatch); return; }
+        const pcn = pc && pc.peerConnection, s = pcn && pcn.iceConnectionState;
+        if (s === 'failed'){ clearInterval(iceWatch); stuck(STUCK2); }
+      }, 500);
       pc.on('open', () => {
-        connected = true; sendCal(); send({t:'pname', n:(document.getElementById('pName').value || '').trim().slice(0, 16)}); document.getElementById('phone').classList.add('on'); document.body.classList.add('pon');
+        connected = true; retryBox.hidden = true; sendCal(); send({t:'pname', n:(document.getElementById('pName').value || '').trim().slice(0, 16)}); document.getElementById('phone').classList.add('on'); document.body.classList.add('pon');
         st.textContent = 'Connected! Hold it like the picture, rest your thumb on the pad, then tap Recenter (or double-tap the pad).';
         document.getElementById('pGo').style.display = 'none';
         if (mySlot <= 2) document.getElementById('pDual').style.display = '';
@@ -3199,10 +3216,16 @@ function phoneMain(code){
         else if (d.t === 'setMove' && ['off','finger','motion','camera','both'].includes(d.mode)){ cal.moveMode = d.mode; saveCal(); showMoveBtn(); }
         else if (d.t === 'fingerMap'){ cal = sanitizeCal({...cal, fingerMap:d.map, fingerMin:d.min, fingerUseMap:true}); saveCal(); if (!d.quiet) flash('Finger calibration saved'); }
       });
-      pc.on('close', () => { connected = false; document.getElementById('phone').classList.remove('on'); document.body.classList.remove('pon'); st.textContent = 'Disconnected. Reload to reconnect.'; diag.style.display = ''; });
+      pc.on('error', () => { if (!connected) stuck(STUCK2); });
+      pc.on('close', () => { connected = false; document.getElementById('phone').classList.remove('on'); document.body.classList.remove('pon'); st.textContent = 'Disconnected. Tap Retry to reconnect.'; retryBox.hidden = false; diag.style.display = ''; });
     });
-    p.on('error', e => { st.textContent = 'Error: ' + e.type + (e.type === 'peer-unavailable' ? ' — is the game tab still open?' : ''); });
-    setTimeout(() => { if (!got) st.textContent += ' (No motion data yet — the page must be https.)'; }, 2500);
+    p.on('error', e => {
+      if (connected) return;
+      stuck(e.type === 'peer-unavailable' ? 'Your computer\'s game wasn\'t found. Is the game tab still open on the PC? If the PC page was reloaded, scan its new QR code. Or tap Retry.'
+          : e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error' || e.type === 'socket-closed' ? STUCK1
+          : 'Connection error (' + e.type + '). Tap Retry.');
+    });
+    setTimeout(() => { if (!got && !connStuck) st.textContent += ' (No motion data yet — the page must be https.)'; }, 2500);
   };
   document.getElementById('pCal').onclick = () => { recenterMove(); send({t:'cal'}); flash('Recentered'); };
   document.getElementById('pRestart').onclick = () => { send({t:'restart'}); flash('Restart'); };
