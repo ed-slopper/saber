@@ -41,7 +41,7 @@
   #pIgn{display:none;position:absolute;left:50%;top:150px;transform:translateX(-50%);z-index:3;width:92px;height:92px;border-radius:50%!important;padding:0!important;font-size:38px!important;line-height:1;border:4px solid #1a1d22!important;background:radial-gradient(circle at 40% 35%,#ff8a7a,#d01818 55%,#6a0606)!important;box-shadow:0 0 26px #ff3030cc,inset 0 -4px 8px #0008;color:#fff8!important}
   #pIgn.off{background:radial-gradient(circle at 40% 35%,#8a8f98,#4a4f58 55%,#23262b)!important;box-shadow:inset 0 -4px 8px #0008,0 2px 6px #0008;color:#fff5!important}
   #phone.on #pIgn{display:block}
-  body.replaying #status, body.replaying #help, body.replaying #crQuick, body.replaying #hlFloat{display:none!important}
+  body.replaying #status, body.replaying #help, body.replaying #crQuick{display:none!important}
   #ptop{position:relative;z-index:2;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:10px 6px 4px}
   #phone button{font-size:16px;padding:10px 14px;border-radius:10px;border:0;background:#2a6dff;color:#fff}
   #phone button.alt{background:#223047}
@@ -75,7 +75,6 @@
   <button id="bSplit">Local splitscreen</button>
   <button id="bCalib">Calibration room</button>
   <button id="bTut">Tutorial video</button>
-  <button id="bHl" title="Replays the best moments of the last round (H)">View highlights (H)</button>
   <button id="bReset" style="display:none">Restart round (R)</button>
   <button id="bView" style="display:none">Toggle view (V)</button>
   <label>Game speed vs AI (lower = slow-mo; real players are always 1×) <input type="range" autocomplete="off" id="ts" min="0.1" max="1" step="0.05" value="0.5"><span id="tsv">0.50×</span></label>
@@ -86,7 +85,6 @@
   <label style="display:none">Sound volume <input type="range" autocomplete="off" id="vol" min="0" max="1" step="0.05"><span id="volv"></span></label>
 </div>
 <div id="help">Played with your phone: swing it as the hilt, thumb on the pad, finger on the back camera to walk. Restart and Recenter are on the phone.</div>
-<button id="hlFloat" hidden style="position:fixed;left:50%;bottom:16%;transform:translateX(-50%);z-index:6;font-size:18px;padding:10px 22px;border-radius:12px;border:0;background:#2a6dff;color:#fff;cursor:pointer">▶ View highlights</button>
 <div id="modal" hidden><div class="box" id="mbox"></div></div>
 
 <div id="phone">
@@ -228,6 +226,16 @@ let gameTime = 0, lastSdt = MAX_SUB, stepCount = 0;
 let fighters = [], events = [], netEvents = [], over = null;
 let timeScale = 0.5;          // default: half speed (your own saber still moves in real time)
 const gameSpeed = () => role !== 'solo' ? 1 : timeScale;   // a match against a real player always runs at full speed
+// when someone dies the whole game (blades too) drops into super slow-mo, then eases back. Host/solo only:
+// the guest sees it through the snapshots.
+const DEATH_SLOW = {at:0}, DS_HOLD = 3.2, DS_EASE = 1.0, DS_F = 0.1;
+function deathSlow(){
+  if (!DEATH_SLOW.at) return 1;
+  const d = (performance.now() - DEATH_SLOW.at)/1000;
+  if (d < DS_HOLD) return DS_F;
+  if (d < DS_HOLD + DS_EASE) return DS_F + (1 - DS_F)*(d - DS_HOLD)/DS_EASE;
+  DEATH_SLOW.at = 0; return 1;
+}
 let gameMode = 'duel';           // 'duel' (vs AI / friend) or 'practice' (frozen dummies)
 const RESTART_DELAY = 3000;      // ms after a round ends before the next one starts
 
@@ -267,7 +275,7 @@ const DUMMY_SPOTS = [V(-2.6,0,0.2), V(-1.7,0,-1.2), V(-0.55,0,-2.0), V(0.7,0,-2.
 const DUMMY_COLORS = ['#3dff7a','#b05cff','#ffd23a','#ff7a2a','#2affea','#ff4fd8','#ff3a3a'];
 
 function resetRound(){
-  gameTime = 0; over = null; events = []; netEvents = [];
+  gameTime = 0; over = null; events = []; netEvents = []; DEATH_SLOW.at = 0;
   if (MATCH.ph === 'done') matchReset();          // after a match: practice rounds again until both are ready for a rematch
   if (gameMode === 'practice' && role === 'solo'){
     const start = V(0,0,2.3);
@@ -549,14 +557,15 @@ function kill(F, reason){
   for (const p of F.pts){ const k = 0.0006 + Math.max(0, p.y)*0.0016; p.px -= tip.x*k; p.pz -= tip.z*k; }
   dropSaber(F);
   pushMsg(`${F.name} ${reason}.`);
-  if (gameMode === 'duel' || gameMode === 'split') pushEv({k:'kl', f:F.idx});   // viewers replay the kill shot
+  if (gameMode === 'duel' || gameMode === 'split'){ pushEv({k:'kl', f:F.idx}); if (!over) DEATH_SLOW.at = performance.now(); }   // super slow-mo death
   const killer = gameMode === 'practice' ? (F.idx !== 0 ? 0 : -1) : fighters.length === 2 ? 1 - F.idx : -1;
   stat(F.idx, 'death'); if (killer >= 0 && fighters[killer] && fighters[killer].alive) stat(killer, 'kill');
   if (over) return;
-  const at = performance.now();
+  let at = performance.now(), at2 = at;
   if (gameMode === 'duel' || gameMode === 'split'){
     const other = fighters[1-F.idx];
-    over = {t: other.alive ? `${other.name.toUpperCase()} WINS` : 'NOBODY WINS', r:`${F.name} ${reason}`, at};
+    at2 = at + (DS_HOLD + DS_EASE)*1000;          // the next round waits out the slow-mo
+    over = {t: other.alive ? `${other.name.toUpperCase()} WINS` : 'NOBODY WINS', r:`${F.name} ${reason}`, at:at2};
     // round results: best-of-7 rounds and rounds against the AI (practice rounds don't count)
     if (other.alive){ const kind = matchOn() ? (MATCH.ph === 'match' ? 'm' : '') : 'ai'; if (kind){ stat(other.idx, kind + 'rw'); stat(F.idx, kind + 'rl'); } }
     if (matchOn() && MATCH.ph === 'warmup') over.t = 'PRACTICE ROUND: ' + over.t;
@@ -565,7 +574,7 @@ function kill(F, reason){
       if (other.alive){
         MATCH.wins[other.idx]++;
         over.t = `${other.name.toUpperCase()} WINS ROUND ${rnd}`;
-        if (MATCH.wins[other.idx] >= WIN_ROUNDS){ MATCH.ph = 'done'; stat(other.idx, 'mw'); stat(F.idx, 'ml'); over.t = `${other.name.toUpperCase()} WINS THE MATCH ${Math.max(...MATCH.wins)}–${Math.min(...MATCH.wins)}`; over.at = at + 4000; }
+        if (MATCH.wins[other.idx] >= WIN_ROUNDS){ MATCH.ph = 'done'; stat(other.idx, 'mw'); stat(F.idx, 'ml'); over.t = `${other.name.toUpperCase()} WINS THE MATCH ${Math.max(...MATCH.wins)}–${Math.min(...MATCH.wins)}`; over.at = at2 + 4000; }
       } else over.t = `ROUND ${rnd}: NOBODY WINS (replayed)`;
     }
   } else if (F.idx === 0) over = {t:'YOU DIED', r:`You ${reason}`, at};
@@ -1363,7 +1372,7 @@ function localCtrl(){
 }
 // vs AI: restart now. Online: both players have to ask (R key or the phone's Restart button)
 const restartVotes = {host:0, guest:0};
-function restart(){ if (role === 'guest'){ if (conn) conn.send({t:'r'}); } else if (role === 'host') restartVote('host'); else resetRound(); }
+function restart(){ if (REPLAY) stopReplay(); if (role === 'guest'){ if (conn) conn.send({t:'r'}); } else if (role === 'host') restartVote('host'); else resetRound(); }
 function restartVote(who){
   if (over){ resetRound(); return; }
   restartVotes[who] = performance.now();
@@ -1392,7 +1401,7 @@ function snapFighter(F){
   };
 }
 const myMicLvl = () => usingPhone() && phone.ml !== undefined ? phone.ml : -1;
-const makeSnap = ev => ({f:fighters.map(snapFighter), ts:gameSpeed(), ev, mode:gameMode, online:role !== 'solo', vl:role === 'host' ? myMicLvl() : -1,
+const makeSnap = ev => ({f:fighters.map(snapFighter), ts:gameSpeed()*deathSlow(), ev, mode:gameMode, online:role !== 'solo', vl:role === 'host' ? myMicLvl() : -1,
   mt: matchOn() ? {ph:MATCH.ph, rd:MATCH.ready, w:MATCH.wins} : null,
   over: over && {t:over.t, r:over.r, cd:Math.max(0, Math.ceil((RESTART_DELAY - (performance.now() - over.at))/1000))}});
 
@@ -1688,7 +1697,7 @@ function handleEvent(e){
     if (slot) withSlot(slot, () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'stat', s:e.s, p:e.p}); });
   }
   else if (e.k === 'rs'){ goreClear(); hlRoundEnd(); }
-  else if (e.k === 'kl') hlOnKill(e);
+
   else if (e.k === 'sp'){
     const col = new THREE.Color(e.c);
     for (let i = 0; i < e.n && particles.length < MAXP; i++){
@@ -2140,7 +2149,7 @@ function hudBody(c, S, me, Wd, Hd, part){
 // in super slow-mo (kill cam); "View highlights" replays the best moments of the round; at the end of a
 // real online match every round's best moments play as a montage.
 // =====================================================================================
-const REC = {cur:[], clock:0, last:null, ph:'', prevPh:'', lastRound:null, match:[], roundNo:0, killCam:null};
+const REC = {cur:[], clock:0, last:null, ph:'', prevPh:'', match:[], roundNo:0, montageAt:0};
 let REPLAY = null;
 function hlRecord(S, rdt){
   if (!S || (REPLAY && role === 'solo')) return;               // solo: the game is paused while a replay plays
@@ -2148,19 +2157,19 @@ function hlRecord(S, rdt){
   REC.clock += rdt*(S.ts || 1);
   const ph = S.mt ? S.mt.ph : '';
   if (ph === 'match' && REC.prevPh !== 'match' && REC.prevPh !== 'done'){ REC.match = []; REC.roundNo = 0; }   // a new match
+  if (ph === 'done' && REC.prevPh === 'match' && S.online) REC.montageAt = performance.now() + (DS_HOLD + DS_EASE)*1000 + 600;
   REC.prevPh = ph; if (ph === 'match' || ph === 'done') REC.ph = ph;
   if (S !== REC.last){ REC.last = S; REC.cur.push({t:REC.clock, s:S}); if (REC.cur.length > 12000) REC.cur.splice(0, 2000); }
-  // kill cam: once a moment has passed after the kill (to see the body fall), replay it
-  if (REC.killCam && REC.clock >= REC.killCam.t + 0.75){ const k = REC.killCam; REC.killCam = null; startKillCam(k); }
+  // a real online match just ended: once the death slow-mo is over, play the montage
+  if (REC.montageAt && performance.now() > REC.montageAt && !REPLAY){ REC.montageAt = 0; startMontage(); }
 }
-function hlOnKill(e){ if (!REPLAY) REC.killCam = {t:REC.clock, f:e.f}; }
+
 function hlRoundEnd(){
   if (REC.cur.length > 30){
     const clips = hlPick(REC.cur, 5);
-    if (clips.length) REC.lastRound = clips;
     if (REC.ph === 'match') REC.match.push(...montagePick(clips, ++REC.roundNo));
   }
-  REC.cur = []; REC.ph = ''; REC.killCam = null; REC.last = null;
+  REC.cur = []; REC.ph = ''; REC.last = null;
 }
 // how exciting one snapshot's events are
 function hlScore(ev){
@@ -2204,29 +2213,14 @@ function montagePick(clips, rn){
 function clipSpeed(c, t){
   if (c.kt != null){
     const d = t - c.kt;
-    if (c.mode === 'killcam') return d < -0.5 ? 0.6 : d < -0.12 ? 0.25 : d < 0.2 ? 0.07 : 0.3;
     return d < -0.35 ? 0.8 : d < 0.3 ? 0.18 : 0.6;
   }
   return Math.abs(t - c.focus) < 0.35 ? 0.35 : 1;
-}
-function startKillCam(k){
-  if (REPLAY) return;
-  const frames = REC.cur.filter(f => f.t >= k.t - 1.35 && f.t <= k.t + 0.8);
-  if (frames.length < 4) return;
-  const clip = {frames, from:Math.max(frames[0].t, k.t - 1.25), to:Math.min(frames[frames.length - 1].t, k.t + 0.7), kt:k.t, kill:k.f, mode:'killcam', focus:k.t};
-  startReplay([clip], 'KILL CAM', () => { const L = REC.last; if (L && L.online && L.mt && L.mt.ph === 'done') startMontage(); });
 }
 function startMontage(){
   const clips = [...REC.match, ...montagePick(hlPick(REC.cur, 5), REC.roundNo + 1)].slice(-14);
   REC.match = []; REC.ph = '';                    // the last round is already in it
   startReplay(clips, 'MATCH HIGHLIGHTS');
-}
-function viewHighlights(){
-  if (REPLAY){ stopReplay(); return; }
-  const roundOver = REC.last && REC.last.over;
-  const clips = roundOver && REC.cur.length > 30 ? hlPick(REC.cur, 5) : REC.lastRound;
-  if (!clips || !clips.length){ pushMsg('No highlights yet: finish a round first.'); return; }
-  startReplay(clips, 'HIGHLIGHTS');
 }
 function startReplay(clips, title, onEnd){
   clips = clips.filter(c => c.frames && c.frames.length > 1);
@@ -2283,7 +2277,7 @@ function replayCamera(S, c, R){
   let ctr = c.kill >= 0 && S.f[c.kill] ? chest(S.f[c.kill]).lerp(chest(S.f[1 - c.kill] || S.f[c.kill]), 0.3) : chest(a).lerp(chest(b), 0.5);
   if (R.cam) ctr = R.cam.lerp(ctr, 0.08); R.cam = ctr.clone();
   const gap = chest(a).distanceTo(chest(b));
-  const rad = c.mode === 'killcam' ? 1.7 + gap*0.3 : clamp(1.8 + gap*0.6, 2, 4.2), ang = R.ang + R.T*(c.mode === 'killcam' ? 0.12 : 0.2);
+  const rad = clamp(1.8 + gap*0.6, 2, 4.2), ang = R.ang + R.T*0.2;
   const aspect = innerWidth/innerHeight; if (Math.abs(camera.aspect - aspect) > 1e-4){ camera.aspect = aspect; camera.updateProjectionMatrix(); }
   if (camera.fov !== 55){ camera.fov = 55; camera.updateProjectionMatrix(); }
   const x = ctr.x + Math.cos(ang)*rad, z = ctr.z + Math.sin(ang)*rad;
@@ -2304,7 +2298,6 @@ function replayHud(R, c, sp){
 addEventListener('keydown', e => {
   if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
   if (REPLAY && (e.key === ' ' || e.key === 'Escape')){ e.preventDefault(); stopReplay(); }
-  else if (e.key.toLowerCase() === 'h') viewHighlights();
 });
 
 // =====================================================================================
@@ -2325,8 +2318,8 @@ function frame(now){
   } else {
     AI.skill = +document.getElementById('aiSkill').value;
     // players' sabers run in real time; enough substeps that a real-time swing still cuts cleanly
-    const spd = gameSpeed(), gdt = rdt * spd, n = Math.max(1, Math.ceil(Math.max(gdt, rdt)/MAX_SUB)), sdt = gdt/n;
-    const humanSab = 1/spd, sabScale = role === 'host' || gameMode === 'split' ? [humanSab, humanSab] : [humanSab];
+    const spd = gameSpeed()*deathSlow(), gdt = rdt * spd, n = Math.max(1, Math.ceil(Math.max(gdt, rdt)/MAX_SUB)), sdt = gdt/n;
+    const humanSab = 1/gameSpeed(), sabScale = role === 'host' || gameMode === 'split' ? [humanSab, humanSab] : [humanSab];
     // split screen: player 2 plays with the second phone
     const p2C = gameMode === 'split' ? (() => { const c = withSlot(2, localCtrl), o = offCtrl(4); if (o) c.c2 = o; return c; })() : null, p2M = gameMode === 'split' ? withSlot(2, () => usingPhone() && phone.mv ? phone.mv : {f:0, s:0}) : null;
     if (!(REPLAY && role === 'solo')) for (let k = 0; k < n; k++){
@@ -2346,7 +2339,7 @@ function frame(now){
   }
   hlRecord(S, rdt);
   if (!(REPLAY && replayFrame(rdt))) render(S, rdt);
-  { const b = document.getElementById('hlFloat'); if (b){ const show = !REPLAY && S && S.over && REC.cur.length > 30; if (b.hidden === !!show) b.hidden = !show; } }
+
   // tell the phone whether to show its READY UP button
   if (frameNo % 15 === 0) for (const slot of [1, 2]) withSlot(slot, () => {
     if (!phoneConn || !phoneConn.open) return;
@@ -2721,8 +2714,6 @@ function crFinish(){
 }
 document.getElementById('bCalib').onclick = startCalibRoom;
 document.getElementById('bTut').onclick = () => showTutorial(false);
-document.getElementById('bHl').onclick = () => viewHighlights();
-document.getElementById('hlFloat').onclick = () => viewHighlights();
 glc.addEventListener('pointerdown', () => { if (REPLAY) stopReplay(); });
 function crStop(){ crAbort(); gameMode = CR.prevMode === 'practice' ? 'practice' : 'duel'; resetRound(); }
 // big Calibrate button that shows once your phone is connected
@@ -2934,7 +2925,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14u (kill cam slow-mo, highlights, match montage)';
+const BUILD = 'build 2026-12-14v (live slow-mo deaths, montage only after online matches)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
