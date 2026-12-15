@@ -77,7 +77,7 @@
   <label style="display:none">First-person field of view <input type="range" autocomplete="off" id="fov" min="60" max="125" step="5"><span id="fovv"></span></label>
   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="lefty"> Left-handed</label>
   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="showIn" checked> Show phone inputs</label>
-  <label style="flex-direction:row;align-items:center;gap:6px" title="Experimental: no lock-on. Point the phone where you want to face; quick swings still move the saber."><input type="checkbox" autocomplete="off" id="freeFace"> Free facing (point phone to turn)</label>
+  <label style="flex-direction:row;align-items:center;gap:6px" title="Experimental: no lock-on. You and the camera face whichever way the phone faces."><input type="checkbox" autocomplete="off" id="freeFace"> Free facing (no lock-on: view turns with the phone)</label>
   <label style="display:none">AI reflexes <input type="range" autocomplete="off" id="aiSkill" min="0" max="1" step="0.1" value="0.5"></label>
   <label style="display:none">Sound volume <input type="range" autocomplete="off" id="vol" min="0" max="1" step="0.05"><span id="volv"></span></label>
 </div>
@@ -1188,13 +1188,14 @@ function phoneLocal(e){
   return V(l.x*c - l.z*sn, l.y, l.z*c + l.x*sn);
 }
 let phoneRaw = false, ffBorrow = 0;   // ffBorrow: the off-hand phone turns with its owner's body
-// ---- free facing (experimental): no lock-on; the body turns to where the phone points ----
-// The body follows the phone's aim with a short lag, so a quick swing moves the saber (relative to the body)
-// while holding the aim turns you. Sends fy = how far you've turned (radians, right +) since you started.
-const FF_LAG = 0.3;
+// ---- free facing (experimental): no lock-on; you (and the camera) face wherever the phone faces, instantly ----
+// "Facing" is read from the phone's screen direction: in the hilt grip you tilt the blade forward and back by
+// turning the phone around that axis, so tilting doesn't turn you; turning the phone left/right does.
+// Sends fy = how far you've turned (radians, right +) since you started.
+const FF_LAG = 0;   // seconds the body takes to follow (0 = instant)
 function freeFaceUpdate(){
   const now = performance.now(), R0 = phone.R0 || phone.R;
-  phoneRaw = true; const p = phoneLocal(mul(phone.R.x, lefty ? 1 : -1)); phoneRaw = false;
+  phoneRaw = true; const p = phoneLocal(phone.R.z); phoneRaw = false;
   const aim = Math.atan2(p.x, p.z), horiz = Math.hypot(p.x, p.z);
   let f = phone.ff;
   if (!f){ f = phone.ff = {acc:-aim, aimU:aim, prev:aim, Y:0, Ys:0, R0, last:now}; }
@@ -1204,7 +1205,7 @@ function freeFaceUpdate(){
     let d = aim - f.prev; d -= Math.round(d/(2*Math.PI))*2*Math.PI; f.aimU += d; f.prev = aim;
     f.Y = f.acc + f.aimU;
   }
-  f.Ys += (f.Y - f.Ys)*(1 - Math.exp(-dt/FF_LAG));
+  f.Ys = FF_LAG > 0 ? f.Ys + (f.Y - f.Ys)*(1 - Math.exp(-dt/FF_LAG)) : f.Y;
   phone.ffOn = true;
 }
 function armAim(){
@@ -2411,7 +2412,7 @@ leftyEl.onchange = () => {
   if (phoneConn && phoneConn.open) phoneConn.send({t:'hand', left:lefty});
   pushMsg(lefty ? 'Left-handed: saber goes to your left hand.' : 'Right-handed: saber goes to your right hand.');
 };
-{ const el = document.getElementById('freeFace'); el.checked = freeFace; el.onchange = () => { freeFace = el.checked; store.set('saber.freeFace', freeFace ? '1' : '0'); pushMsg(freeFace ? 'Free facing ON: point your phone where you want to face.' : 'Free facing OFF: you lock on to your opponent.'); }; }
+{ const el = document.getElementById('freeFace'); el.checked = freeFace; el.onchange = () => { freeFace = el.checked; store.set('saber.freeFace', freeFace ? '1' : '0'); pushMsg(freeFace ? 'Free facing ON: turn your phone to turn your view.' : 'Free facing OFF: you lock on to your opponent.'); }; }
 { const el = document.getElementById('showIn'); el.checked = showInputs; el.onchange = () => { showInputs = el.checked; store.set('saber.inputs', showInputs ? '1' : '0'); }; }
 const tsEl = document.getElementById('ts'), tsv = document.getElementById('tsv');
 tsEl.oninput = () => { timeScale = +tsEl.value; tsv.textContent = timeScale.toFixed(2) + '×'; };
@@ -2544,7 +2545,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14g (free facing experiment)';
+const BUILD = 'build 2026-12-14h (free facing: view follows phone)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
