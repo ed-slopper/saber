@@ -713,6 +713,45 @@ function splitStick(F, si, tc, full, mv){
   }
 }
 
+// A blade that bites in without cutting through is lodged: it sits in the groove it has burned so far and can't
+// go deeper than that, nor slide sideways out of it. Pushing harder melts deeper faster; a hard fast drive cuts
+// through. The push is shared: the blade is held back and the body is shoved (or, if the body moves, it drags the
+// saber along). It comes free when it's pulled back out the way it came in, slid out along its length, or yanked.
+function lodgeStep(F, s, sdt){
+  const L = s.lodge; if (!L) return;
+  const D = fighters[L.d];
+  if (!D || !s.held || !s.on || !D.sticks.includes(L.st) || sdt <= 0){ s.lodge = null; return; }
+  if (L.st.burn >= 1) return;                     // burned through: the hit test cuts it off (and that ends the lodge)
+  const P = D.pts[L.st.a], Q = D.pts[L.st.b]; if (dist(P, Q) < 0.05){ s.lodge = null; return; }
+  const ax = norm(sub(Q, P)), X = lerpV(P, Q, L.t), g = bladeSegs(s.h, s.d, s.dbl)[L.g];
+  if (!g){ s.lodge = null; return; }
+  const c = ptSeg(X, g.b, g.t), e = sub(c.c, X);
+  const a = dot(e, ax), ep = sub(e, mul(ax, a)), S2 = norm(cross(ax, L.S));
+  const sd = dot(ep, L.S), w = dot(ep, S2);
+  // out: pulled back past the surface, or the blade slid off the lodge point along its length
+  if (sd > L.r + 0.02 || ((c.t <= 0 || c.t >= 1) && c.d > L.r*0.8)){ s.lodge = null; return; }
+  const bottom = L.r - 2*L.r*clamp(L.st.burn, 0, 1) - 0.004;   // how deep it has burned so far
+  let fix = V(0, 0, 0);
+  const deep = Math.max(0, bottom - sd);
+  if (deep > 0) fix = add(fix, mul(L.S, deep));
+  if (Math.abs(a) > 0.03) fix = add(fix, mul(ax, -(a - Math.sign(a)*0.03)));      // the groove is narrow along the limb...
+  if (Math.abs(w) > 0.02) fix = add(fix, mul(S2, -(w - Math.sign(w)*0.02)));      // ...and across it
+  const push = len(fix);
+  if (push < 1e-6) return;
+  // driven deeper hard and fast: it cuts through after all
+  if (deep/sdt > L.clean){ L.st.burn = 1; return; }
+  // pressure: pushing against the bottom melts deeper faster
+  L.st.burn += sdt*clamp(deep/0.01, 0, 3)/L.T;
+  // yanked hard: it rips free
+  if (push > 0.07){ s.lodge = null; return; }
+  const wb = D.alive ? 0.25 : 0.5, n = mul(fix, 1/push);
+  s.h = add(s.h, mul(fix, 1 - wb));
+  const vi = dot(s.v, n); if (vi < 0) s.v = sub(s.v, mul(n, vi*1.2));
+  s.dv = mul(s.dv, 0.8);
+  // the body gets the rest: a live fighter is shoved, a limp body or a loose piece is pushed around
+  if (P.ctl || Q.ctl){ if (D.alive) D.pos = add(D.pos, V(-fix.x*wb, 0, -fix.z*wb)); }
+  else for (const p of [P, Q]){ p.x -= fix.x*wb*0.5; p.y -= fix.y*wb*0.5; p.z -= fix.z*wb*0.5; }
+}
 function bladeVsBody(Att, Def, prevS, sdt){
   if (!bladeActive(Att) || Att.coach || Def.coach) return;
   const C = bladeSegs(Att.saber.h, Att.saber.d, Att.saber.dbl), P = bladeSegs(prevS.h, prevS.d, Att.saber.dbl);
@@ -769,15 +808,19 @@ function bladeSegVsBody(Att, Def, cur, pv, sdt){
     if (dist(P,Q) < 0.05) continue;
     const r = partR(st.part);
     let u, t;
-    const ss = segSeg(cur.b, cur.t, P, Q);
-    if (ss.d < r){ u = ss.s; t = ss.t; }
+    const ss = segSeg(cur.b, cur.t, P, Q), LG = Att.saber.lodge;
+    if (LG && LG.st === st && st.burn >= 1 && (cur.sgn < 0 ? 1 : 0) === LG.g){ u = ss.s; t = LG.t; }
+    else if (ss.d < r){ u = ss.s; t = ss.t; }
     else {
       // swept test so a fast blade can't skip through a thin limb between substeps
       const h1 = segTri(P, Q, pv.b, pv.t, cur.t);
       if (h1){ u = h1.u + h1.w; t = h1.t; }
       else { const h2 = segTri(P, Q, pv.b, cur.t, cur.b); if (h2){ u = h2.u; t = h2.t; } else continue; }
     }
-    const m = moveAt(u); if (self && m.spd < MINSPD) continue;
+    const m0 = moveAt(u); if (self && m0.spd < MINSPD) continue;
+    // only motion ACROSS the part cuts it: sliding along its length just scorches it
+    const axS = norm(sub(Q, P)), mAcross = sub(m0.m, mul(axS, dot(m0.m, axS)));
+    const m = {...m0, spd: Math.min(m0.spd, len(mAcross)/sdt)};
     const remain = (1-u)*BLADE;
     const hitP = lerpV(P, Q, t);
     const tc = clamp(t, 0.12, 0.88);
@@ -794,6 +837,12 @@ function bladeSegVsBody(Att, Def, cur, pv, sdt){
       if (!self){ const k = Math.exp(-sdt*(torso ? 14 : 9)); Att.saber.v = mul(Att.saber.v, k); Att.saber.dv = mul(Att.saber.dv, k); }
       const fresh = gameTime - (st.hitT || -9) > 0.3; st.hitT = gameTime;
       const bp = lerpV(cur.b, cur.t, u), side = len(sub(bp, hitP)) > 1e-4 ? norm(sub(bp, hitP)) : (len(m.m) > 1e-6 ? mul(norm(m.m), -1) : V(0, 1, 0));
+      // the blade gets lodged in the groove it is burning (see lodgeStep), on the side it came in from
+      if (!self && !Att.saber.lodge && st.burn < 1){
+        const axL = norm(sub(Q, P)); let S0 = sub(lerpV(pv.b, pv.t, u), hitP); S0 = sub(S0, mul(axL, dot(S0, axL)));
+        if (len(S0) < 1e-4){ S0 = sub(side, mul(axL, dot(side, axL))); }
+        if (len(S0) > 1e-5) Att.saber.lodge = {d:Def.idx, st, t, g:cur.sgn < 0 ? 1 : 0, S:norm(S0), r, T, clean:CLEAN, t0:gameTime};
+      }
       if (fresh && m.spd >= 1.5){
         // a medium blow bites in partway: a burnt gash, not a clean cut
         st.burn += 0.35*m.spd/CLEAN;
@@ -920,6 +969,7 @@ function step(dt, ctrls, moves, sabScale){
     const F = fighters[i], cF = F.alive ? (F.dummy || ctrls[i]) : null;
     sabersOf(F).forEach((own, k) => withSaber(F, own, () => {
     updateSaber(F, k ? (cF && cF.c2) || null : cF, dt*((sabScale && sabScale[i]) || 1));
+    lodgeStep(F, F.saber, dt*((sabScale && sabScale[i]) || 1));
     clash: for (const O of fighters){
     if (O === F) continue;
     for (const os of sabersOf(O)) withSaber(O, os, () => {
@@ -2968,7 +3018,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14x (more resistance: harder to cut, slower burns, blade drags)';
+const BUILD = 'build 2026-12-14y (blades lodge in the body)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
