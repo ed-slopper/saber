@@ -511,6 +511,18 @@ function bladeOf(h, d){ const b = add(h, mul(d, 0.05)); return {b, t: add(b, mul
 const bladeActive = F => F.alive && F.saber.held && F.saber.on;
 
 // control intent: {h:{x,y,z}, d:{x,y,z}} in the fighter's local frame, relative to the neck/shoulder centre
+// A strong strike knocks a blade back: a kick of speed, and for a moment its owner's grip goes soft (the
+// spring that pulls it to where they hold it is weak), so it flies off and then springs back.
+// hit: how much harder the strike was (0.12 to about 1.5), t: where on their blade it landed (0 = hilt, 1 = tip)
+function knockSaber(O, os, push, hit, t){
+  const k = clamp(hit, 0, 1.5);
+  const perp = sub(push, mul(os.d, dot(push, os.d)));
+  os.dv = add(os.dv, mul(len(perp) > 1e-3 ? norm(perp) : push, (3 + 15*k)*(0.4 + 0.6*clamp(t, 0, 1))));   // a hit near the tip twists it more
+  os.v = add(os.v, mul(push, 0.6 + 3.2*k));
+  const dur = 0.12 + 0.4*k;
+  if (!(os.stun > dur)){ os.stun = dur; os.stunMax = dur; }
+  if (k > 0.75 && gameTime - (O.knockMsgT || -9) > 2){ O.knockMsgT = gameTime; pushMsg(`${O.name}'s blade is knocked aside!`); }
+}
 function updateSaber(F, c, dt){
   const s = F.saber;
   if (s.held){
@@ -525,13 +537,25 @@ function updateSaber(F, c, dt){
     const sh = F.pose[s.hand === 6 ? 4 : 7];
     const off = sub(th, sh); if (len(off) > REACH) th = add(sh, mul(norm(off), REACH));
     const td = norm(toWorld(B, V(), cc.d));
+    // how fast you are TRYING to move the saber (where your control is taking it), for strike power:
+    // a blade pressed against a block builds up spring speed, but that isn't a fast swing
+    if (s.pth && dt > 0){
+      const k = 1 - Math.exp(-dt/0.05);
+      s.tvh = (s.tvh || 0) + (Math.min(15, len(sub(th, s.pth))/dt) - (s.tvh || 0))*k;
+      s.tva = (s.tva || 0) + (Math.min(30, len(sub(td, s.ptd))/dt) - (s.tva || 0))*k;
+    }
+    s.pth = th; s.ptd = td;
     // hand: critically-damped spring with a speed cap (this cap is what makes your saber lag in slow-mo)
-    const K=700, D=2*Math.sqrt(K)*0.85, HMAX=7;
+    // knocked: the grip is weak for a moment (eases back in), and the blade may move faster than you could swing it
+    let grip = 1, fast = 1;
+    if (s.stun > 0){ const u = s.stun/(s.stunMax || s.stun); grip = 0.06 + 0.94*(1 - u)*(1 - u); fast = 1 + 1.5*u; s.stun -= dt; }
+    const K=700*grip, D=2*Math.sqrt(K)*0.85, HMAX=7*fast;
     s.v = add(s.v, mul(sub(mul(sub(th, s.h), K), mul(s.v, D)), dt));
     if (len(s.v) > HMAX) s.v = mul(norm(s.v), HMAX);
     s.h = add(s.h, mul(s.v, dt));
+    if (grip < 1){ const o = sub(s.h, sh); if (len(o) > REACH*1.05){ s.h = add(sh, mul(norm(o), REACH*1.05)); s.v = mul(s.v, 0.5); } }   // the arm can only stretch so far
     // blade direction: spring on the unit vector with an angular speed cap
-    const KA=650, DA=2*Math.sqrt(KA)*0.8, AMAX=13;
+    const KA=650*grip, DA=2*Math.sqrt(KA)*0.8, AMAX=13*fast;
     s.dv = add(s.dv, mul(sub(mul(sub(td, s.d), KA), mul(s.dv, DA)), dt));
     s.dv = sub(s.dv, mul(s.d, dot(s.dv, s.d)));
     if (len(s.dv) > AMAX) s.dv = mul(norm(s.dv), AMAX);
@@ -755,13 +779,25 @@ function step(dt, ctrls, moves, sabScale){
       const gap = 0.04;
       const crossed = was.d < 0.25 && dot(sub(was.c1, was.c2), sub(now.c1, now.c2)) < 0;
       if ((now.d < gap && was.d >= gap) || crossed){
-        const s = F.saber;
+        const s = F.saber, os = O.saber;
+        // strike power of each blade at the contact: the game blade's speed there, or the real phone's swing, whichever is more
+        const myC = cF ? (k ? cF.c2 : cF) : null, oc = O.dummy ? null : ctrls[O.idx], oC = oc ? (sabersOf(O).indexOf(os) ? oc.c2 : oc) : null;
+        const vMine = add(s.v, mul(s.dv, BLADE*now.s)), vTheirs = add(os.v, mul(os.dv, BLADE*now.t));
+        const aim = (x, t) => Math.min(len(x.v), x.tvh || 0) + Math.min(len(x.dv), x.tva || 0)*BLADE*t;   // real swing speed at the contact
+        const Pm = Math.max(aim(s, now.s)/6, (myC && +myC.pw) || 0), Po = Math.max(aim(os, now.t)/6, (oC && +oC.pw) || 0);
+        const hit = Pm - 0.6*Po;                                  // how much harder you hit than they hold/swing
         const impact = len(s.v) + len(s.dv)*BLADE*now.s;
+        // push direction: the way your blade was moving there, across their blade
+        const od = norm(sub(theirs.t, theirs.b));
+        let push = sub(vMine, mul(od, dot(vMine, od)));
+        push = len(push) > 0.05 ? norm(push) : norm(sub(was.c2, was.c1));
+        // your blade stops at the contact; it bounces less the more you overpower them
         s.h = pv.h; s.d = pv.d;
-        s.v = mul(s.v, -0.25); s.dv = mul(s.dv, -0.35);
-        const push = norm(sub(was.c2, was.c1));
-        O.saber.dv = add(O.saber.dv, mul(push, clamp(impact*0.6, 0, 3)));
-        spark(lerpV(now.c1, now.c2, 0.5), clamp(impact*3, 3, 24)|0, '#cff', -1);
+        const bounce = clamp(0.25 + 0.5*Po - 0.25*Pm, 0.05, 0.6);
+        s.v = mul(s.v, -bounce); s.dv = mul(s.dv, -bounce*1.4);
+        if (hit > 0.12) knockSaber(O, os, push, hit, now.t);
+        else os.dv = add(os.dv, mul(push, clamp(impact*0.6, 0, 3)));
+        spark(lerpV(now.c1, now.c2, 0.5), clamp(4 + Pm*22, 3, 32)|0, '#cff', -1);
       }
     }
     });
@@ -1085,6 +1121,7 @@ function setupPhone(c){
       phone.mv = {f:clamp(+d.mf || 0, -1, 1), s:clamp(+d.ms || 0, -1, 1)};
       phone.fj = Array.isArray(d.fj) && d.fj.length === 5 ? d.fj.map(x => clamp(+x || 0, -1, 1)) : null;   // raw finger-camera reading
       phone.cr = clamp(+d.cr || 0, 0, 1);
+      phone.sw = Array.isArray(d.sw) ? {g:clamp(+d.sw[0] || 0, 0, 60), a:clamp(+d.sw[1] || 0, 0, 200)} : null;   // swing speed: spin (rad/s), acceleration (m/s²)
       if (!phone.R0) phone.R0 = phone.R;
     }
     else if (d.t === 'cal') recenterPhone(true);
@@ -1206,12 +1243,16 @@ function phoneCtrl(){
   }
   return {h, d: dir};
 }
+// how hard the real phone is being swung: 0 = held still, 1 = a fast swing, up to 1.5 for a really hard one
+const phonePower = sw => clamp(Math.max((sw.g - 2)/12, (sw.a - 4)/26), 0, 1.5);
 const usingPhone = () => phoneConn && phone.R && performance.now() - phone.last < 600;
 function localCtrl(){
   // the phone is the only controller: without it you just hold your guard
   const c = usingPhone() ? phoneCtrl() : {h:V(lefty ? -0.12 : 0.12, 0.15, 0.22), d:norm(V(0, 1, 0.15))};
   const cr = usingPhone() ? (phone.cr || 0) : 0;
-  return {h:{x:r3(c.h.x), y:r3(c.h.y), z:r3(c.h.z)}, d:{x:r3(c.d.x), y:r3(c.d.y), z:r3(c.d.z)}, lh:lefty, cr};
+  const out = {h:{x:r3(c.h.x), y:r3(c.h.y), z:r3(c.h.z)}, d:{x:r3(c.d.x), y:r3(c.d.y), z:r3(c.d.z)}, lh:lefty, cr};
+  if (usingPhone() && phone.sw) out.pw = r3(phonePower(phone.sw));
+  return out;
 }
 // vs AI: restart now. Online: both players have to ask (R key or the phone's Restart button)
 const restartVotes = {host:0, guest:0};
@@ -2584,7 +2625,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14m (finger joystick: finger on = walking)';
+const BUILD = 'build 2026-12-14n (strike power knockback)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
@@ -2701,6 +2742,7 @@ function phoneMain(code){
     const p = toPlayer(ae);
     const rr = e.rotationRate || {};
     mover.gyro = Math.hypot(rr.alpha || 0, rr.beta || 0, rr.gamma || 0);
+    mover.swPk = Math.max(mover.swPk || 0, mover.gyro); mover.acPk = Math.max(mover.acPk || 0, Math.hypot(ad.x, ad.y, ad.z));   // strike power (peaks since the last send)
     mover.swinging = mover.gyro > cal.swingGate;
     // stillness: when the phone has felt almost nothing for a moment, you are standing still: kill leftover velocity
     const aMag = Math.hypot(p.f, p.r, p.u);
@@ -2993,7 +3035,8 @@ function phoneMain(code){
       lastSend = now;
       const o = mover.out;
       const FF = cal.moveMode === 'finger' && mover.cam.finger, q = v => Math.round(v*1000)/1000;
-      send({t:'o', ml:!window.__micActive ? -1 : Math.round((window.__micLvl || 0)*100)/100, mx:window.__micActive ? (window.__micState || '') : '', a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100, mf:o.f, ms:o.s, cr:o.cr,
+      const sw = [Math.round((mover.swPk || 0)*Math.PI/180*10)/10, Math.round((mover.acPk || 0)*10)/10]; mover.swPk = (mover.swPk || 0)*0.5; mover.acPk = (mover.acPk || 0)*0.5;
+      send({t:'o', sw, ml:!window.__micActive ? -1 : Math.round((window.__micLvl || 0)*100)/100, mx:window.__micActive ? (window.__micState || '') : '', a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100, mf:o.f, ms:o.s, cr:o.cr,
         fj: FF ? [q(FF.jx), q(FF.jy), q(FF.frac), q(FF.mdark), FF.on ? 1 : 0] : null});
     }
     drawPad(now);
