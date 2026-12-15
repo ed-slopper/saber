@@ -38,6 +38,9 @@
   #pstats b{color:#ffd24a}
   #ptip{position:relative;z-index:2;font-size:13px;text-align:center;margin:4px 14px;padding:6px;border-radius:8px;background:#1f3a2a;border:1px solid #2f7a4a}
   #phone.on #pst, body.pon #pbuild{display:none}
+  #pIgn{display:none;position:absolute;left:50%;top:150px;transform:translateX(-50%);z-index:3;width:92px;height:92px;border-radius:50%!important;padding:0!important;font-size:38px!important;line-height:1;border:4px solid #1a1d22!important;background:radial-gradient(circle at 40% 35%,#ff8a7a,#d01818 55%,#6a0606)!important;box-shadow:0 0 26px #ff3030cc,inset 0 -4px 8px #0008;color:#fff8!important}
+  #pIgn.off{background:radial-gradient(circle at 40% 35%,#8a8f98,#4a4f58 55%,#23262b)!important;box-shadow:inset 0 -4px 8px #0008,0 2px 6px #0008;color:#fff5!important}
+  #phone.on #pIgn{display:block}
   #ptop{position:relative;z-index:2;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:10px 6px 4px}
   #phone button{font-size:16px;padding:10px 14px;border-radius:10px;border:0;background:#2a6dff;color:#fff}
   #phone button.alt{background:#223047}
@@ -85,8 +88,9 @@
 
 <div id="phone">
   <div class="hilt"></div>
+  <button id="pIgn" aria-label="Ignite or retract the blade">⏻</button>
   <canvas id="pad"></canvas>
-  <div id="ptop"><input id="pName" maxlength="16" autocomplete="off" placeholder="Type your name" style="font-size:17px;padding:10px;border-radius:10px;border:0;width:62%"><button id="pGo">Connect &amp; ignite</button><button id="pReady" style="display:none;background:#1f9d55">READY UP</button><button id="pDual" class="alt" style="display:none">Dual wield</button><button id="pMic" class="alt" style="display:none">🎤 Mic on</button><button id="pRestart" class="alt">Restart</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button><button id="pMove" class="alt">Move: off</button></div>
+  <div id="ptop"><input id="pName" maxlength="16" autocomplete="off" placeholder="Type your name" style="font-size:17px;padding:10px;border-radius:10px;border:0;width:62%"><button id="pGo">Connect &amp; ignite</button><button id="pReady" style="display:none;background:#1f9d55">READY UP</button><button id="pDual" class="alt" style="display:none">Dual wield</button><button id="pDbl" class="alt" style="display:none">Double blade</button><button id="pMic" class="alt" style="display:none">🎤 Mic on</button><button id="pRestart" class="alt">Restart</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button><button id="pMove" class="alt">Move: off</button></div>
   <div id="pmicnote" hidden style="position:relative;z-index:2;font-size:13px;margin:4px 14px;padding:8px;border-radius:8px;background:#3a1f1f;border:1px solid #8a3a3a;text-align:left"></div>
   <div id="pstats"></div>
   <div id="ptip"><b>Use Wi‑Fi</b> (or a very strong cell signal): a weak connection makes your saber lag.</div>
@@ -361,6 +365,17 @@ function sfxChime(){
   [[880, 0], [1320, 0.09]].forEach(([f, dt]) => { const o = C.createOscillator(), g = C.createGain(); o.type = 'sine'; o.frequency.value = f;
     sfxEnv(g, t + dt, 0.005, 0.35, 0.35); o.connect(g).connect(SFX.out); o.start(t + dt); o.stop(t + dt + 0.45); });
 }
+// ignite (rising hum) or retract (falling hum)
+function sfxIgnite(on, amt = 1){
+  if (!SFX.ctx || SFX.ctx.state !== 'running' || SFX.vol <= 0) return;
+  const C = SFX.ctx, t = C.currentTime + 0.01, o = C.createOscillator(), o2 = C.createOscillator(), g = C.createGain();
+  o.type = 'sawtooth'; o2.type = 'sine';
+  o.frequency.setValueAtTime(on ? 60 : 160, t); o.frequency.exponentialRampToValueAtTime(on ? 160 : 50, t + (on ? 0.35 : 0.3));
+  o2.frequency.setValueAtTime(on ? 120 : 320, t); o2.frequency.exponentialRampToValueAtTime(on ? 320 : 90, t + (on ? 0.35 : 0.3));
+  sfxEnv(g, t, 0.02, 0.28*amt, on ? 0.45 : 0.32);
+  const f = C.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1400;
+  o.connect(f); o2.connect(f); f.connect(g).connect(SFX.out); o.start(t); o2.start(t); o.stop(t + 0.6); o2.stop(t + 0.6);
+}
 // swinging: wind noise whose loudness and pitch follow how fast the blade tip moves (a stick whipping through air)
 const swingVoices = [];
 function sfxSwing(i, speed, near){
@@ -508,17 +523,27 @@ function dropSaber(F){
 }
 
 function bladeOf(h, d){ const b = add(h, mul(d, 0.05)); return {b, t: add(b, mul(d, BLADE)), d}; }
+// double-bladed saber: a long hilt with your hand in the middle and a blade out of each end
+const DBL_OFF = 0.17, DBL_BLADE = 0.85;
+// every blade of a saber: {b: base, t: tip, d: direction, off: distance of the base from the hand, sgn: +1 front / -1 back}
+function bladeSegs(h, d, dbl){
+  if (!dbl){ const s = bladeOf(h, d); s.off = 0.05; s.len = BLADE; s.sgn = 1; return [s]; }
+  const nd = mul(d, -1), fb = add(h, mul(d, DBL_OFF)), bb = add(h, mul(nd, DBL_OFF));
+  return [{b:fb, t:add(fb, mul(d, DBL_BLADE)), d, off:DBL_OFF, len:DBL_BLADE, sgn:1}, {b:bb, t:add(bb, mul(nd, DBL_BLADE)), d:nd, off:DBL_OFF, len:DBL_BLADE, sgn:-1}];
+}
+// how far along the saber (from the hand, signed) a point at fraction u of blade seg is: for speeds at a contact
+const segLever = (g, u) => g.sgn*(g.off + g.len*u);
 const bladeActive = F => F.alive && F.saber.held && F.saber.on;
 
 // control intent: {h:{x,y,z}, d:{x,y,z}} in the fighter's local frame, relative to the neck/shoulder centre
 // A strong strike knocks a blade back: a kick of speed, and for a moment its owner's grip goes soft (the
 // spring that pulls it to where they hold it is weak), so it flies off and then springs back.
 // hit: how much harder the strike was (0.12 to about 1.5), t: where on their blade it landed (0 = hilt, 1 = tip)
-function knockSaber(O, os, push, hit, t){
+function knockSaber(O, os, push, hit, t, shove){
   const k = clamp(hit, 0, 1.5);
   const perp = sub(push, mul(os.d, dot(push, os.d)));
   os.dv = add(os.dv, mul(len(perp) > 1e-3 ? norm(perp) : push, (3 + 15*k)*(0.4 + 0.6*clamp(t, 0, 1))));   // a hit near the tip twists it more
-  os.v = add(os.v, mul(push, 0.6 + 3.2*k));
+  os.v = add(os.v, mul(shove || push, 0.6 + 3.2*k));
   const dur = 0.12 + 0.4*k;
   if (!(os.stun > dur)){ os.stun = dur; os.stunMax = dur; }
   if (k > 0.75 && gameTime - (O.knockMsgT || -9) > 2){ O.knockMsgT = gameTime; pushMsg(`${O.name}'s blade is knocked aside!`); }
@@ -532,6 +557,10 @@ function updateSaber(F, c, dt){
     if (cc.lh !== undefined && !s.second){
       const want = cc.lh ? 9 : 6;
       if (want !== s.hand && F.pts[6].ctl && F.pts[9].ctl) s.hand = want;
+    }
+    if (c){
+      if (c.ig !== undefined){ const want = !!+c.ig; if (want !== !!s.on){ s.on = want; pushEv({k:'ig', on:want, p:P3(s.h)}); } }
+      s.dbl = !!+c.db;
     }
     let th = toWorld(B, F.anchor || F.pose[1], cc.h);
     const sh = F.pose[s.hand === 6 ? 4 : 7];
@@ -619,7 +648,10 @@ function splitStick(F, si, tc, full, mv){
 
 function bladeVsBody(Att, Def, prevS, sdt){
   if (!bladeActive(Att) || Att.coach || Def.coach) return;
-  const cur = bladeOf(Att.saber.h, Att.saber.d), pv = bladeOf(prevS.h, prevS.d);
+  const C = bladeSegs(Att.saber.h, Att.saber.d, Att.saber.dbl), P = bladeSegs(prevS.h, prevS.d, Att.saber.dbl);
+  for (let g = 0; g < C.length; g++) bladeSegVsBody(Att, Def, C[g], P[g], sdt);
+}
+function bladeSegVsBody(Att, Def, cur, pv, sdt){
   const moveAt = u => {
     const c = lerpV(cur.b, cur.t, u), p = lerpV(pv.b, pv.t, u), m = sub(c, p);
     const ax = dot(m, cur.d), lat = len(sub(m, mul(cur.d, ax)));
@@ -764,7 +796,7 @@ function step(dt, ctrls, moves, sabScale){
   }
   for (const F of fighters) computePose(F);
 
-  const prev = fighters.map(F => sabersOf(F).map(s => ({h:{...s.h}, d:{...s.d}})));
+  const prev = fighters.map(F => sabersOf(F).map(s => ({h:{...s.h}, d:{...s.d}, dbl:s.dbl})));
   const order = [...Array(N).keys()]; if (stepCount%2) order.reverse();
   for (const i of order){
     const F = fighters[i], cF = F.alive ? (F.dummy || ctrls[i]) : null;
@@ -774,19 +806,22 @@ function step(dt, ctrls, moves, sabScale){
     if (O === F) continue;
     for (const os of sabersOf(O)) withSaber(O, os, () => {
     if (bladeActive(F) && bladeActive(O) && !F.coach && !O.coach){
-      const pv = prev[i][k], mine = bladeOf(F.saber.h, F.saber.d), mineP = bladeOf(pv.h, pv.d), theirs = bladeOf(O.saber.h, O.saber.d);
+      const pv = prev[i][k], MS = bladeSegs(F.saber.h, F.saber.d, F.saber.dbl), MP = bladeSegs(pv.h, pv.d, F.saber.dbl), TS = bladeSegs(O.saber.h, O.saber.d, O.saber.dbl);
+      segs: for (let mi = 0; mi < MS.length; mi++) for (let ti = 0; ti < TS.length; ti++){
+      const mine = MS[mi], mineP = MP[mi], theirs = TS[ti];
       const now = segSeg(mine.b, mine.t, theirs.b, theirs.t), was = segSeg(mineP.b, mineP.t, theirs.b, theirs.t);
       const gap = 0.04;
       const crossed = was.d < 0.25 && dot(sub(was.c1, was.c2), sub(now.c1, now.c2)) < 0;
       if ((now.d < gap && was.d >= gap) || crossed){
+        const lm = segLever(mine, now.s), lt = segLever(theirs, now.t);   // where on each saber it touched (signed, from the hand)
         const s = F.saber, os = O.saber;
         // strike power of each blade at the contact: the game blade's speed there, or the real phone's swing, whichever is more
         const myC = cF ? (k ? cF.c2 : cF) : null, oc = O.dummy ? null : ctrls[O.idx], oC = oc ? (sabersOf(O).indexOf(os) ? oc.c2 : oc) : null;
-        const vMine = add(s.v, mul(s.dv, BLADE*now.s)), vTheirs = add(os.v, mul(os.dv, BLADE*now.t));
-        const aim = (x, t) => Math.min(len(x.v), x.tvh || 0) + Math.min(len(x.dv), x.tva || 0)*BLADE*t;   // real swing speed at the contact
-        const Pm = Math.max(aim(s, now.s)/6, (myC && +myC.pw) || 0), Po = Math.max(aim(os, now.t)/6, (oC && +oC.pw) || 0);
+        const vMine = add(s.v, mul(s.dv, lm));
+        const aim = (x, l) => Math.min(len(x.v), x.tvh || 0) + Math.min(len(x.dv), x.tva || 0)*Math.abs(l);   // real swing speed at the contact
+        const Pm = Math.max(aim(s, lm)/6, (myC && +myC.pw) || 0), Po = Math.max(aim(os, lt)/6, (oC && +oC.pw) || 0);
         const hit = Pm - 0.6*Po;                                  // how much harder you hit than they hold/swing
-        const impact = len(s.v) + len(s.dv)*BLADE*now.s;
+        const impact = len(s.v) + len(s.dv)*Math.abs(lm);
         // push direction: the way your blade was moving there, across their blade
         const od = norm(sub(theirs.t, theirs.b));
         let push = sub(vMine, mul(od, dot(vMine, od)));
@@ -795,9 +830,13 @@ function step(dt, ctrls, moves, sabScale){
         s.h = pv.h; s.d = pv.d;
         const bounce = clamp(0.25 + 0.5*Po - 0.25*Pm, 0.05, 0.6);
         s.v = mul(s.v, -bounce); s.dv = mul(s.dv, -bounce*1.4);
-        if (hit > 0.12) knockSaber(O, os, push, hit, now.t);
-        else os.dv = add(os.dv, mul(push, clamp(impact*0.6, 0, 3)));
+        // a push on the back blade turns the saber the other way round the hand
+        const pushT = theirs.sgn < 0 ? mul(push, -1) : push;
+        if (hit > 0.12) knockSaber(O, os, pushT, hit, Math.abs(lt)/BLADE, push);
+        else os.dv = add(os.dv, mul(pushT, clamp(impact*0.6, 0, 3)));
         spark(lerpV(now.c1, now.c2, 0.5), clamp(4 + Pm*22, 3, 32)|0, '#cff', -1);
+        break segs;
+      }
       }
     }
     });
@@ -846,10 +885,10 @@ function aiThink(F, O, dt){
 
   let threat = false, bpL = null;
   if (bladeActive(O)){
-    const ob = bladeOf(O.saber.h, O.saber.d);
+    const OB = bladeSegs(O.saber.h, O.saber.d, O.saber.dbl), ob = OB[0];
     const spd = len(O.saber.v) + len(O.saber.dv)*0.6;
     let best = 1e9;
-    for (const tp of [F.pts[0], attPos(F,F.heart), F.pts[3], F.pts[F.saber.hand]]) best = Math.min(best, ptSeg(tp, ob.b, ob.t).d);
+    for (const tp of [F.pts[0], attPos(F,F.heart), F.pts[3], F.pts[F.saber.hand]]) for (const g of OB) best = Math.min(best, ptSeg(tp, g.b, g.t).d);
     if (best < 0.4 && spd > 1.2) threat = true;
     bpL = loc(lerpV(ob.b, ob.t, 0.55));
   }
@@ -1121,6 +1160,7 @@ function setupPhone(c){
       phone.mv = {f:clamp(+d.mf || 0, -1, 1), s:clamp(+d.ms || 0, -1, 1)};
       phone.fj = Array.isArray(d.fj) && d.fj.length === 5 ? d.fj.map(x => clamp(+x || 0, -1, 1)) : null;   // raw finger-camera reading
       phone.cr = clamp(+d.cr || 0, 0, 1);
+      phone.ig = d.ig === 0 ? 0 : 1; phone.db = d.db ? 1 : 0;      // blade on/off, double-bladed
       phone.sw = Array.isArray(d.sw) ? {g:clamp(+d.sw[0] || 0, 0, 60), a:clamp(+d.sw[1] || 0, 0, 200)} : null;   // swing speed: spin (rad/s), acceleration (m/s²)
       if (!phone.R0) phone.R0 = phone.R;
     }
@@ -1251,6 +1291,7 @@ function localCtrl(){
   const c = usingPhone() ? phoneCtrl() : {h:V(lefty ? -0.12 : 0.12, 0.15, 0.22), d:norm(V(0, 1, 0.15))};
   const cr = usingPhone() ? (phone.cr || 0) : 0;
   const out = {h:{x:r3(c.h.x), y:r3(c.h.y), z:r3(c.h.z)}, d:{x:r3(c.d.x), y:r3(c.d.y), z:r3(c.d.z)}, lh:lefty, cr};
+  if (usingPhone()){ out.ig = phone.ig === 0 ? 0 : 1; out.db = phone.db ? 1 : 0; }
   if (usingPhone() && phone.sw) out.pw = r3(phonePower(phone.sw));
   return out;
 }
@@ -1278,9 +1319,9 @@ function snapFighter(F){
     cu:F.pts.map((p,i) => p.cut ? i : -1).filter(i => i >= 0),
     wd:F.wounds.flatMap(w => woundSnap(F, w)),
     ht:P3(attPos(F, F.heart)),
-    sb:{h:P3(s.h), d:P3(s.d), on:s.held && s.on, held:s.held},
+    sb:{h:P3(s.h), d:P3(s.d), on:s.held && s.on, held:s.held, db:s.dbl ? 1 : 0},
     fr:s.free ? [...P3(s.free.a), ...P3(s.free.b)] : null,
-    sb2:F.saber2 ? {h:P3(F.saber2.h), d:P3(F.saber2.d), on:F.saber2.held && F.saber2.on, held:F.saber2.held} : null,
+    sb2:F.saber2 ? {h:P3(F.saber2.h), d:P3(F.saber2.d), on:F.saber2.held && F.saber2.on, held:F.saber2.held, db:F.saber2.dbl ? 1 : 0} : null,
     fr2:F.saber2 && F.saber2.free ? [...P3(F.saber2.free.a), ...P3(F.saber2.free.b)] : null,
   };
 }
@@ -1468,7 +1509,7 @@ const makeView = i => ({
   })(),
 });
 viewOf(0); viewOf(1);
-function hideView(fv){ fv.limbs.begin(); fv.limbs.end(); fv.dots.begin(); fv.dots.end(); fv.discs.begin(); fv.discs.end(); for (const k of ['head','brain','heart','hilt','core','glow','trail']) fv[k].visible = false; if (fv.hood){ fv.hood.visible = false; fv.cape.m.visible = false; fv.cape.p = null; } if (fv.s2) for (const k of ['hilt','core','glow','trail']) fv.s2[k].visible = false; if (fv.light) fv.light.intensity = 0; }
+function hideView(fv){ if (fv.x2){ fv.x2.core.visible = fv.x2.glow.visible = fv.x2.trail.visible = false; } fv.limbs.begin(); fv.limbs.end(); fv.dots.begin(); fv.dots.end(); fv.discs.begin(); fv.discs.end(); for (const k of ['head','brain','heart','hilt','core','glow','trail']) fv[k].visible = false; if (fv.hood){ fv.hood.visible = false; fv.cape.m.visible = false; fv.cape.p = null; } if (fv.s2) for (const k of ['hilt','core','glow','trail']) fv.s2[k].visible = false; if (fv.light) fv.light.intensity = 0; }
 const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), Y = new THREE.Vector3(0,1,0);
 function placeCyl(m, a, b, r){
   tmpA.set(a[0],a[1],a[2]); tmpB.set(b[0],b[1],b[2]);
@@ -1569,6 +1610,7 @@ const S_MODE_SPLIT = () => gameMode === 'split' && role === 'solo';
 function handleEvent(e){
   if (e.k === 'm'){ messages.push({s:e.s, t:performance.now()}); if (messages.length > 5) messages.shift(); }
   else if (e.k === 'bl') spawnGore(e);
+  else if (e.k === 'ig'){ const d = Math.hypot(e.p[0] - camera.position.x, e.p[1] - camera.position.y, e.p[2] - camera.position.z); sfxIgnite(e.on, clamp(2.2/(0.6 + d), 0.25, 1)); }
   else if (e.k === 'st'){
     // only real players here get them: you (or player 2 in local splitscreen)
     const slot = e.f === myIdx() ? 1 : (S_MODE_SPLIT() && e.f === 1) ? 2 : 0;
@@ -1689,22 +1731,40 @@ function makeSaberSet(){
 }
 function drawSaber(fv, s, fr, bladeCol, i){
   const f = {col:bladeCol, fr}, d = s.d;
+  const dbl = !!s.db;
   if (s.held){
-    const hb = [s.h[0]-d[0]*0.14, s.h[1]-d[1]*0.14, s.h[2]-d[2]*0.14], he = [s.h[0]+d[0]*0.06, s.h[1]+d[1]*0.06, s.h[2]+d[2]*0.06];
-    fv.hilt.visible = true; placeCyl(fv.hilt, hb, he, 0.018);
+    const back = dbl ? DBL_OFF : 0.14, fwd = dbl ? DBL_OFF : 0.06;
+    const hb = [s.h[0]-d[0]*back, s.h[1]-d[1]*back, s.h[2]-d[2]*back], he = [s.h[0]+d[0]*fwd, s.h[1]+d[1]*fwd, s.h[2]+d[2]*fwd];
+    fv.hilt.visible = true; placeCyl(fv.hilt, hb, he, dbl ? 0.02 : 0.018);
   } else if (f.fr){ fv.hilt.visible = true; placeCyl(fv.hilt, f.fr.slice(0,3), f.fr.slice(3), 0.018); }
   else fv.hilt.visible = false;
   const on = !!(s.held && s.on);
-  fv.core.visible = fv.glow.visible = on; fv.trail.visible = on;
+  // the back blade of a double-bladed saber: its own core, glow and trail (made the first time they're needed)
+  if (dbl && !fv.x2){
+    const core = new THREE.Mesh(fv.core.geometry, fv.core.material); core.renderOrder = 2; scene.add(core);
+    const glow = new THREE.Mesh(fv.glow.geometry, fv.glow.material); scene.add(glow);
+    const trail = new THREE.Mesh(fv.trail.geometry.clone(), fv.trail.material); trail.frustumCulled = false; scene.add(trail);
+    fv.x2 = {core, glow, trail};
+  }
+  if (fv.x2){ const v2 = on && dbl; fv.x2.core.visible = fv.x2.glow.visible = fv.x2.trail.visible = v2; }
+  if (fv.light){ fv.light.intensity = on ? 1.2 : 0; fv.light.color.set(f.col); if (on) fv.light.position.set(s.h[0], s.h[1], s.h[2]); }
   fv.glow.material.color.set(f.col);
-  if (fv.light){ fv.light.intensity = on ? 1.2 : 0; fv.light.color.set(f.col); }
-  const hist = trailHist[i] || (trailHist[i] = []);
+  const hv = {h:V(s.h[0], s.h[1], s.h[2]), d:V(d[0], d[1], d[2])};
+  bladeSegs(hv.h, hv.d, dbl).forEach((g, gi) => {
+    const m = gi ? fv.x2 : fv;
+    const b0 = [g.b.x, g.b.y, g.b.z], t0 = [g.t.x, g.t.y, g.t.z];
+    drawBlade(m, b0, t0, on, gi ? i + ':2' : i, f.col);
+    if (!gi && fv.light && on) fv.light.position.set((b0[0]+t0[0])/2, (b0[1]+t0[1])/2, (b0[2]+t0[2])/2);
+  });
+  if (!dbl) delete trailHist[i + ':2'];
+}
+function drawBlade(fv, b0, t0, on, key, colr){
+  const f = {col:colr};
+  fv.core.visible = fv.glow.visible = on; fv.trail.visible = on;
+  const hist = trailHist[key] || (trailHist[key] = []);
   if (!on){ hist.length = 0; return; }
-  const b0 = [s.h[0]+d[0]*0.05, s.h[1]+d[1]*0.05, s.h[2]+d[2]*0.05];
-  const t0 = [b0[0]+d[0]*BLADE, b0[1]+d[1]*BLADE, b0[2]+d[2]*BLADE];
   placeCyl(fv.core, b0, t0, 0.009);
   placeCyl(fv.glow, b0, t0, 0.028);
-  if (fv.light) fv.light.position.set((b0[0]+t0[0])/2, (b0[1]+t0[1])/2, (b0[2]+t0[2])/2);
   // motion trail ribbon
   if (drawPass === 0){ hist.unshift([b0, t0]); if (hist.length > 13) hist.pop(); }
   const pos = fv.trail.geometry.attributes.position.array, col = fv.trail.geometry.attributes.color.array;
@@ -2625,7 +2685,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14n (strike power knockback)';
+const BUILD = 'build 2026-12-14p (double-bladed saber, ignition button)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
@@ -3036,7 +3096,7 @@ function phoneMain(code){
       const o = mover.out;
       const FF = cal.moveMode === 'finger' && mover.cam.finger, q = v => Math.round(v*1000)/1000;
       const sw = [Math.round((mover.swPk || 0)*Math.PI/180*10)/10, Math.round((mover.acPk || 0)*10)/10]; mover.swPk = (mover.swPk || 0)*0.5; mover.acPk = (mover.acPk || 0)*0.5;
-      send({t:'o', sw, ml:!window.__micActive ? -1 : Math.round((window.__micLvl || 0)*100)/100, mx:window.__micActive ? (window.__micState || '') : '', a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100, mf:o.f, ms:o.s, cr:o.cr,
+      send({t:'o', sw, ig:bladeOn ? 1 : 0, db:dblBlade ? 1 : 0, ml:!window.__micActive ? -1 : Math.round((window.__micLvl || 0)*100)/100, mx:window.__micActive ? (window.__micState || '') : '', a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100, mf:o.f, ms:o.s, cr:o.cr,
         fj: FF ? [q(FF.jx), q(FF.jy), q(FF.frac), q(FF.mdark), FF.on ? 1 : 0] : null});
     }
     drawPad(now);
@@ -3327,6 +3387,7 @@ function phoneMain(code){
         st.textContent = 'Connected! Hold it like the picture, rest your thumb on the pad, then tap Recenter (or double-tap the pad).';
         document.getElementById('pGo').style.display = 'none';
         if (mySlot <= 2) document.getElementById('pDual').style.display = '';
+        document.getElementById('pDbl').style.display = '';
         if (mySlot <= 2) showMic();   // the mic starts when you tap it (phones only allow it from a tap)
         diag.style.display = 'none';
       });
@@ -3367,6 +3428,13 @@ function phoneMain(code){
   document.getElementById('pCal').onclick = () => { recenterMove(); send({t:'cal'}); flash('Recentered'); };
   document.getElementById('pRestart').onclick = () => { send({t:'restart'}); flash('Restart'); };
   document.getElementById('pReady').onclick = () => { send({t:'ready'}); };
+  // the big ignition button: blade on / off. And the double-bladed saber (two blades from one long hilt).
+  var bladeOn = true, dblBlade = store.get('saber.dbl') === '1';
+  const ignBtn = document.getElementById('pIgn'), dblBtn = document.getElementById('pDbl');
+  const showBlade = () => { ignBtn.classList.toggle('off', !bladeOn); dblBtn.textContent = dblBlade ? 'Double blade ✓' : 'Double blade'; };
+  showBlade();
+  ignBtn.onclick = () => { bladeOn = !bladeOn; showBlade(); sfxIgnite(bladeOn); try { navigator.vibrate && navigator.vibrate(bladeOn ? [20, 30, 40] : 25); } catch(_){} };
+  dblBtn.onclick = () => { dblBlade = !dblBlade; store.set('saber.dbl', dblBlade ? '1' : '0'); showBlade(); flash(dblBlade ? 'Double-bladed saber' : 'Single blade'); };
   document.getElementById('pDual').onclick = () => {
     const link = baseUrl() + '#phone=' + code + '&p=' + (mySlot + 2);
     document.getElementById('pdualqr').innerHTML = qrSvg(link);
