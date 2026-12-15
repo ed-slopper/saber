@@ -733,21 +733,27 @@ function bladeSegVsBody(Att, Def, cur, pv, sdt){
   const handArm = self ? (Att.saber.hand === 9 ? 'forearmL' : 'forearmR') : '';
   const ouch = (p, amt) => pain(Def, p, amt, self);
   const stabby = m => m.ax > m.lat*1.3;
+  // A lightsaber is plasma, not an edge: it burns on contact but needs speed to cut cleanly. Below the clean-cut
+  // speed (where it touches) the blade sears the body and melts through over time; pushing or dragging it melts
+  // faster, and thick parts take longer. A real swing still slices straight through.
+  const STRIKE = 1.5;                                  // m/s: a strike that kills at once on the heart or brain
 
   if (Def.alive){
     const brain = Def.pts[0], db = ptSeg(brain, cur.b, cur.t);
     if (db.d < BRAIN_R){
-      const m = moveAt(db.t);
-      if (m.spd > MINSPD){ spark(db.c, 30, '#ff9', Def.idx); gore(db.c, m.m, 36, 4); statA('brain'); kill(Def, self ? 'stabbed themselves in the head' : stabby(m) ? 'was stabbed through the brain' : 'had their skull split'); return; }
+      const m = moveAt(db.t), slow = !self && m.spd <= STRIKE;
+      if (slow){ Def.brainBurn = (gameTime - (Def.brainT || -9) < 0.1 ? Def.brainBurn || 0 : 0) + sdt; Def.brainT = gameTime; }
+      if (self ? m.spd > MINSPD : (!slow || Def.brainBurn >= 0.25)){ spark(db.c, 30, '#ff9', Def.idx); gore(db.c, m.m, 36, 4); statA('brain'); kill(Def, self ? 'stabbed themselves in the head' : slow ? 'had their brain burned' : stabby(m) ? 'was stabbed through the brain' : 'had their skull split'); return; }
     }
     const hp = attPos(Def, Def.heart), dh = ptSeg(hp, cur.b, cur.t);
     if (dh.d < HEART_R && Def.pts[Def.heart.a].ctl){
-      const m = moveAt(dh.t);
-      if (m.spd > MINSPD){
+      const m = moveAt(dh.t), slow = !self && m.spd <= STRIKE;
+      if (slow){ Def.heartBurn = (gameTime - (Def.heartT || -9) < 0.1 ? Def.heartBurn || 0 : 0) + sdt; Def.heartT = gameTime; }
+      if (self ? m.spd > MINSPD : (!slow || Def.heartBurn >= 0.35)){
         spark(dh.c, 30, '#ff9', Def.idx); gore(dh.c, m.m, 40, 3); statA('heart');
         // the blade leaves a hole where it went in (and out the back if it went through)
         const h = Def.heart; addWound(Def, h.a, h.b, h.t, mul(cur.d, -1), 'upperTorso', 'stab'); if ((1 - dh.t)*BLADE > 0.3) addWound(Def, h.a, h.b, h.t, cur.d, 'upperTorso', 'stab');
-        ouch(dh.c, 1); kill(Def, self ? 'stabbed themselves through the heart' : stabby(m) ? 'was stabbed through the heart' : 'had their heart cut'); return; }
+        ouch(dh.c, 1); kill(Def, self ? 'stabbed themselves through the heart' : slow ? 'had their heart burned through' : stabby(m) ? 'was stabbed through the heart' : 'had their heart cut'); return; }
     }
     if (db.d < HEAD_R && Def.headCool < gameTime){
       const m = moveAt(db.t);
@@ -771,15 +777,45 @@ function bladeSegVsBody(Att, Def, cur, pv, sdt){
       if (h1){ u = h1.u + h1.w; t = h1.t; }
       else { const h2 = segTri(P, Q, pv.b, cur.t, cur.b); if (h2){ u = h2.u; t = h2.t; } else continue; }
     }
-    const m = moveAt(u); if (m.spd < MINSPD) continue;
+    const m = moveAt(u); if (self && m.spd < MINSPD) continue;
     const remain = (1-u)*BLADE;
-    // the torso is thick, but a solid slash with most of the blade still goes all the way through
-    const kind = stabby(m) ? 'stab' : remain > (isTorso(st.part) ? r + 0.05 : 2*r + 0.03) ? 'sever' : 'partial';
     const hitP = lerpV(P, Q, t);
     const tc = clamp(t, 0.12, 0.88);
     const name = PART_NAME[st.part];
     const attached = P.ctl;               // is this piece still part of the living body?
     const wasAlive = Def.alive && attached;
+    const torso = isTorso(st.part), CLEAN = torso ? 3.2 : 2.2;
+    let melted = false;
+    if (m.spd < CLEAN){
+      // burning: seconds of resting contact to melt through, quicker the harder it's pushed or dragged
+      const T = torso ? 3 : st.part === 'neck' ? 1.3 : 1.5;
+      st.burn = (st.burn || 0) + sdt*(1 + 2.5*m.spd)/T;
+      const fresh = gameTime - (st.hitT || -9) > 0.3; st.hitT = gameTime;
+      const bp = lerpV(cur.b, cur.t, u), side = len(sub(bp, hitP)) > 1e-4 ? norm(sub(bp, hitP)) : (len(m.m) > 1e-6 ? mul(norm(m.m), -1) : V(0, 1, 0));
+      if (fresh && m.spd >= 0.8){
+        // a medium blow bites in partway: a burnt gash, not a clean cut
+        st.burn += 0.35*m.spd/CLEAN;
+        for (const k of [-1, -0.5, 0, 0.5, 1]) addWound(Def, st.a, st.b, clamp(t + k*0.05*0.3/Math.max(0.1, st.len), 0.02, 0.98), side, st.part, 'gash');
+        gore(hitP, m.m, 10, 1); spark(hitP, 10, '#f80', Def.idx);
+        if (wasAlive){ statA('gash', st.part); ouch(hitP, 0.6); st.msgT = gameTime + 1.5; pushMsg(self ? `${Def.name} burned a gash in their own ${name}!` : `${Def.name}'s ${name} is gashed.`); }
+      }
+      if (gameTime > (st.searT || -9)){
+        // the plasma sears where it rests: burn marks, a little smoke and sparks
+        st.searT = gameTime + 0.15;
+        addWound(Def, st.a, st.b, t, side, st.part, 'gash'); spark(hitP, 3, '#f80', Def.idx);
+        if (wasAlive && gameTime > (st.msgT || -9)){ st.msgT = gameTime + 1.5; ouch(hitP, 0.4); pushMsg(self ? `${Def.name} is burning their own ${name}!` : `${Def.name}'s ${name} is burning!`); }
+      }
+      if (st.burn < 1) continue;
+      melted = true;                                  // burned all the way through
+    }
+    // a fast strike: the torso is thick, but a solid slash with most of the blade still goes all the way through
+    const kind = melted ? (torso && stabby(m) ? 'stab' : 'sever') : stabby(m) ? 'stab' : remain > (torso ? r + 0.05 : 2*r + 0.03) ? 'sever' : 'partial';
+    if (melted && kind === 'stab' && wasAlive){
+      // pushed slowly into the body until it melted through
+      addWound(Def, st.a, st.b, t, mul(cur.d, -1), st.part, 'stab'); addWound(Def, st.a, st.b, t, cur.d, st.part, 'stab');
+      gore(hitP, cur.d, 20, 1); spark(hitP, 14, '#f80', Def.idx); statA('stab', st.part); ouch(hitP, 1);
+      kill(Def, self ? 'burned through their own body' : 'was slowly run through'); continue;
+    }
     if (kind === 'stab' || (kind === 'partial' && (isTorso(st.part) || !st.prop || !attached))){
       st.cool = gameTime + 0.35;
       if (kind === 'stab'){
@@ -808,7 +844,12 @@ function bladeSegVsBody(Att, Def, cur, pv, sdt){
       if (full && st.part === 'neck') statA('behead');
       if (full && isTorso(st.part)) statA('halve');
       ouch(hitP, full ? 1 : 0.75);
-      if (st.part === 'neck') kill(Def, self ? (full ? 'cut off their own head' : 'cut their own throat') : full ? 'was beheaded' : 'had their throat cut');
+      if (melted){
+        if (st.part === 'neck') kill(Def, self ? 'burned off their own head' : 'had their head burned off');
+        else if (isTorso(st.part)) kill(Def, self ? 'burned themselves in half' : 'was burned clean through');
+        else pushMsg(self ? `${Def.name} burned off their own ${name}!` : `${Def.name}'s ${name} is burned clean off!`);
+      }
+      else if (st.part === 'neck') kill(Def, self ? (full ? 'cut off their own head' : 'cut their own throat') : full ? 'was beheaded' : 'had their throat cut');
       else if (isTorso(st.part)) kill(Def, self ? 'cut themselves in half' : 'was cut in half');
       else pushMsg(self ? (full ? `${Def.name} cut off their own ${name}!` : `${Def.name} cut into their own ${name}!`) : full ? `${Def.name} lost the ${name}!` : `${Def.name}'s ${name} is left dangling!`);
     }
@@ -2925,7 +2966,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14v (live slow-mo deaths, montage only after online matches)';
+const BUILD = 'build 2026-12-14w (plasma burns: slow contact melts through, speed cuts)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
