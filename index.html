@@ -931,7 +931,7 @@ const LOBBY_PREFIX = 'lsduel-lobby-' + (new URLSearchParams(location.hash.slice(
 const LB = {state:'idle', slot:0, peer:null, probe:null, t:0, handing:0, retryAt:0};
 // you have to be calibrated (swing range + walking) before you're put in the public lobby
 const calibrated = () => !!(armCal && pcFinger);
-function lobbyWanted(){ return peerReady && calibrated() && role === 'solo' && gameMode !== 'split' && !(conn && conn.open) && !CR.active && !pendingJoin; }
+function lobbyWanted(){ return peerReady && role === 'solo' && gameMode !== 'split' && !(conn && conn.open) && !CR.active && !pendingJoin; }
 function lobbyRelease(){ if (LB.peer){ const p = LB.peer; LB.peer = null; try { p.destroy(); } catch(_){} } if (LB.probe){ try { LB.probe.close(); } catch(_){} LB.probe = null; } }
 function lobbyProbe(k){
   LB.state = 'probing'; LB.slot = k; LB.t = performance.now();
@@ -1936,8 +1936,8 @@ function hudBody(c, S, me, Wd, Hd, part){
     c.fillText(`ONLINE · VS A REAL PLAYER · you are ${me === 0 ? 'BLUE' : 'RED'}`, Wd/2, 66);
   } else if (role === 'solo' && S.mode !== 'practice' && S.mode !== 'split' && !CR.active){
     c.font = '14px system-ui'; c.fillStyle = '#9fb2cc';
-    if (calibrated()) c.fillText(`Public lobby: ${lobbyText()} You're playing the AI until someone joins.`, Wd/2, 66);
-    else { c.fillStyle = '#ffd24a'; c.fillText('Calibrate first (the yellow Calibrate button) to join the public lobby and play real people.', Wd/2, 66); }
+    c.fillText(`Public lobby: ${lobbyText()} You're playing the AI until someone joins.`, Wd/2, 66);
+    if (!calibrated()){ c.fillStyle = '#ffd24a'; c.fillText('Tip: calibrate (the yellow Calibrate button) for better control.', Wd/2, 84); }
   }
   if (mt){
     if (mt.ph === 'warmup' && !S.over){
@@ -2006,7 +2006,7 @@ function frame(now){
     if (st !== phone.mstate){ phone.mstate = st; phoneConn.send({t:'mstate', ...JSON.parse(st)}); }
   });
   const ph = phoneConn ? (usingPhone() ? 'phone saber: active' + (phone.mv && (phone.mv.f || phone.mv.s || phone.cr) ? ` · walk ${phone.mv.f.toFixed(1)},${phone.mv.s.toFixed(1)} crouch ${(phone.cr||0).toFixed(1)}` : '') : 'phone saber: connected, no motion data') : 'phone saber: not connected';
-  const who = gameMode === 'split' && role === 'solo' ? `Split screen: ${nameOf(1)} (left) vs ${nameOf(2)} (right)` : role === 'guest' ? 'You are RED — vs a REAL PLAYER' : role === 'host' ? 'You are BLUE — vs a REAL PLAYER' : gameMode === 'practice' ? 'Practice room' : 'You are BLUE — vs AI' + (calibrated() ? ' (public lobby: ' + lobbyText() + ')' : ' (calibrate to join the public lobby)');
+  const who = gameMode === 'split' && role === 'solo' ? `Split screen: ${nameOf(1)} (left) vs ${nameOf(2)} (right)` : role === 'guest' ? 'You are RED — vs a REAL PLAYER' : role === 'host' ? 'You are BLUE — vs a REAL PLAYER' : gameMode === 'practice' ? 'Practice room' : 'You are BLUE — vs AI (public lobby: ' + lobbyText() + ')';
   stEl.textContent = `${who}\nnet: ${netStatus}\n${ph}` + (role !== 'solo' || VOICE.mic ? `\nvoice: ${voiceText()}` : '');
   requestAnimationFrame(frame);
 }
@@ -2020,10 +2020,23 @@ function closeModal(){ modal.hidden = true; const v = document.getElementById('t
 // the phone controls tutorial video (YouTube), shown the first time a phone connects and from the "Tutorial video" button
 const TUTORIAL_YT = 'HBUL9geqibU';
 function showTutorial(first){
+  // Browsers only allow sound once you've clicked or pressed a key on the page. If you have, it plays with sound;
+  // if not, it starts muted and your first click or key anywhere on the page turns the sound on.
+  const canSound = !!(navigator.userActivation ? navigator.userActivation.hasBeenActive : true);
   openModal(`<b>${first ? 'Phone connected! ' : ''}How the phone controls work</b>
-    <iframe id="tutVid" src="https://www.youtube-nocookie.com/embed/${TUTORIAL_YT}?autoplay=1&mute=1&rel=0&playsinline=1" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="Phone controls tutorial"></iframe>
-    <div style="font-size:12px;opacity:.75;margin-top:6px">Starts muted: click the video for sound. You can watch it again any time with <b>Tutorial video</b> in the side panel.</div>`);
+    <iframe id="tutVid" src="https://www.youtube-nocookie.com/embed/${TUTORIAL_YT}?autoplay=1&mute=${canSound ? 0 : 1}&rel=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="Phone controls tutorial"></iframe>
+    <div id="tutNote" style="font-size:12px;opacity:.75;margin-top:6px">${canSound ? '' : '<b style="color:#ffd24a">Click anywhere for sound.</b> '}You can watch it again any time with <b>Tutorial video</b> in the side panel.</div>`);
   mbox.classList.add('tut');
+  const v = document.getElementById('tutVid');
+  if (!canSound){
+    const unmute = () => {
+      removeEventListener('pointerdown', unmute, true); removeEventListener('keydown', unmute, true);
+      if (!v.isConnected) return;
+      for (const func of ['unMute', 'playVideo']) v.contentWindow.postMessage(JSON.stringify({event:'command', func, args:[]}), '*');
+      const n = document.getElementById('tutNote'); if (n) n.innerHTML = 'You can watch it again any time with <b>Tutorial video</b> in the side panel.';
+    };
+    addEventListener('pointerdown', unmute, true); addEventListener('keydown', unmute, true);
+  }
 }
 const baseUrl = () => location.href.split('#')[0];
 const isHttps = () => location.protocol === 'https:';
@@ -2065,8 +2078,7 @@ document.getElementById('bSplit').onclick = () => {
 };
 document.getElementById('bAI').onclick = () => {
   leaveOnline(); gameMode = 'duel'; resetRound();
-  if (!calibrated()) openModal('<h3>Calibrate first</h3><p>The public lobby opens once you are calibrated. Connect your phone, then click the yellow <b>Calibrate</b> button (or <b>Calibration room</b>). You play the AI meanwhile.</p>');
-  else pushMsg('Public lobby: looking for a real player. You play the AI until someone joins.');
+  pushMsg('Public lobby: looking for a real player. You play the AI until someone joins.');
 };
 document.getElementById('bPractice').onclick = () => { leaveOnline(); gameMode = 'practice'; resetRound(); };
 document.getElementById('bHost').onclick = () => {
@@ -2493,7 +2505,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14d (phone connect status)';
+const BUILD = 'build 2026-12-14e (tutorial sound, lobby without calibrating)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
