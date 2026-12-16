@@ -42,6 +42,9 @@
   #pIgn{display:none;position:absolute;left:50%;top:150px;transform:translateX(-50%);z-index:3;width:92px;height:92px;border-radius:50%!important;padding:0!important;font-size:38px!important;line-height:1;border:4px solid #1a1d22!important;background:radial-gradient(circle at 40% 35%,#ff8a7a,#d01818 55%,#6a0606)!important;box-shadow:0 0 26px #ff3030cc,inset 0 -4px 8px #0008;color:#fff8!important}
   #pconnect{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#05070a99;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:#fff;font-family:system-ui}
   #pconnect[hidden], #phone.on #pconnect{display:none}
+  #prc{position:fixed;left:50%;top:42%;transform:translate(-50%,-50%);z-index:15;text-align:center;color:#fff;font-family:system-ui;background:#0b0f16ee;border:1px solid #2f3d52;border-radius:18px;padding:16px 22px;pointer-events:none;width:78%}
+  #prc[hidden]{display:none}
+  #phone[data-ph=ready] #ptop #pCal{display:none!important}
   #pconnect button{font-size:30px!important;font-weight:800;padding:28px 40px!important;border-radius:22px!important;background:#2a6dff!important;box-shadow:0 0 40px #2a6dff99;color:#fff}
   #pIgn.off{background:radial-gradient(circle at 40% 35%,#8a8f98,#4a4f58 55%,#23262b)!important;box-shadow:inset 0 -4px 8px #0008,0 2px 6px #0008;color:#fff5!important}
   #phone.on #pIgn{display:block}
@@ -102,6 +105,7 @@
 <div id="modal" hidden><div class="box" id="mbox"></div></div>
 
 <div id="phone">
+  <div id="prc" hidden><div style="font-size:17px;font-weight:700">Hold it upright like a hilt,<br>side-on to your screen</div><div style="font-size:14px;opacity:.8;margin-top:6px">Recentering in</div><div id="prcN" style="font-size:64px;font-weight:800;color:#ffd24a;line-height:1.1">5</div></div>
   <div id="pconnect"><button id="pconnectBtn">Press to connect</button><div style="margin-top:14px;font-size:14px;opacity:.8">📶 Wi‑Fi works best</div></div>
   <div class="hilt"></div>
   <button id="pIgn" aria-label="Ignite or retract the blade">⏻</button>
@@ -1257,7 +1261,7 @@ const WIN_ROUNDS = 4;
 // Round start: everyone holds their saber straight up like the ghost saber (the Recenter pose) for half a second.
 // Once you're ready you stay ready; the round starts when every player is. The AI readies itself.
 const READY = {on:false};
-const READY_HOLD = 0.5, AI_READY = 0.7;
+const READY_HOLD = 0.5, AI_READY = 0.7, READY_WAIT = 5, READY_COUNT = 5;
 const guardH = lh => V(lh ? -0.12 : 0.12, 0.15, 0.22), GUARD_D = V(0, 1, 0);
 const isAI = i => role === 'solo' && gameMode === 'duel' && i === 1;
 function readyStep(ctrls, dt, sabScale){
@@ -1273,7 +1277,9 @@ function readyStep(ctrls, dt, sabScale){
       if (isAI(F.idx)) ok = true;
       else ok = !!c && c.d && c.d.y > 0.7 && len(sub(c.h, guardH(c.lh))) < 0.3;   // forgiving: blade within about 45° of upright, hand roughly at the guard spot
       F.rdyT = ok ? (F.rdyT || 0) + rdt : 0;
+      F.rwait = (F.rwait || 0) + rdt;
       if (F.rdyT >= (isAI(F.idx) ? AI_READY : READY_HOLD)){ F.rdy = true; pushEv({k:'rdy', f:F.idx}); }
+      else if (!isAI(F.idx) && F.rwait >= READY_WAIT + READY_COUNT){ F.rdy = true; pushEv({k:'rdy', f:F.idx, auto:1}); pushMsg(`${F.name}: recentered where you're holding it.`); }   // 'rdy' recenters that player's phone
     }
     if (!F.rdy) all = false;
   }
@@ -1547,6 +1553,7 @@ function snapFighter(F){
     fr2:F.saber2 && F.saber2.free ? [...P3(F.saber2.free.a), ...P3(F.saber2.free.b)] : null,
     gh:(READY.on || (CR.active && CR.phase === 'swing')) && F.gh ? [...P3(F.gh.h), ...P3(F.gh.d)] : null,
     rd:READY.on ? (F.rdy ? 1 : r3(clamp((F.rdyT || 0)/READY_HOLD, 0, 0.99))) : CR.active ? r3(Math.min(0.99, CR.prog || 0)) : 1,
+    rc:READY.on && !F.rdy && (F.rwait || 0) > READY_WAIT ? Math.max(1, Math.ceil(READY_WAIT + READY_COUNT - F.rwait)) : 0,
   };
 }
 const myMicLvl = () => usingPhone() && phone.ml !== undefined ? phone.ml : -1;
@@ -2040,6 +2047,16 @@ function swingSounds(S, me){
   }
 }
 let drawPass = 0;     // split screen draws the fighters twice per frame; trails only advance on the first
+const rcHud = document.createElement('div');
+rcHud.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-58%);z-index:6;display:none;text-align:center;color:#fff;font-family:system-ui;background:#0b0f16e6;border:1px solid #2f3d52;border-radius:16px;padding:14px 22px;max-width:360px;pointer-events:none';
+document.body.appendChild(rcHud);
+function drawRecenterCount(S, me){
+  const f = S && S.f[me], rc = f && f.al && !S.over ? f.rc || 0 : 0, key = rc ? rc + (lefty ? 'L' : 'R') : '';
+  if (key === rcHud.dataset.k) return;
+  rcHud.dataset.k = key; rcHud.style.display = rc ? '' : 'none';
+  if (rc) rcHud.innerHTML = `<div style="font-size:15px;opacity:.85">Hold your phone like this</div>${holdDiagram(lefty)}
+    <div style="font-size:14px;opacity:.85">It recenters itself in</div><div style="font-size:56px;font-weight:800;color:#ffd24a;line-height:1.1">${rc}</div>`;
+}
 let ghost = null;
 function drawGhost(S, me){
   const f = S.f[me], g = f && f.al && f.gh;
@@ -2116,7 +2133,7 @@ function render(S, rdt){
   S.f.forEach((f, i) => drawFighter(f, i, i === me));
   swingSounds(S, me);
   for (let i = S.f.length; i < fviews.length; i++) hideView(fviews[i]);
-  placeCamera(S, me, innerWidth/innerHeight); drawGhost(S, me);
+  placeCamera(S, me, innerWidth/innerHeight); drawGhost(S, me); drawRecenterCount(S, me);
   renderer.render(scene, camera);
   drawHud(S);
 }
@@ -2572,7 +2589,8 @@ function frame(now){
   if (frameNo % 15 === 0) for (const slot of [1, 2]) withSlot(slot, () => {
     if (!phoneConn || !phoneConn.open) return;
     const ph = !S ? 'free' : S.over ? 'over' : S.rp ? 'ready' : (S.mode === 'duel' || S.mode === 'split') && !CR.active ? 'fight' : 'free';
-    const st = JSON.stringify({show:false, ph});
+    const wf = S && S.f[slot === 2 ? 1 : myIdx()], rc = ph === 'ready' && wf ? wf.rc || 0 : 0;
+    const st = JSON.stringify({show:false, ph, rc});
     if (st !== phone.mstate){ phone.mstate = st; phoneConn.send({t:'mstate', ...JSON.parse(st)}); }
   });
   const ph = phoneConn ? (usingPhone() ? 'phone saber: active' + (phone.mv && (phone.mv.f || phone.mv.s || phone.cr) ? ` · walk ${phone.mv.f.toFixed(1)},${phone.mv.s.toFixed(1)} crouch ${(phone.cr||0).toFixed(1)}` : '') : 'phone saber: connected, no motion data') : 'phone saber: not connected';
@@ -3186,7 +3204,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-15p (Recenter by your thumb, no Restart before a round)';
+const BUILD = 'build 2026-12-15q (auto-recenter countdown before a round)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -3917,6 +3935,7 @@ function phoneMain(code){
         }
         else if (d.t === 'mstate'){
           if (d.ph) document.getElementById('phone').dataset.ph = d.ph;
+          { const el = document.getElementById('prc'); el.hidden = !d.rc; if (d.rc) document.getElementById('prcN').textContent = d.rc; }
           const b = document.getElementById('pReady');
           b.style.display = d.show ? '' : 'none';
           b.textContent = d.ready ? 'READY ✓ (tap to undo)' : 'READY UP';
