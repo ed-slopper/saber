@@ -50,6 +50,9 @@
   #pCols.on{left:auto;right:22px}
   #phone #pCols button{width:50px;height:50px;padding:0;border-radius:50%;border:3px solid #0009;box-shadow:0 0 10px #0008}
   #phone #pCols button.sel{border-color:#fff;transform:scale(1.12)}
+  #pCols label{display:flex;align-items:center;gap:6px}
+  #pCols.on label{flex-direction:row-reverse}
+  #pCols i{font:700 12px system-ui;font-style:normal;color:#cfd8e6;text-shadow:0 1px 2px #000;pointer-events:none}
   #pCols{display:none!important}
   #phone.on[data-ph=ready] #pCols, #phone.on[data-ph=over] #pCols{display:flex!important}   /* only between rounds */
   #phone #ptop #pCal{display:none!important}   /* recentering happens by itself before each round */
@@ -117,7 +120,7 @@
 <div id="phone">
   <div id="prc" hidden><div style="font-size:17px;font-weight:700">Hold it upright like a hilt,<br>side-on to your screen</div><div style="font-size:14px;opacity:.8;margin-top:6px">Recentering in</div><div id="prcN" style="font-size:64px;font-weight:800;color:#ffd24a;line-height:1.1">3</div></div>
   <button id="pLefty">Left-<br>handed</button>
-  <div id="pCols"><button data-c="yellow" style="background:#ffd23a"></button><button data-c="purple" style="background:#b05cff"></button><button data-c="red" style="background:#ff3a3a"></button><button data-c="blue" style="background:#3aa0ff"></button><button data-c="green" style="background:#3dff7a"></button></div>
+  <div id="pCols"><label><button data-c="yellow" style="background:#ffd23a"></button><i>Recall</i></label><label><button data-c="purple" style="background:#b05cff"></button><i>Clash</i></label><label><button data-c="red" style="background:#ff3a3a"></button><i>Power</i></label><label><button data-c="blue" style="background:#3aa0ff"></button><i>Guard</i></label><label><button data-c="green" style="background:#3dff7a"></button><i>Endure</i></label></div>
   <div id="pconnect"><button id="pconnectBtn">Press to connect</button><div style="margin-top:14px;font-size:14px;opacity:.8">📶 Wi‑Fi works best</div></div>
   <div class="hilt"></div>
   <button id="pIgn" aria-label="Ignite or retract the blade">⏻</button>
@@ -614,6 +617,16 @@ function kill(F, reason){
   else if (fighters.slice(1).every(d => !d.alive)) over = {t:'ROOM CLEARED', r:'Every dummy is down', at};
 }
 
+// blade colour traits (loosely after the lore: red Sith aggression, blue Guardian defence, purple Windu's
+// attacking style, yellow Sentinel vigilance, green Consular patience and endurance)
+const TRAITS = {
+  '#ff3a3a': {name:'Power',  cut:1.3,   text:'your blade cuts through bodies 30% harder'},
+  '#3aa0ff': {name:'Guard',  grip:1.8,  text:'clashes knock your saber aside about half as much'},
+  '#b05cff': {name:'Clash',  clash:1.35, text:'you knock their saber aside 35% harder'},
+  '#ffd23a': {name:'Recall', recall:1,  text:'a dropped saber flies back to your other hand fast'},
+  '#3dff7a': {name:'Endure', tough:1.25, text:'enemy blades cut and burn into you more slowly'},
+};
+const trait = F => (F && TRAITS[F.color]) || {};
 function dropSaber(F){
   const s = F.saber; if (!s.held) return;
   s.held = false; s.on = false; s.dropT = gameTime;
@@ -640,7 +653,7 @@ const bladeActive = F => F.alive && F.saber.held && F.saber.on;
 // spring that pulls it to where they hold it is weak), so it flies off and then springs back.
 // hit: how much harder the strike was (0.12 to about 1.5), t: where on their blade it landed (0 = hilt, 1 = tip)
 function knockSaber(O, os, push, hit, t, shove){
-  const k = clamp(hit, 0, 1.5);
+  const k = clamp(hit/(trait(O).grip || 1), 0, 1.5);   // blue holds on
   const perp = sub(push, mul(os.d, dot(push, os.d)));
   os.dv = add(os.dv, mul(len(perp) > 1e-3 ? norm(perp) : push, (3 + 15*k)*(0.4 + 0.6*clamp(t, 0, 1))));   // a hit near the tip twists it more
   os.v = add(os.v, mul(shove || push, 0.6 + 3.2*k));
@@ -694,8 +707,9 @@ function updateSaber(F, c, dt){
   if (!s.free) return;
   const {a, b} = s.free;
   const other = s.hand === 6 ? 9 : 6, oh = F.pts[other];
-  if (F.alive && oh.ctl && !s.second && gameTime - s.dropT > 0.8){
-    const to = sub(oh, a), dl = len(to), step = 6*dt;
+  const rc = trait(F).recall;   // yellow: the force pull comes sooner and faster
+  if (F.alive && oh.ctl && !s.second && gameTime - s.dropT > (rc ? 0.25 : 0.8)){
+    const to = sub(oh, a), dl = len(to), step = (rc ? 16 : 6)*dt;
     if (dl < step + 0.01){
       if (F.saber2 && F.saber2 !== s && F.saber2.held && F.saber2.hand === other) withSaber(F, F.saber2, () => dropSaber(F));   // that hand was holding the second saber
       s.held = true; s.on = true; s.hand = other;
@@ -853,7 +867,7 @@ function bladeSegVsBody(Att, Def, cur, pv, sdt){
     const m0 = moveAt(u); if (self && m0.spd < MINSPD) continue;
     // only motion ACROSS the part cuts it: sliding along its length just scorches it
     const axS = norm(sub(Q, P)), mAcross = sub(m0.m, mul(axS, dot(m0.m, axS)));
-    const m = {...m0, spd: Math.min(m0.spd, len(mAcross)/sdt)};
+    const m = {...m0, spd: Math.min(m0.spd, len(mAcross)/sdt)*(self ? 1 : (trait(Att).cut || 1)/(trait(Def).tough || 1))};   // red cuts harder, green resists
     const remain = (1-u)*BLADE;
     const hitP = lerpV(P, Q, t);
     const tc = clamp(t, 0.12, 0.88);
@@ -864,7 +878,7 @@ function bladeSegVsBody(Att, Def, cur, pv, sdt){
     let melted = false;
     if (m.spd < CLEAN){
       // burning: seconds of resting contact to melt through, quicker the harder it's pushed or dragged
-      const T = torso ? 6 : st.part === 'neck' ? 2.6 : 3;
+      const T = (torso ? 6 : st.part === 'neck' ? 2.6 : 3)*(self ? 1 : trait(Def).tough || 1);
       st.burn = (st.burn || 0) + sdt*(1 + 1.2*m.spd)/T;
       // the body resists: the blade drags while it's burning its way in rather than cutting
       if (!self){ const k = Math.exp(-sdt*(torso ? 14 : 9)); Att.saber.v = mul(Att.saber.v, k); Att.saber.dv = mul(Att.saber.dv, k); }
@@ -1026,7 +1040,7 @@ function step(dt, ctrls, moves, sabScale){
         const myC = cF ? (k ? cF.c2 : cF) : null, oc = O.dummy ? null : ctrls[O.idx], oC = oc ? (sabersOf(O).indexOf(os) ? oc.c2 : oc) : null;
         const vMine = add(s.v, mul(s.dv, lm));
         const aim = (x, l) => Math.min(len(x.v), x.tvh || 0) + Math.min(len(x.dv), x.tva || 0)*Math.abs(l);   // real swing speed at the contact
-        const Pm = Math.max(aim(s, lm)/6, (myC && +myC.pw) || 0), Po = Math.max(aim(os, lt)/6, (oC && +oC.pw) || 0);
+        const Pm = Math.max(aim(s, lm)/6, (myC && +myC.pw) || 0)*(trait(F).clash || 1), Po = Math.max(aim(os, lt)/6, (oC && +oC.pw) || 0);
         const hit = Pm - 0.6*Po;                                  // how much harder you hit than they hold/swing
         const impact = len(s.v) + len(s.dv)*Math.abs(lm);
         // push direction: the way your blade was moving there, across their blade
@@ -1173,6 +1187,7 @@ function setCol(slot, c){
   const F = fighters[slot === 2 ? 1 : (role === 'guest' ? 1 : 0)];
   if (F && role !== 'guest' && (slot === 1 || gameMode === 'split')) F.color = c;
   if (slot === 1 && conn && conn.open) conn.send({t:'col', c});
+  const tr = TRAITS[c]; if (tr) pushMsg(`${nameOf(slot)}: ${tr.name}: ${tr.text}.`);
 }
 const nameOf = slot => cleanName((() => { try { return localStorage.getItem(slot === 2 ? 'saber.name2' : 'saber.name'); } catch(_){ return ''; } })()) || (slot === 2 ? 'Player 2' : 'Player 1');
 let pendingJoin = null, netStatus = 'connecting...';
@@ -3346,7 +3361,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-16d (players online counter)';
+const BUILD = 'build 2026-12-16e (blade colour traits)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -4121,7 +4136,8 @@ function phoneMain(code){
   const lBtn = document.getElementById('pLefty');
   const cols = document.getElementById('pCols');
   const showCol = () => cols.querySelectorAll('button').forEach(b => b.classList.toggle('sel', b.dataset.c === localStorage.getItem('saber.pcol')));
-  cols.querySelectorAll('button').forEach(b => b.onclick = () => { try { localStorage.setItem('saber.pcol', b.dataset.c); } catch(_){} showCol(); send({t:'pcol', c:b.dataset.c}); flash(b.dataset.c[0].toUpperCase() + b.dataset.c.slice(1) + ' blade'); });
+  const TR_TXT = {yellow:'fast recall', purple:'harder clashes', red:'cuts harder', blue:'firm guard', green:'endurance'};
+  cols.querySelectorAll('button').forEach(b => b.onclick = () => { try { localStorage.setItem('saber.pcol', b.dataset.c); } catch(_){} showCol(); send({t:'pcol', c:b.dataset.c}); flash(b.dataset.c[0].toUpperCase() + b.dataset.c.slice(1) + ' · ' + TR_TXT[b.dataset.c]); });
   showCol(); window.__sendCol = () => { const c = localStorage.getItem('saber.pcol'); if (c) send({t:'pcol', c}); };
   const showLefty = () => { lBtn.classList.toggle('on', !!left); cols.classList.toggle('on', !!left); lBtn.innerHTML = left ? 'Right-<br>handed' : 'Left-<br>handed'; };
   showLefty(); window.__showLefty = showLefty;
