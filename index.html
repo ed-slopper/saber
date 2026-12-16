@@ -52,8 +52,6 @@
   #ptop #pReady{order:-3;flex:1 1 100%;font-size:20px;font-weight:800;padding:14px}
   #ptop button.big{order:-2;flex:1 1 40%;font-size:21px;font-weight:800;padding:16px 10px;background:#2a6dff}
   #ptop #pRestart.big{background:#3b4a63}
-  /* Recenter happens when you ready up (and double-tap the pad still does it), so no button */
-  #ptop #pCal{display:none!important}
   /* mid-fight: nothing up top but the ignite button; before a round: no Restart; after a round: a huge red Restart */
   #phone[data-ph=fight] #pRestart, #phone[data-ph=fight] #pCalRoom, #phone[data-ph=fight] #pMic, #phone[data-ph=fight] #pDual, #phone[data-ph=fight] #pDbl, #phone[data-ph=ready] #pRestart{display:none!important}
   #phone[data-ph=over] #ptop #pRestart{flex:1 1 100%;font-size:34px;padding:30px 10px;background:#d62828;box-shadow:0 0 30px #d6282899}
@@ -1358,7 +1356,7 @@ function joinGame(code){
   c.on('close', () => { if (conn === c) peerLeft(); });
 }
 function setupPhone(c){
-  phoneConn = c; phone.R0 = null; phone.mstate = null;
+  phoneConn = c; c.t0 = performance.now(); phone.R0 = null; phone.mstate = null;
   c.on('open', () => {
     c.send({t:'hand', left:curSlot > 2 ? !lefty : lefty, off:curSlot > 2});
     if (curSlot > 2){ pushMsg(`${nameOf(ownerSlot(curSlot))}'s second phone connected: dual wield!`); withSlot(ownerSlot(curSlot), () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'dual', on:true}); }); }
@@ -1388,7 +1386,7 @@ function setupPhone(c){
       else pushMsg('Calibration is only available when you are not in a match.');
     }
     else if (d.t === 'ready') pressReady(ownerSlot(curSlot));
-    else if (d.t === 'pname'){ const n = cleanName(d.n); if (n && curSlot <= 2) setName(curSlot, n); }
+    else if (d.t === 'pname'){ const n = cleanName(d.n); if (n && curSlot <= 2) setName(curSlot, n); c.send({t:'ver', b:BUILD}); }
     else if (d.t === 'phonecal'){
       phone.cal = d.cal;
       const fm = d.cal && d.cal.fingerMap;       // a calibration done on the phone itself gets remembered here too
@@ -2608,6 +2606,8 @@ function showTutorial(first){
   }
 }
 const baseUrl = () => location.href.split('#')[0];
+// phone links carry the PC's version, so a phone never opens an old copy from its cache
+const phoneBase = () => location.href.split(/[?#]/)[0] + '?v=' + BUILD.split(' ')[1];
 const isHttps = () => location.protocol === 'https:';
 function qrSvg(text){ if (typeof qrcode === 'undefined') return ''; const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag(4, 2); }
 function leaveOnline(){ if (conn){ const c = conn; conn = null; try { c.close(); } catch(_){} } role = 'solo'; }
@@ -2627,7 +2627,7 @@ setInterval(() => { const sp = gameMode === 'split' && role === 'solo'; if (docu
 // split screen: two players on one PC, each with their own phone and name
 document.getElementById('bSplit').onclick = () => {
   if (!peerReady){ openModal('<p>Still connecting… try again in a second.</p>'); return; }
-  const l1 = baseUrl() + '#phone=' + myCode, l2 = baseUrl() + '#phone=' + myCode + '&p=2';
+  const l1 = phoneBase() + '#phone=' + myCode, l2 = phoneBase() + '#phone=' + myCode + '&p=2';
   openModal(`<h3>Split screen: two players, one screen</h3>
     <p style="font-size:13px;opacity:.8">Each player scans their own code with their own phone and types their name there. Phones work best on Wi‑Fi. Player 1 plays on the left half, player 2 on the right.</p>
     <div style="display:flex;gap:28px;justify-content:center;flex-wrap:wrap">
@@ -2667,7 +2667,7 @@ document.getElementById('bJoin').onclick = () => {
 };
 document.getElementById('bPhone').onclick = () => {
   if (!peerReady){ openModal('<p>Still connecting… try again in a second.</p>'); return; }
-  const link = baseUrl() + '#phone=' + myCode;
+  const link = phoneBase() + '#phone=' + myCode;
   openModal(`<h3>Scan to use your phone as the controller</h3>
     <div id="qr">${qrSvg(link)}</div>
     <p style="font-size:15px">📶 Put your phone on <b>Wi‑Fi</b> (or a strong signal)</p>
@@ -2979,9 +2979,10 @@ function crStop(){ crAbort(); gameMode = CR.prevMode === 'practice' ? 'practice'
 // the phone is the only controller: if none has been connected for a while, bring the QR window back
 let noPhoneSince = performance.now();
 setInterval(() => {
-  if (phoneConn || gameMode === 'split' || CR.active){ noPhoneSince = performance.now(); return; }
-  if (peerReady && modal.hidden && !REPLAY && performance.now() - noPhoneSince > 8000){ noPhoneSince = performance.now(); document.getElementById('bPhone').click(); }
-}, 1000);
+  const present = phoneConn && phoneConn.open && performance.now() - (phone.last || phoneConn.t0 || 0) < 5000;
+  if (present || gameMode === 'split' || CR.active || !modal.hidden || REPLAY){ noPhoneSince = performance.now(); return; }
+  if (peerReady && performance.now() - noPhoneSince > 2500){ noPhoneSince = performance.now(); document.getElementById('bPhone').click(); }
+}, 500);
 document.getElementById('bReset').onclick = restart;
 document.getElementById('bView').onclick = () => { view = view === 'fp' ? 'tp' : 'fp'; };
 const fovEl = document.getElementById('fov'), fovv = document.getElementById('fovv'), leftyEl = document.getElementById('lefty');
@@ -3178,7 +3179,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-15i (tap to reconnect on the phone)';
+const BUILD = 'build 2026-12-15j (recenter back, phone matches PC version, QR comes back)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
@@ -3898,6 +3899,15 @@ function phoneMain(code){
           flash(d.on ? 'Second saber connected!' : 'Second phone left');
         }
         else if (d.t === 'recal'){ recenterMove(); flash('Recentered'); }
+        else if (d.t === 'ver' && d.b && d.b !== BUILD){
+          // the PC runs a newer (or different) version: load that one (once per version, so it can't loop)
+          const want = d.b.split(' ')[1] || '';
+          if (sessionStorage.getItem('saber.verTry') !== want){
+            sessionStorage.setItem('saber.verTry', want);
+            st.textContent = 'Updating to the newest version…';
+            location.replace(location.href.split(/[?#]/)[0] + '?v=' + encodeURIComponent(want) + '&r=' + Date.now() + location.hash);
+          }
+        }
         else if (d.t === 'mstate'){
           if (d.ph) document.getElementById('phone').dataset.ph = d.ph;
           const b = document.getElementById('pReady');
@@ -3975,7 +3985,7 @@ function phoneMain(code){
   ignBtn.onclick = () => { bladeOn = !bladeOn; showBlade(); sfxIgnite(bladeOn); try { navigator.vibrate && navigator.vibrate(bladeOn ? [20, 30, 40] : 25); } catch(_){} };
   dblBtn.onclick = () => { dblBlade = !dblBlade; store.set('saber.dbl', dblBlade ? '1' : '0'); showBlade(); flash(dblBlade ? 'Double-bladed saber' : 'Single blade'); };
   document.getElementById('pDual').onclick = () => {
-    const link = baseUrl() + '#phone=' + code + '&p=' + (mySlot + 2);
+    const link = location.href.split(/[?#]/)[0] + '?v=' + BUILD.split(' ')[1] + '#phone=' + code + '&p=' + (mySlot + 2);
     document.getElementById('pdualqr').innerHTML = qrSvg(link);
     const svg = document.querySelector('#pdualqr svg'); if (svg){ svg.style.width = '230px'; svg.style.height = '230px'; }
     document.getElementById('pdualq').hidden = false;
