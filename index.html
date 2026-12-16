@@ -3482,7 +3482,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-16m (default movement calibration for everyone)';
+const BUILD = 'build 2026-12-16n (phone keeps the screen on)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -4060,6 +4060,31 @@ function phoneMain(code){
   }
   showStats();
   { const pn = document.getElementById('pName'); pn.value = store.get('saber.pname') || ''; pn.oninput = () => { store.set('saber.pname', pn.value.trim().slice(0, 16)); showStats(); }; }
+  // keep the screen on while you play: the browser drops the lock whenever the page is hidden (or sometimes
+  // for no reason), so take it again whenever it goes, when you come back, and on any tap. Browsers without
+  // the Wake Lock API get a tiny silent looping video instead, which also stops the screen dimming.
+  let wake = null, wakeBusy = false, wakeVid = null;
+  async function keepAwake(){
+    if (document.hidden) return;
+    if (navigator.wakeLock){
+      if (wake || wakeBusy) return; wakeBusy = true;
+      try { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; setTimeout(keepAwake, 500); }); } catch(_){ wake = null; }
+      wakeBusy = false; return;
+    }
+    try {
+      if (!wakeVid){
+        const cv = document.createElement('canvas'); cv.width = cv.height = 2; const cx = cv.getContext('2d');
+        setInterval(() => { cx.fillStyle = Math.random() < 0.5 ? '#000' : '#010101'; cx.fillRect(0, 0, 2, 2); }, 1000);
+        wakeVid = document.createElement('video'); wakeVid.muted = true; wakeVid.playsInline = true; wakeVid.setAttribute('playsinline', ''); wakeVid.loop = true;
+        wakeVid.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0.01;pointer-events:none';
+        wakeVid.srcObject = cv.captureStream(1); document.body.appendChild(wakeVid);
+      }
+      if (wakeVid.paused) await wakeVid.play();
+    } catch(_){}
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
+  addEventListener('pointerdown', () => keepAwake(), {passive:true});
+  setInterval(keepAwake, 5000);
   document.getElementById('pGo').onclick = async () => {
     sfxInit();   // must happen right in the tap, before anything waits
     try {
@@ -4073,7 +4098,7 @@ function phoneMain(code){
     } catch(err){ st.textContent = 'Motion permission error: ' + err.message + (isHttps() ? '' : ' (page must be https)'); return; }
     addEventListener('deviceorientation', onOri);
     addEventListener('devicemotion', onMotion);
-    try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch(_){}
+    keepAwake();
     if (typeof Peer === 'undefined'){ st.textContent = 'PeerJS failed to load.'; return; }
     // connecting happens in two steps; each one says what it's doing, and if it hangs the phone says why and offers Retry
     const retryBox = document.getElementById('pretry');
