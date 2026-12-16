@@ -3178,7 +3178,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-15h (phone buttons only between rounds, big red Restart)';
+const BUILD = 'build 2026-12-15i (tap to reconnect on the phone)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
@@ -3778,7 +3778,8 @@ function phoneMain(code){
     const STUCK1 = 'Stuck at step 1 of 2: couldn\'t reach the matchmaking server. Your internet may be blocking it, or the free server is busy. Check your signal (Wi-Fi is best), then tap Retry.';
     const STUCK2 = 'Stuck at step 2 of 2: your phone reached the server but couldn\'t link to your computer. This is usually the network blocking a direct connection (common on mobile data, school/work Wi-Fi). Try: put the phone on the same Wi-Fi as the PC, open this link in Safari or Chrome (not inside the camera or another app), keep the game tab open and in front on the PC. Then tap Retry.';
     st.textContent = 'Step 1 of 2: reaching the matchmaking server...';
-    const p = new Peer(PEERCFG);
+    { const old = window.__peer; pc = null; if (old) try { old.destroy(); } catch(_){} }   // reconnecting: drop the old link first
+    const p = new Peer(PEERCFG); window.__peer = p;
     setTimeout(() => { if (connStep === 1 && !connStuck) stuck(STUCK1); }, 15000);
     // voice chat: the mic streams to your PC, which passes it on to the other player
     let micStream = null, micCall = null, micOn = true;
@@ -3910,7 +3911,13 @@ function phoneMain(code){
         else if (d.t === 'fingerMap'){ cal = sanitizeCal({...cal, fingerMap:d.map, fingerMin:d.min, fingerUseMap:true}); saveCal(); if (!d.quiet) flash('Finger calibration saved'); }
       });
       pc.on('error', () => { if (!connected) stuck(STUCK2); });
-      pc.on('close', () => { connected = false; document.getElementById('phone').classList.remove('on'); document.body.classList.remove('pon'); st.textContent = 'Disconnected. Tap Retry to reconnect.'; retryBox.hidden = false; diag.style.display = ''; });
+      const myPc = pc;
+      pc.on('close', () => {
+        if (pc !== myPc) return;                       // an old link we replaced
+        connected = false; document.getElementById('phone').classList.remove('on'); document.body.classList.remove('pon');
+        st.textContent = 'Disconnected.'; diag.style.display = '';
+        if (window.__showReconnect) window.__showReconnect();
+      });
     });
     p.on('error', e => {
       if (connected) return;
@@ -3929,6 +3936,24 @@ function phoneMain(code){
     const go = document.getElementById('pGo'), ov = document.getElementById('pconnect');
     go.style.display = 'none';
     const btn = document.getElementById('pconnectBtn');
+    window.__showReconnect = () => {
+      ov.hidden = false; delete ov.dataset.busy;
+      btn.textContent = 'Tap to reconnect'; btn.style.removeProperty('background'); btn.style.boxShadow = '';
+      const rb = document.getElementById('pretry'); if (rb) rb.hidden = true;
+    };
+    let hiddenAt = 0;
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden){ hiddenAt = performance.now(); return; }
+      if (!ov.hidden || ov.dataset.busy && !connected) return;
+      // back in the browser: a link that died while you were away often doesn't say so
+      const ice = pc && pc.peerConnection && pc.peerConnection.iceConnectionState;
+      const dead = !connected || !pc || !pc.open || ice === 'disconnected' || ice === 'failed' || ice === 'closed';
+      if (dead && (hiddenAt || !connected)){
+        if (pc){ const old = pc; pc = null; try { old.close(); } catch(_){} }
+        connected = false; document.getElementById('phone').classList.remove('on'); document.body.classList.remove('pon');
+        window.__showReconnect();
+      }
+    });
     ov.addEventListener('click', () => {
       if (ov.dataset.busy) return; ov.dataset.busy = '1';
       btn.textContent = 'Connecting…'; btn.style.setProperty('background', '#1f9d55', 'important'); btn.style.boxShadow = '0 0 40px #1f9d5599';
