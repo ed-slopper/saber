@@ -2032,7 +2032,7 @@ let drawPass = 0;     // split screen draws the fighters twice per frame; trails
 let ghost = null;
 function drawGhost(S, me){
   const f = S.f[me], g = f && f.al && f.gh;
-  if (!g){ if (ghost) ghost.hilt.visible = ghost.blade.visible = false; return; }
+  if (!g){ if (ghost){ ghost.hilt.visible = ghost.blade.visible = false; if (ghost.lines) ghost.lines.visible = false; } return; }
   if (!ghost){
     const mat = c => new THREE.MeshBasicMaterial({color:c, transparent:true, opacity:0.35, depthWrite:false});
     ghost = {hilt:new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 12), mat('#ffffff')), blade:new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 12), mat('#9fd0ff'))};
@@ -2040,10 +2040,43 @@ function drawGhost(S, me){
   }
   const h = g.slice(0, 3), d = g.slice(3), at = k => [h[0] + d[0]*k, h[1] + d[1]*k, h[2] + d[2]*k];
   placeCyl(ghost.hilt, at(-0.14), at(0.06), 0.02); placeCyl(ghost.blade, at(0.06), at(0.06 + BLADE), 0.016);
-  const r = f.rd, pulse = 0.25 + 0.15*Math.sin(performance.now()/180);
-  ghost.blade.material.color.set(r >= 1 ? '#5dff9b' : r > 0 ? '#ffe27a' : '#9fd0ff');
-  ghost.blade.material.opacity = r >= 1 ? 0.2 : pulse + 0.3*r; ghost.hilt.material.opacity = ghost.blade.material.opacity;
+  const r = f.rd, now = performance.now();
+  // how well your saber lines up with the ghost: 0 = far off, 1 = right on it
+  const sb = f.sb, mh = V(sb.h[0], sb.h[1], sb.h[2]), md = V(sb.d[0], sb.d[1], sb.d[2]), gh = V(h[0], h[1], h[2]), gd = V(d[0], d[1], d[2]);
+  const ang = Math.acos(clamp(dot(md, gd), -1, 1)), m = sb.held ? clamp(1 - dist(mh, gh)/0.35, 0, 1)*clamp(1 - ang/0.9, 0, 1) : 0;
+  ghost.m = (ghost.m || 0) + (m - (ghost.m || 0))*0.3;
+  const M = ghost.m, shimmer = 0.5 + 0.5*Math.sin(now/35)*Math.sin(now/53);
+  const col = r >= 1 ? new THREE.Color('#5dff9b') : new THREE.Color('#9fd0ff').lerp(new THREE.Color('#fff3b0'), M);
+  ghost.blade.material.color.copy(col); ghost.hilt.material.color.copy(col);
+  ghost.blade.material.opacity = r >= 1 ? 0.2 : 0.22 + 0.1*Math.sin(now/180) + M*(0.25 + 0.3*shimmer) + 0.2*r;
+  ghost.hilt.material.opacity = ghost.blade.material.opacity;
+  placeCyl(ghost.blade, at(0.06), at(0.06 + BLADE), 0.016*(1 + M*0.6*shimmer));
   ghost.hilt.visible = ghost.blade.visible = true;
+  // your blade passing through the ghost: sparkles where they cross
+  if (sb.held && r < 1){
+    const myB = bladeSegs(mh, md, sb.db)[0], gB = bladeOf(gh, gd), x = segSeg(myB.b, myB.t, gB.b, gB.t);
+    const hilt = dist(mh, gh) < 0.07;
+    if ((x.d < 0.05 || hilt) && now - (ghost.spT || 0) > 60){
+      ghost.spT = now;
+      const p = hilt ? gh : lerpV(x.c1, x.c2, 0.5);
+      for (let i = 0; i < 7 && particles.length < MAXP; i++){
+        const v = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(0.3 + Math.random()*0.8);
+        particles.push({x:p.x, y:p.y, z:p.z, v, life:0.2 + Math.random()*0.3, c:Math.random() < 0.5 ? new THREE.Color(1, 1, 1) : new THREE.Color('#9fe8ff')});
+      }
+    }
+  }
+  // faint lines from your hilt and tip to the ghost's, so you can see which way to move in depth
+  if (!ghost.lines){
+    ghost.lines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({color:0xbfe6ff, transparent:true, opacity:0.5, depthWrite:false}));
+    ghost.lines.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3)); ghost.lines.frustumCulled = false; scene.add(ghost.lines);
+  }
+  const showL = sb.held && r < 1 && M < 0.85;
+  ghost.lines.visible = showL;
+  if (showL){
+    const myTip = add(mh, mul(md, 0.06 + BLADE)), gTip = add(gh, mul(gd, 0.06 + BLADE)), a = ghost.lines.geometry.attributes.position;
+    [mh, gh, myTip, gTip].forEach((q, i) => a.setXYZ(i, q.x, q.y, q.z)); a.needsUpdate = true;
+    ghost.lines.material.opacity = 0.25 + 0.35*(1 - M);
+  }
 }
 function render(S, rdt){
   if (!S){ renderer.render(scene, camera); drawHud(null); return; }
@@ -2736,13 +2769,20 @@ const crArm = (yaw, pitch) => {             // arm stretched out from the should
 const crGuard = () => ({h:V((lefty ? -1 : 1)*0.12, 0.15, 0.22), d:norm(V(0, 1, 0.15))});
 // calibration: match the ghost saber and hold it there for half a second, five times
 const CR_HOLD = 0.5;
-const crSide = () => lefty ? -1 : 1;    // crArm mirrors for left-handers; these poses are absolute (left = your left)
+// What your saber looks like when the phone aims this way (yaw + = right, pitch + = up), the same way the game reads it:
+// turning left/right moves your hand across (the blade stays upright); tilting the phone's front edge up lifts your hand
+// and leans the blade back toward you, tilting it down lowers your hand and leans the blade forward.
+const ghostAim = (yawDeg, pitchDeg) => {
+  const s = lefty ? -1 : 1, P = pitchDeg*Math.PI/180, u = Math.sign(yawDeg), v = Math.sign(pitchDeg);
+  const off = V(u*(u*s < 0 ? ARM_REACH.across : ARM_REACH.out), v*(v > 0 ? ARM_REACH.up : ARM_REACH.down), Math.min(1, Math.hypot(u, v))*ARM_REACH.fwd);
+  return {h: add(V(s*0.12, 0.15, 0.22), off), d: norm(V(0, Math.cos(P), -Math.sin(P)))};
+};
 const CR_SWING = [
   {id:'guard', title:'Hold your saber up like the ghost', sub:'Keep it still for a moment.', pose: () => crGuard()},
-  {id:'left',  title:'Point it LEFT, like the ghost', sub:'As far as feels comfortable, then hold it there.', pose: () => crArm(-55*crSide(), 5), ok: a => a.yaw < -0.35},
-  {id:'right', title:'Point it RIGHT, like the ghost', sub:'As far as feels comfortable, then hold it there.', pose: () => crArm(55*crSide(), 5), ok: a => a.yaw > 0.35},
-  {id:'up',    title:'Point it UP, like the ghost', sub:'As high as feels comfortable, then hold it there.', pose: () => crArm(0, 50), ok: a => a.pitch > 0.35},
-  {id:'down',  title:'Point it DOWN, like the ghost', sub:'As low as feels comfortable, then hold it there.', pose: () => crArm(0, -35), ok: a => a.pitch < -0.3},
+  {id:'left',  title:'Move it LEFT, like the ghost', sub:'Turn the phone to your left as far as feels comfortable, then hold it there.', pose: () => ghostAim(-50, 0), ok: a => a.yaw < -0.3},
+  {id:'right', title:'Move it RIGHT, like the ghost', sub:'Turn the phone to your right as far as feels comfortable, then hold it there.', pose: () => ghostAim(50, 0), ok: a => a.yaw > 0.3},
+  {id:'up',    title:'Raise it UP, like the ghost', sub:'Lift your hand and lean the blade back toward you, then hold it there.', pose: () => ghostAim(0, 35), ok: a => a.pitch > 0.24},
+  {id:'down',  title:'Lower it DOWN, like the ghost', sub:'Drop your hand and tip the blade forward, then hold it there.', pose: () => ghostAim(0, -30), ok: a => a.pitch < -0.24},
 ];
 const CR_DIRS = {forward:{v:V(0,0,-1), word:'AHEAD of you'}, back:{v:V(0,0,1), word:'BEHIND you'}, left:{v:V(-1,0,0), word:'to your LEFT'}, right:{v:V(1,0,0), word:'to your RIGHT'}};
 
@@ -2823,6 +2863,7 @@ function crUpdate(now, rdt, mv){
     const pose = {h: lerpV(CR.from.h, target.h, blend), d: norm(lerpV(CR.from.d, target.d, blend))};
     CR.cur = pose;
     const B = basisOf(me); me.gh = {h: toWorld(B, me.anchor || me.pose[1], pose.h), d: norm(toWorld(B, V(), pose.d))};
+    { const sh = me.pose[me.saber.hand === 6 ? 4 : 7], off = sub(me.gh.h, sh); if (len(off) > REACH) me.gh.h = add(sh, mul(norm(off), REACH)); }   // within arm's reach, like your real hand
     let ok = false;
     if (phone.R && t > 0.6){
       if (st.id === 'guard'){
@@ -3121,7 +3162,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-15c (press-to-connect screen, ghost saber calibration)';
+const BUILD = 'build 2026-12-15d (green connecting button, reachable ghost poses, ghost shimmers when lined up)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
@@ -3870,7 +3911,18 @@ function phoneMain(code){
   {
     const go = document.getElementById('pGo'), ov = document.getElementById('pconnect');
     go.style.display = 'none';
-    ov.addEventListener('click', () => { ov.hidden = true; go.onclick(); });
+    const btn = document.getElementById('pconnectBtn');
+    ov.addEventListener('click', () => {
+      if (ov.dataset.busy) return; ov.dataset.busy = '1';
+      btn.textContent = 'Connecting…'; btn.style.setProperty('background', '#1f9d55', 'important'); btn.style.boxShadow = '0 0 40px #1f9d5599';
+      go.onclick();
+      // connected: the screen goes (#phone.on). A problem: get out of the way so the message and Retry show
+      const iv = setInterval(() => {
+        const st = document.getElementById('pst'), rb = document.getElementById('pretry');
+        if (document.getElementById('phone').classList.contains('on')){ clearInterval(iv); ov.hidden = true; }
+        else if ((rb && !rb.hidden) || /denied|error|failed|stuck/i.test(st.textContent)){ clearInterval(iv); ov.hidden = true; }
+      }, 250);
+    });
   }
   document.getElementById('pReady').onclick = () => { send({t:'ready'}); };
   // the big ignition button: blade on / off. And the double-bladed saber (two blades from one long hilt).
