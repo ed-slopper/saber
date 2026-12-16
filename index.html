@@ -53,7 +53,10 @@
   #ptop button.big{order:-2;flex:1 1 40%;font-size:21px;font-weight:800;padding:16px 10px;background:#2a6dff}
   #ptop #pRestart.big{background:#3b4a63}
   /* mid-fight: nothing up top but the ignite button; before a round: no Restart; after a round: a huge red Restart */
+  #phone[data-ph=ready] #pRestart,
   #phone[data-ph=fight] #pCalRoom, #phone[data-ph=fight] #pMic, #phone[data-ph=fight] #pDual, #phone[data-ph=fight] #pDbl{display:none!important}
+  #phone #ptop #pCal{position:fixed;z-index:4;order:0;flex:none;width:96px;height:96px;padding:0!important;border-radius:50%!important;font-size:15px!important;font-weight:800;background:#2a6dffd9;box-shadow:0 0 18px #2a6dff88;transform:translate(-50%,-50%)}
+  #phone:not(.on) #ptop #pCal{display:none}
   #phone[data-ph=over] #ptop #pRestart{flex:1 1 100%;font-size:34px;padding:30px 10px;background:#d62828;box-shadow:0 0 30px #d6282899}
   #ptop button.small{order:0;font-size:13px;padding:7px 10px}
   #pst{position:relative;z-index:2;font-size:13px;text-align:center;padding:2px 14px;pointer-events:none}
@@ -3183,7 +3186,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-15o (QR pops up as soon as the phone stops)';
+const BUILD = 'build 2026-12-15p (Recenter by your thumb, no Restart before a round)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -3944,7 +3947,13 @@ function phoneMain(code){
   document.getElementById('pCal').onclick = () => { recenterMove(); send({t:'cal'}); flash('Recentered'); };
   document.getElementById('pRestart').onclick = () => { send({t:'restart'}); flash('Restart'); };
   { const ign = document.getElementById('pIgn'), top = document.getElementById('ptop');
-    const place = () => { const b = top.getBoundingClientRect().bottom; ign.style.top = Math.max(150, Math.round(b + 16)) + 'px'; };
+    const rc = document.getElementById('pCal');
+    const place = () => {
+      const b = top.getBoundingClientRect().bottom; ign.style.top = Math.max(150, Math.round(b + 16)) + 'px';
+      // Recenter sits just under the thumb pad's ring (above it if there's no room), where your thumb already is
+      const p = padCenter(), R = cal.range, below = p.y + R + 62;
+      rc.style.left = Math.round(p.x) + 'px'; rc.style.top = Math.round(below + 50 < innerHeight ? below : p.y - R - 62) + 'px';
+    };
     setInterval(place, 250); addEventListener('resize', place); }
   document.getElementById('pCalRoom').onclick = () => { send({t:'calroom'}); flash('Calibration: follow the PC screen'); };
   // one big "Press to connect" over a blurred screen: a tap anywhere on it connects
