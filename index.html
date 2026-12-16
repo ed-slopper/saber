@@ -259,7 +259,7 @@ let timeScale = 1;            // default: full speed (lower it in the menu for s
 const gameSpeed = () => role !== 'solo' ? 1 : timeScale;   // a match against a real player always runs at full speed
 // when someone dies the whole game (blades too) drops into super slow-mo, then eases back. Host/solo only:
 // the guest sees it through the snapshots.
-const DEATH_SLOW = {at:0}, DS_HOLD = 3.2, DS_EASE = 1.0, DS_F = 0.1;
+const DEATH_SLOW = {at:0}, DS_HOLD = 2.0, DS_EASE = 1.0, DS_F = 0.1;   // fits inside the 3 s between rounds
 function deathSlow(){
   if (!DEATH_SLOW.at) return 1;
   const d = (performance.now() - DEATH_SLOW.at)/1000;
@@ -597,7 +597,7 @@ function kill(F, reason){
   let at = performance.now(), at2 = at;
   if (gameMode === 'duel' || gameMode === 'split'){
     const other = fighters[1-F.idx];
-    at2 = at + (DS_HOLD + DS_EASE)*1000;          // the next round waits out the slow-mo
+    at2 = at;   // the 3 s countdown to the next round starts at the kill (the slow-mo plays during it)
     over = {t: other.alive ? `${other.name.toUpperCase()} WINS` : 'NOBODY WINS', r:`${F.name} ${reason}`, at:at2};
     // round results: best-of-7 rounds and rounds against the AI (practice rounds don't count)
     if (other.alive){ const kind = matchOn() ? (MATCH.ph === 'match' ? 'm' : '') : 'ai'; if (kind){ stat(other.idx, kind + 'rw'); stat(F.idx, kind + 'rl'); } }
@@ -3281,7 +3281,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-16b (big red Restart while fighting too)';
+const BUILD = 'build 2026-12-16c (3 s between rounds)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
