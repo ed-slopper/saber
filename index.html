@@ -1514,6 +1514,7 @@ function setupPhone(c){
       phone.ml = d.ml === undefined ? -1 : clamp(+d.ml, -1, 1);   // your phone's mic level (-1 = mic off)
       phone.mx = typeof d.mx === 'string' ? d.mx.slice(0, 20) : '';   // the phone's sound-processing state, for troubleshooting
       phone.mv = {f:clamp(+d.mf || 0, -1, 1), s:clamp(+d.ms || 0, -1, 1)};
+      phone.fg = typeof d.fg === 'string' && d.fg.length === 48 ? Array.from(d.fg, ch => (parseInt(ch, 36) || 0)/35) : null;   // darkness grid (only while calibrating movement)
       phone.fj = Array.isArray(d.fj) && d.fj.length === 5 ? d.fj.map(x => clamp(+x || 0, -1, 1)) : null;   // raw finger-camera reading
       phone.cr = clamp(+d.cr || 0, 0, 1);
       phone.ig = d.ig === 0 ? 0 : 1; phone.db = d.db ? 1 : 0;      // blade on/off, double-bladed
@@ -3033,15 +3034,16 @@ function crStartWalk(){
   if (phoneConn && phoneConn.open) phoneConn.send({t:'setMove', mode:'finger'});
   const me = fighters[0]; me.fixedFwd = true; me.fwd = V(0,0,-1);
   fighters[1].pos = V(0, 0, -7); fighters[1].fwd = V(0,0,1);         // trainer steps back out of the way
+  // five quick holds: forward and back right after each other, so the difference between them is fresh
   CR.jsteps = [
-    {id:'rest',    title:'REST your finger in the MIDDLE', sub:'Cover the back camera with your finger resting in the middle. That marks the centre of your joystick.', secs:2.5},
-    {id:'forward', title:'Push FORWARD', sub:'Slide or press your finger the way that feels like forward on a joystick.', th:0, secs:2.5},
-    {id:'right',   title:'Push RIGHT', sub:'Now the way that feels like right.', th:Math.PI/2, secs:2.5},
-    {id:'back',    title:'Push BACK', sub:'Now the way that feels like back.', th:Math.PI, secs:2.5},
-    {id:'left',    title:'Push LEFT', sub:'Now the way that feels like left.', th:-Math.PI/2, secs:2.5},
-    {id:'spin',    title:'Follow the arrow round in a CIRCLE', sub:'Move your finger round the lens as the arrow spins, like circling a joystick.', spin:true, secs:2*CR_SPIN},
+    {id:'rest',    title:'Finger on the camera, in the MIDDLE', sub:'Rest it there.', secs:1.5},
+    {id:'forward', title:'Push FORWARD', sub:'The way that feels like forward on a joystick. Hold it.', th:0, secs:1.5},
+    {id:'back',    title:'Push BACK', sub:'Now the opposite way. Make it clearly different from forward.', th:Math.PI, secs:1.5},
+    {id:'left',    title:'Push LEFT', sub:'Hold it.', th:-Math.PI/2, secs:1.5},
+    {id:'right',   title:'Push RIGHT', sub:'Hold it.', th:Math.PI/2, secs:1.5},
   ];
-  CR.js = -1; CR.jrest = []; CR.jsam = []; CR.jfrac = {};
+  CR.js = -1; CR.jrest = []; CR.jsam = []; CR.jfrac = {}; CR.jg = {};
+  if (phoneConn && phoneConn.open) phoneConn.send({t:'fjGrid', on:true});
   document.getElementById('crArrow').style.display = 'flex';
   crNextJoy();
 }
@@ -3053,7 +3055,7 @@ function crNextJoy(){
   if (CR.js > 0) sfxChime();
 }
 // walking boxes: a short gap between boxes, then your finger has to sit still this long before anything moves
-const CR_GAP = 1200, CR_SETTLE = 1000;
+const CR_GAP = 600, CR_SETTLE = 500;
 function crNextBox(){
   CR.box++;
   if (CR.box >= CR.boxes.length) return crFinish();
@@ -3064,6 +3066,7 @@ function crNextBox(){
   crBox.position.set(p.x, 1.0, p.z); crBox.visible = true;
 }
 function crAbort(){
+  if (CR.phase === 'walk') withSlot(1, () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'fjGrid', on:false}); });
   CR.active = false; crHud.style.display = 'none'; crBox.visible = false;
   { const a = document.getElementById('crArrow'); if (a) a.style.display = 'none'; }
   if (fighters[0]) fighters[0].fixedFwd = false;
@@ -3120,6 +3123,7 @@ function crUpdate(now, rdt, mv){
   const th = st.spin ? 2*Math.PI*rt/CR_SPIN : st.th;
   if (settled){
     (CR.jfrac[st.id] = CR.jfrac[st.id] || []).push(fj[2]);
+    if (phone.fg && rt > 0.25) (CR.jg[st.id] = CR.jg[st.id] || []).push(phone.fg);
     if (st.id === 'rest') CR.jrest.push([fj[0], fj[1]]);
     else if (st.spin){ if (rt > 0.6) CR.jsam.push([fj[0], fj[1], 2*Math.PI*Math.max(0, rt - 0.25)/CR_SPIN]); }   // you follow the arrow a moment late
     else if (rt > 0.4) CR.jsam.push([fj[0], fj[1], th]);
@@ -3147,7 +3151,7 @@ function crFinish(){
   const res = CR.res;
   let fingerMsg = '';
   if (CR.parts.walk){
-    const J = buildFingerJoy(CR.jrest || [], CR.jsam || []);
+    const J = buildFingerJoy(CR.jrest || [], CR.jsam || [], CR.jg || {});
     if (J){
       // "finger on" bar: half of how much your LEAST-covering push covered (pushing back often only just touches)
       const meds = Object.values(CR.jfrac || {}).filter(a => a.length >= 5).map(a => [...a].sort((x, y) => x - y)[Math.floor(a.length*0.3)]);
@@ -3181,7 +3185,7 @@ let walkAskOn = false;
 function walkAskSend(on){ withSlot(1, () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'ask', id:on ? 'walkcal' : null}); }); }
 function walkAsk(){
   openModal(`<h3 style="font-size:24px;margin:6px 0">Do you want to calibrate movement?</h3>
-    <p style="opacity:.85">Walking = a finger on your phone's back camera, pushed the way you want to go. It takes about 20 seconds.</p>
+    <p style="opacity:.85">Walking = a finger on your phone's back camera, pushed the way you want to go. It takes about 15 seconds.</p>
     <p style="opacity:.7;font-size:13px">Answer on your phone, or here:</p>
     <div style="display:flex;gap:14px;justify-content:center;margin-top:8px">
       <button id="waYes" style="font-size:22px;font-weight:800;padding:12px 34px;background:#1f9d4a;border-color:#5dff9b">YES</button>
@@ -3335,7 +3339,17 @@ function migrateCal(saved){
 // arrows (forward/right/back/left, then round in a circle). From that we make a table: for each direction your
 // finger moves in (36 slices round the centre), which way you walk and how far a full push goes.
 const JOY_NB = 36;
-function buildFingerJoy(rest, sam){
+function buildFingerJoy(rest, sam, grids){
+  // the average darkness picture for each step: forward and back often sit in the same spot and differ
+  // only in how much of the lens is covered / how hard you press, which the picture shows and a centre point doesn't
+  const avg = a => a && a.length >= 5 ? Array.from({length:48}, (_, c) => Math.round(a.reduce((s, g) => s + g[c], 0)/a.length*100)/100) : null;
+  const T = grids ? {z:avg(grids.rest), f:avg(grids.forward), b:avg(grids.back), l:avg(grids.left), r:avg(grids.right)} : null;
+  const tOK = T && T.f && T.b && T.l && T.r;
+  const J = buildFingerJoyC(rest, sam) || (tOK ? {c:[0, 0], th:new Array(JOY_NB).fill(0), r:new Array(JOY_NB).fill(0.3), dead:0.05} : null);
+  if (J && tOK){ if (!T.z) delete T.z; J.T = T; }
+  return J;
+}
+function buildFingerJoyC(rest, sam){
   if (sam.length < 20) return null;
   const mean = (a, i) => a.reduce((s, v) => s + v[i], 0)/a.length;
   const cx = rest.length >= 5 ? mean(rest, 0) : mean(sam, 0), cy = rest.length >= 5 ? mean(rest, 1) : mean(sam, 1);
@@ -3365,7 +3379,33 @@ function buildFingerJoy(rest, sam){
 }
 // Finger on = walking at full speed the way you push; only lifting your finger stops you.
 // Right in the middle there's no clear direction, so you keep the last direction you pushed (st remembers it).
+// With the recorded pictures (J.T): compare the camera's darkness picture now with forward / back / left / right
+// (and resting), counting most the cells where those recordings differ, and blend the closest ones.
+function fingerTplWalk(F, J, gain, st){
+  const T = J.T, K = ['f', 'b', 'l', 'r'], U = {f:0, b:Math.PI, l:-Math.PI/2, r:Math.PI/2}, N = 48, dark = F.dark;
+  if (!st.w){
+    // per-cell weight: how much the four directions disagree there (+ a little so no cell is ignored)
+    st.w = new Float32Array(N); let tot = 0;
+    for (let c = 0; c < N; c++){ const m = K.reduce((s, k) => s + T[k][c], 0)/4; st.w[c] = K.reduce((s, k) => s + (T[k][c] - m)**2, 0)/4 + 0.002; tot += st.w[c]; }
+    for (let c = 0; c < N; c++) st.w[c] /= tot;
+    const dT = (a, b) => Math.sqrt(a.reduce((s, v, c) => s + st.w[c]*(v - b[c])**2, 0));
+    let gap = Infinity; for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) gap = Math.min(gap, dT(T[K[i]], T[K[j]]));
+    st.sig = Math.max(0.01, 0.5*gap);
+  }
+  const d = k => { const t = T[k]; let s = 0; for (let c = 0; c < N; c++) s += st.w[c]*(dark[c] - t[c])**2; return Math.sqrt(s); };
+  let best = null, bd = Infinity, x = 0, y = 0;
+  for (const k of K){ const dk = d(k); if (dk < bd){ bd = dk; best = k; } const w = Math.exp(-dk*dk/(2*st.sig*st.sig)); x += w*Math.cos(U[k]); y += w*Math.sin(U[k]); }
+  let th;
+  if (T.z && d('z') < bd*0.8) th = st.th !== undefined ? st.th : 0;          // looks like resting: keep the last way you pushed
+  else th = Math.hypot(x, y) > 1e-6 ? Math.atan2(y, x) : U[best];
+  // a little smoothing so one noisy frame doesn't flip you round
+  st.vx = (st.vx === undefined ? Math.cos(th) : st.vx + (Math.cos(th) - st.vx)*0.45);
+  st.vy = (st.vy === undefined ? Math.sin(th) : st.vy + (Math.sin(th) - st.vy)*0.45);
+  st.th = Math.atan2(st.vy, st.vx);
+  return {f:Math.cos(st.th)*gain, s:Math.sin(st.th)*gain};
+}
 function fingerJoyWalk(F, J, gain, st){
+  if (J.T && F.dark && st){ if (st.J !== J){ st.J = J; st.w = null; } return fingerTplWalk(F, J, gain, st); }
   const dx = F.jx - J.c[0], dy = F.jy - J.c[1], rho = Math.hypot(dx, dy);
   if (rho <= J.dead){
     const th = st && st.th !== undefined ? st.th : 0;
@@ -3380,7 +3420,13 @@ function fingerJoyWalk(F, J, gain, st){
 function validJoy(J){
   return J && Array.isArray(J.c) && J.c.length === 2 && Array.isArray(J.th) && J.th.length === JOY_NB && Array.isArray(J.r) && J.r.length === JOY_NB
     && [...J.c, ...J.th, ...J.r, J.dead].every(v => isFinite(+v))
-    ? {c:J.c.map(v => clamp(+v, -1, 1)), th:J.th.map(v => clamp(+v, -4, 4)), r:J.r.map(v => clamp(+v, 0, 2)), dead:clamp(+J.dead, 0, 1)} : null;
+    ? {c:J.c.map(v => clamp(+v, -1, 1)), th:J.th.map(v => clamp(+v, -4, 4)), r:J.r.map(v => clamp(+v, 0, 2)), dead:clamp(+J.dead, 0, 1), ...validTpl(J.T)} : null;
+}
+function validTpl(T){
+  const ok = a => Array.isArray(a) && a.length === 48 && a.every(v => isFinite(+v));
+  if (!T || !['f', 'b', 'l', 'r'].every(k => ok(T[k]))) return {};
+  const out = {}; for (const k of ['z', 'f', 'b', 'l', 'r']) if (ok(T[k])) out[k] = T[k].map(v => clamp(+v, 0, 1));
+  return {T:out};
 }
 const FINGER_DIRS = [
   {id:'forward', text:'WALK FORWARD',  sub:'Do whatever feels right with your finger on the camera.', f:1,  s:0},
@@ -3414,7 +3460,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-16j (PC buttons behind a hamburger menu)';
+const BUILD = 'build 2026-12-16k (movement: forward vs back from the whole camera picture; quicker calibration)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -3423,7 +3469,7 @@ function phoneMain(code){
     document.getElementById('pstats').style.display = 'none';
     document.getElementById('pGo').textContent = 'Connect as 2nd saber';
   }
-  ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');
+  ['gl','hud','ui','status','help','bMenu'].forEach(id => document.getElementById(id).style.display = 'none');
   document.getElementById('phone').style.display = 'flex';
   const st = document.getElementById('pst'), diag = document.getElementById('pdiag'), panel = document.getElementById('pcal');
   const pad = document.getElementById('pad'), pctx = pad.getContext('2d');
@@ -3715,7 +3761,7 @@ function phoneMain(code){
   const joySt = {};
   function fingerWalk(){
     const F = mover.cam.finger;
-    if (!F || !F.on){ delete joySt.th; return {f:0, s:0}; }
+    if (!F || !F.on){ delete joySt.th; delete joySt.vx; delete joySt.vy; return {f:0, s:0}; }
     if (cal.fingerJoy) return fingerJoyWalk(F, cal.fingerJoy, Math.min(1, cal.moveGain/100), joySt);
     if (cal.fingerUseMap && cal.fingerMap) return fingerFromMap(F);
     let x = F.jx, y = F.jy;
@@ -3826,7 +3872,8 @@ function phoneMain(code){
       const FF = cal.moveMode === 'finger' && mover.cam.finger, q = v => Math.round(v*1000)/1000;
       const sw = [Math.round((mover.swPk || 0)*Math.PI/180*10)/10, Math.round((mover.acPk || 0)*10)/10]; mover.swPk = (mover.swPk || 0)*0.5; mover.acPk = (mover.acPk || 0)*0.5;
       send({t:'o', sw, ig:bladeOn ? 1 : 0, db:dblBlade ? 1 : 0, ml:!window.__micActive ? -1 : Math.round((window.__micLvl || 0)*100)/100, mx:window.__micActive ? (window.__micState || '') : '', a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100, mf:o.f, ms:o.s, cr:o.cr,
-        fj: FF ? [q(FF.jx), q(FF.jy), q(FF.frac), q(FF.mdark), FF.on ? 1 : 0] : null});
+        fj: FF ? [q(FF.jx), q(FF.jy), q(FF.frac), q(FF.mdark), FF.on ? 1 : 0] : null,
+        fg: FF && mover.sendGrid && FF.dark ? Array.from(FF.dark, v => Math.round(clamp(v, 0, 1)*35).toString(36)).join('') : undefined});
     }
     drawPad(now);
     requestAnimationFrame(loop);
@@ -4155,6 +4202,7 @@ function phoneMain(code){
         else if (d.t === 'ask'){ const box = document.getElementById('pask'); box.hidden = !d.id; box.dataset.id = d.id || ''; }
         // from the PC's calibration room
         else if (d.t === 'setMove' && ['off','finger','motion','camera','both'].includes(d.mode)){ cal.moveMode = d.mode; saveCal(); showMoveBtn(); }
+        else if (d.t === 'fjGrid') mover.sendGrid = !!d.on;
         else if (d.t === 'fingerJoy'){ const J = validJoy(d.joy); if (J){ cal = sanitizeCal({...cal, fingerJoy:J, fingerMin:d.min}); saveCal(); if (!d.quiet) flash('Finger joystick calibration saved'); } }
         else if (d.t === 'fingerMap'){ cal = sanitizeCal({...cal, fingerMap:d.map, fingerMin:d.min, fingerUseMap:true}); saveCal(); if (!d.quiet) flash('Finger calibration saved'); }
       });
