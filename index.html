@@ -1390,6 +1390,7 @@ const WIN_ROUNDS = 4;
 // Once you're ready you stay ready; the round starts when every player is. The AI readies itself.
 const READY = {on:false};
 const READY_HOLD = 0.5, AI_READY = 0.7, READY_WAIT = 2, READY_COUNT = 3;
+const READY_MIN = 1.8;   // a player can't be ready sooner than this into the round's start, so the phone's Calibrate etc. stay tappable
 const guardH = lh => V(lh ? -0.12 : 0.12, 0.15, 0.22), GUARD_D = V(0, 1, 0);
 const isAI = i => role === 'solo' && gameMode === 'duel' && i === 1;
 function readyStep(ctrls, dt, sabScale){
@@ -1408,7 +1409,7 @@ function readyStep(ctrls, dt, sabScale){
       else ok = !!c && (c.up !== undefined ? c.up > 0.87 : c.d && c.d.y > 0.7 && len(sub(c.h, guardH(c.lh))) < 0.3);
       F.rdyT = ok ? (F.rdyT || 0) + rdt : 0;
       F.rwait = (F.rwait || 0) + rdt;
-      if (F.rdyT >= (isAI(F.idx) ? AI_READY : READY_HOLD)){ F.rdy = true; pushEv({k:'rdy', f:F.idx}); }
+      if (F.rdyT >= (isAI(F.idx) ? AI_READY : READY_HOLD) && (isAI(F.idx) || F.rwait >= READY_MIN)){ F.rdy = true; pushEv({k:'rdy', f:F.idx}); }
       else if (!isAI(F.idx) && F.rwait >= READY_WAIT + READY_COUNT){ F.rdy = true; pushEv({k:'rdy', f:F.idx, auto:1}); pushMsg(`${F.name}: recentered where you're holding it.`); }   // 'rdy' recenters that player's phone
     }
     if (!F.rdy) all = false;
@@ -3410,7 +3411,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-16h (ask to calibrate movement after the saber)';
+const BUILD = 'build 2026-12-16i (before-round buttons stay up at least 2 s)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
