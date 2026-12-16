@@ -44,6 +44,9 @@
   #pconnect[hidden], #phone.on #pconnect{display:none}
   #prc{position:fixed;left:50%;top:42%;transform:translate(-50%,-50%);z-index:15;text-align:center;color:#fff;font-family:system-ui;background:#0b0f16ee;border:1px solid #2f3d52;border-radius:18px;padding:16px 22px;pointer-events:none;width:78%}
   #prc[hidden]{display:none}
+  #pLefty{position:fixed;left:8px;top:150px;z-index:4;width:78px;padding:12px 4px;font:700 14px/1.2 system-ui;color:#cfd8e6;background:#1b2433;border:2px solid #3a4b63;border-radius:14px}
+  #pLefty.on{color:#fff;background:#2a6dff;border-color:#7fb0ff;box-shadow:0 0 14px #2a6dff88}
+  #phone:not(.on) #pLefty, #phone[data-ph=fight] #pLefty{display:none}
   #phone[data-ph=ready] #ptop #pCal{display:none!important}
   #pconnect button{font-size:30px!important;font-weight:800;padding:28px 40px!important;border-radius:22px!important;background:#2a6dff!important;box-shadow:0 0 40px #2a6dff99;color:#fff}
   #pIgn.off{background:radial-gradient(circle at 40% 35%,#8a8f98,#4a4f58 55%,#23262b)!important;box-shadow:inset 0 -4px 8px #0008,0 2px 6px #0008;color:#fff5!important}
@@ -106,6 +109,7 @@
 
 <div id="phone">
   <div id="prc" hidden><div style="font-size:17px;font-weight:700">Hold it upright like a hilt,<br>side-on to your screen</div><div style="font-size:14px;opacity:.8;margin-top:6px">Recentering in</div><div id="prcN" style="font-size:64px;font-weight:800;color:#ffd24a;line-height:1.1">5</div></div>
+  <button id="pLefty">Left-<br>handed</button>
   <div id="pconnect"><button id="pconnectBtn">Press to connect</button><div style="margin-top:14px;font-size:14px;opacity:.8">📶 Wi‑Fi works best</div></div>
   <div class="hilt"></div>
   <button id="pIgn" aria-label="Ignite or retract the blade">⏻</button>
@@ -1389,6 +1393,10 @@ function setupPhone(c){
     }
     else if (d.t === 'cal') recenterPhone(true);
     else if (d.t === 'restart'){ if (CR.active) crStop(); else restart(); }
+    else if (d.t === 'lefty'){   // the phone's Left-handed button
+      if (curSlot > 1) c.send({t:'hand', left:!!d.on});
+      else { leftyEl.checked = !!d.on; leftyEl.onchange(); }
+    }
     else if (d.t === 'calroom'){   // the phone's Calibrate button: the calibration room on the PC
       if (CR.active) crStop();
       else if (role === 'solo' && gameMode !== 'split'){ if (!modal.hidden) closeModal(); crBegin({swing:true, walk:false}); }
@@ -3210,7 +3218,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-15r (first-person how-to-hold picture)';
+const BUILD = 'build 2026-12-15s (Left-handed button on the phone)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -3923,7 +3931,7 @@ function phoneMain(code){
         else if (d.t === 'buzz'){
           if (d.kind && cal.phoneSound > 0){ sfxVolume(cal.phoneSound/100); const a = clamp(+d.amt || 1, 0, 1); if (d.kind === 'clash') sfxClash(a); else sfxCut(a); }
         }
-        else if (d.t === 'hand'){ left = d.left; diag.innerHTML = holdDiagram(left); recenterMove(); if (d.off) flash('Second saber: hold me in your other hand'); }
+        else if (d.t === 'hand'){ left = d.left; diag.innerHTML = holdDiagram(left); if (window.__showLefty) window.__showLefty(); recenterMove(); if (d.off) flash('Second saber: hold me in your other hand'); }
         else if (d.t === 'dual'){
           document.getElementById('pdualq').hidden = true;
           document.getElementById('pDual').textContent = d.on ? 'Dual wield ✓' : 'Dual wield';
@@ -3975,11 +3983,16 @@ function phoneMain(code){
     const rc = document.getElementById('pCal');
     const place = () => {
       const b = top.getBoundingClientRect().bottom; ign.style.top = Math.max(150, Math.round(b + 16)) + 'px';
+      document.getElementById('pLefty').style.top = Math.round(b + 16) + 'px';   // top-left, clear of the thumb pad on either side
       // Recenter sits just under the thumb pad's ring (above it if there's no room), where your thumb already is
       const p = padCenter(), R = cal.range, below = p.y + R + 62;
       rc.style.left = Math.round(p.x) + 'px'; rc.style.top = Math.round(below + 50 < innerHeight ? below : p.y - R - 62) + 'px';
     };
     setInterval(place, 250); addEventListener('resize', place); }
+  const lBtn = document.getElementById('pLefty');
+  const showLefty = () => { lBtn.classList.toggle('on', !!left); lBtn.innerHTML = left ? 'Left-<br>handed ✓' : 'Left-<br>handed'; };
+  showLefty(); window.__showLefty = showLefty;
+  lBtn.onclick = () => { left = !left; showLefty(); diag.innerHTML = holdDiagram(left); send({t:'lefty', on:left}); flash(left ? 'Left-handed' : 'Right-handed'); };
   document.getElementById('pCalRoom').onclick = () => { send({t:'calroom'}); flash('Calibration: follow the PC screen'); };
   // one big "Press to connect" over a blurred screen: a tap anywhere on it connects
   // (phones only give motion data and sound after a tap)
