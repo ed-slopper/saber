@@ -2668,6 +2668,7 @@ document.getElementById('bJoin').onclick = () => {
 document.getElementById('bPhone').onclick = () => {
   if (!peerReady){ openModal('<p>Still connecting… try again in a second.</p>'); return; }
   const link = phoneBase() + '#phone=' + myCode;
+  qrNoPhone = !phonePresent();   // opened because there's no phone: it closes itself when one connects
   openModal(`<h3>Scan to use your phone as the controller</h3>
     <div id="qr">${qrSvg(link)}</div>
     <p style="font-size:15px">📶 Put your phone on <b>Wi‑Fi</b> (or a strong signal)</p>
@@ -2977,9 +2978,12 @@ glc.addEventListener('pointerdown', () => { if (REPLAY) stopReplay(); });
 function crStop(){ crAbort(); gameMode = CR.prevMode === 'practice' ? 'practice' : 'duel'; resetRound(); }
 
 // the phone is the only controller: if none has been connected for a while, bring the QR window back
-let noPhoneSince = performance.now();
+let noPhoneSince = performance.now(), qrNoPhone = false;
+const phonePresent = () => !!(phoneConn && phoneConn.open && performance.now() - (phone.last || phoneConn.t0 || 0) < 5000);
 setInterval(() => {
-  const present = phoneConn && phoneConn.open && performance.now() - (phone.last || phoneConn.t0 || 0) < 5000;
+  const present = phonePresent();
+  // your phone (re)connected while the QR pop-up was up for it: close the pop-up
+  if (present && qrNoPhone && !modal.hidden && document.getElementById('qr')){ qrNoPhone = false; closeModal(); }
   if (present || gameMode === 'split' || CR.active || !modal.hidden || REPLAY){ noPhoneSince = performance.now(); return; }
   if (peerReady && performance.now() - noPhoneSince > 2500){ noPhoneSince = performance.now(); document.getElementById('bPhone').click(); }
 }, 500);
@@ -3179,7 +3183,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-15k (build label, ignite button below the buttons, small Restart mid-fight)';
+const BUILD = 'build 2026-12-15l (QR pop-up closes when your phone connects)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
