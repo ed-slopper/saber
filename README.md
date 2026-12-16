@@ -49,7 +49,7 @@ Your PC runs the physics and streams the result to your friend.
 ## Phone as the saber hilt
 The PC shows a QR code when it opens: scan it with your phone camera (on Wi‑Fi). The phone opens on a blurred screen with one big **Press to connect** button; tap anywhere on it to connect (phones only give motion data after a tap). The button turns green and says Connecting… until it is connected. Hold the phone upright like a hilt, side-on to your monitor. Its screen should face left if you use your right hand, or right if you tick **Left-handed**. Then tap *Recenter* on the phone, or press C. Both the PC and the phone show a diagram of this grip.
 
-**Phone buttons:** the big **Recenter** and **Restart** buttons are at the top. Under them: **Calibrate** (starts the ghost-saber calibration on the PC), **Double blade**, **Dual wield** and the mic.
+**Phone buttons:** they change with the round. While you fight, only the ignite button shows. Before a round (the ghost ready-up): **Calibrate**, **Double blade**, **Dual wield** and the mic. After a round: the same plus a huge red **Restart**. There is no Recenter button: readying up recenters the phone, and double-tapping the pad still does it any time.
 
 **Game speed:** 1× by default. Lower it in the menu if you want slow-mo against the AI.
 

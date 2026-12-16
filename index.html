@@ -52,6 +52,11 @@
   #ptop #pReady{order:-3;flex:1 1 100%;font-size:20px;font-weight:800;padding:14px}
   #ptop button.big{order:-2;flex:1 1 40%;font-size:21px;font-weight:800;padding:16px 10px;background:#2a6dff}
   #ptop #pRestart.big{background:#3b4a63}
+  /* Recenter happens when you ready up (and double-tap the pad still does it), so no button */
+  #ptop #pCal{display:none!important}
+  /* mid-fight: nothing up top but the ignite button; before a round: no Restart; after a round: a huge red Restart */
+  #phone[data-ph=fight] #pRestart, #phone[data-ph=fight] #pCalRoom, #phone[data-ph=fight] #pMic, #phone[data-ph=fight] #pDual, #phone[data-ph=fight] #pDbl, #phone[data-ph=ready] #pRestart{display:none!important}
+  #phone[data-ph=over] #ptop #pRestart{flex:1 1 100%;font-size:34px;padding:30px 10px;background:#d62828;box-shadow:0 0 30px #d6282899}
   #ptop button.small{order:0;font-size:13px;padding:7px 10px}
   #pst{position:relative;z-index:2;font-size:13px;text-align:center;padding:2px 14px;pointer-events:none}
   #pdiag{position:relative;z-index:2;pointer-events:none}
@@ -2565,7 +2570,8 @@ function frame(now){
   // tell the phone whether to show its READY UP button
   if (frameNo % 15 === 0) for (const slot of [1, 2]) withSlot(slot, () => {
     if (!phoneConn || !phoneConn.open) return;
-    const mt = S && S.mt, who = slot === 2 ? 1 : myIdx(), st = JSON.stringify({show:false});
+    const ph = !S ? 'free' : S.over ? 'over' : S.rp ? 'ready' : (S.mode === 'duel' || S.mode === 'split') && !CR.active ? 'fight' : 'free';
+    const st = JSON.stringify({show:false, ph});
     if (st !== phone.mstate){ phone.mstate = st; phoneConn.send({t:'mstate', ...JSON.parse(st)}); }
   });
   const ph = phoneConn ? (usingPhone() ? 'phone saber: active' + (phone.mv && (phone.mv.f || phone.mv.s || phone.cr) ? ` · walk ${phone.mv.f.toFixed(1)},${phone.mv.s.toFixed(1)} crouch ${(phone.cr||0).toFixed(1)}` : '') : 'phone saber: connected, no motion data') : 'phone saber: not connected';
@@ -3172,7 +3178,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-15g (calibration done closes by itself)';
+const BUILD = 'build 2026-12-15h (phone buttons only between rounds, big red Restart)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
@@ -3892,6 +3898,7 @@ function phoneMain(code){
         }
         else if (d.t === 'recal'){ recenterMove(); flash('Recentered'); }
         else if (d.t === 'mstate'){
+          if (d.ph) document.getElementById('phone').dataset.ph = d.ph;
           const b = document.getElementById('pReady');
           b.style.display = d.show ? '' : 'none';
           b.textContent = d.ready ? 'READY ✓ (tap to undo)' : 'READY UP';
