@@ -46,6 +46,10 @@
   #prc[hidden]{display:none}
   #pLefty{position:fixed;left:8px;top:150px;z-index:4;width:78px;padding:12px 4px;font:700 14px/1.2 system-ui;color:#cfd8e6;background:#1b2433;border:2px solid #3a4b63;border-radius:14px}
   #pLefty.on{left:auto;right:8px}
+  #pSkip{position:fixed;left:12px;bottom:26px;z-index:4;padding:12px 16px!important;font:800 18px/1.15 system-ui!important;background:#6b2fb3!important;border-radius:14px!important;box-shadow:0 0 14px #6b2fb388}
+  #pSkip small{font-size:11px;font-weight:600;opacity:.85}
+  #pSkip.on{left:auto;right:12px}
+  #pSkip[hidden], #phone:not(.on) #pSkip{display:none}
   #pCols{position:fixed;left:22px;top:250px;z-index:4;display:flex;flex-direction:column;gap:12px}
   #pCols.on{left:auto;right:22px}
   #phone #pCols button{width:50px;height:50px;padding:0;border-radius:50%;border:3px solid #0009;box-shadow:0 0 10px #0008}
@@ -120,6 +124,7 @@
 <div id="phone">
   <div id="prc" hidden><div style="font-size:17px;font-weight:700">Hold it upright like a hilt,<br>side-on to your screen</div><div style="font-size:14px;opacity:.8;margin-top:6px">Recentering in</div><div id="prcN" style="font-size:64px;font-weight:800;color:#ffd24a;line-height:1.1">3</div></div>
   <button id="pLefty">Left-<br>handed</button>
+  <button id="pSkip" hidden>Skip ⏭<br><small>next player</small></button>
   <div id="pCols"><label><button data-c="yellow" style="background:#ffd23a"></button><i>Recall</i></label><label><button data-c="purple" style="background:#b05cff"></button><i>Clash</i></label><label><button data-c="red" style="background:#ff3a3a"></button><i>Power</i></label><label><button data-c="blue" style="background:#3aa0ff"></button><i>Guard</i></label><label><button data-c="green" style="background:#3dff7a"></button><i>Endure</i></label></div>
   <div id="pconnect"><button id="pconnectBtn">Press to connect</button><div style="margin-top:14px;font-size:14px;opacity:.8">📶 Wi‑Fi works best</div></div>
   <div class="hilt"></div>
@@ -1239,6 +1244,16 @@ function initPeer(){
 const LOBBY_SLOTS = 4;
 const LOBBY_PREFIX = 'lsduel-lobby-' + (new URLSearchParams(location.hash.slice(1)).get('lobby') || 'v1') + '-';
 const LB = {state:'idle', slot:0, peer:null, probe:null, t:0, handing:0, retryAt:0};
+// Skip (phone button, public-lobby matches only): leave this opponent and don't get paired with them again for 10 minutes
+let lobbyMatch = false;
+const LB_SKIP = new Map();
+const skipped = id => { const t = LB_SKIP.get(id); if (t && t > performance.now()) return true; LB_SKIP.delete(id); return false; };
+function lobbySkip(){
+  if (!lobbyMatch || !conn) return;
+  LB_SKIP.set(conn.peer, performance.now() + 10*60*1000);
+  LB.handing = 0; LB.retryAt = 0;
+  peerLeft('Skipped. Back to the AI while we find someone else.');
+}
 // you have to be calibrated (swing range + walking) before you're put in the public lobby
 const calibrated = () => !!(armCal && pcFinger);
 function lobbyWanted(){ return peerReady && role === 'solo' && gameMode !== 'split' && !(conn && conn.open) && !CR.active && !pendingJoin; }
@@ -1249,7 +1264,8 @@ function lobbyProbe(k){
   LB.probe = c;
   c.on('data', d => {
     if (LB.probe !== c) return;
-    if (d.t === 'goto' && lobbyWanted()){ LB.state = 'joining'; LB.t = performance.now(); LB.probe = null; c.close(); netStatus = 'found a real player, joining…'; joinGame(d.code); }
+    if (d.t === 'goto' && lobbyWanted() && skipped('lsduel-' + d.code)){ LB.probe = null; c.close(); lobbyNext(k); }   // someone you skipped: next spot
+    else if (d.t === 'goto' && lobbyWanted()){ LB.state = 'joining'; LB.t = performance.now(); LB.probe = null; c.close(); netStatus = 'found a real player, joining…'; joinGame(d.code); }
     else { LB.probe = null; c.close(); lobbyNext(k); }      // busy: try the next meeting spot
   });
 }
@@ -1269,7 +1285,7 @@ function lobbyClaim(k){
   lp.on('disconnected', () => { try { lp.reconnect(); } catch(_){} });
   lp.on('connection', c => c.on('open', () => {
     const now = performance.now();
-    if (!lobbyWanted() || now < LB.handing){ c.send({t:'busy'}); setTimeout(() => c.close(), 400); return; }
+    if (!lobbyWanted() || now < LB.handing || skipped(c.peer)){ c.send({t:'busy'}); setTimeout(() => c.close(), 400); return; }
     LB.handing = now + 10000;            // hold the spot for 10 s while they join our game
     c.send({t:'goto', code:myCode}); setTimeout(() => c.close(), 1500);
   }));
@@ -1430,11 +1446,11 @@ setInterval(() => {
   try { VOICE.out = peer.call(conn.peer, VOICE.mic, {metadata:{kind:'voice'}}); VOICE.outFor = conn; } catch(_){ VOICE.out = null; }
 }, 1000);
 const voiceText = () => (VOICE.mic ? 'mic on' : 'mic off') + (VOICE.inCall ? (VOICE.blocked ? ' · click to hear them' : ' · hearing them') : '');
-function peerLeft(){
+function peerLeft(msg){
   if (VOICE.inCall){ try { VOICE.inCall.close(); } catch(_){} VOICE.inCall = null; VOICE.el.srcObject = null; }
   const c = conn; conn = null; remoteName = ''; try { c && c.close(); } catch(_){}
-  role = 'solo'; matchReset(); goreClear(); latestSnap = null; resetRound();
-  pushMsg('The other player left. Back to the AI while we find someone new.');
+  role = 'solo'; lobbyMatch = false; matchReset(); goreClear(); latestSnap = null; resetRound();
+  pushMsg(msg || 'The other player left. Back to the AI while we find someone new.');
 }
 setInterval(() => {
   if (!conn || role === 'solo') return;
@@ -1442,9 +1458,10 @@ setInterval(() => {
   if (performance.now() - netLast > 8000) peerLeft();
 }, 1000);
 function acceptGuest(c){
-  if (conn && conn.open){ c.on('open', () => c.close()); return; }
+  if ((conn && conn.open) || skipped(c.peer)){ c.on('open', () => c.close()); return; }
   conn = c;
   c.on('open', () => {
+    lobbyMatch = performance.now() < LB.handing;   // they came through the public lobby (we just handed them our code)
     role = 'host'; netLast = performance.now(); lobbyRelease(); LB.state = 'idle'; matchReset(); gameMode = 'duel';
     if (!document.getElementById('qr') || phoneConn) closeModal();     // keep the QR code up if your phone isn't in yet
     c.send({t:'name', n:nameOf(1)});
@@ -1467,7 +1484,7 @@ function joinGame(code){
   if (code === myCode){ netStatus = "that's your own code"; return; }
   const c = peer.connect('lsduel-' + code, {metadata:{kind:'duel'}, serialization:'json'});
   netStatus = 'joining ' + code + '...';
-  c.on('open', () => { conn = c; role = 'guest'; netLast = performance.now(); latestSnap = null; trailHist = []; goreClear(); if (!document.getElementById('qr') || phoneConn) closeModal(); netStatus = 'playing a real player · you are Red'; });
+  c.on('open', () => { lobbyMatch = LB.state === 'joining'; conn = c; role = 'guest'; netLast = performance.now(); latestSnap = null; trailHist = []; goreClear(); if (!document.getElementById('qr') || phoneConn) closeModal(); netStatus = 'playing a real player · you are Red'; });
   c.on('open', () => { c.send({t:'name', n:nameOf(1)}); if (colOf(1)) c.send({t:'col', c:colOf(1)}); });
   c.on('data', d => { if (conn === c) netLast = performance.now(); if (d.t === 'name'){ remoteName = cleanName(d.n) || 'Opponent'; return; } if (d.t === 's'){ latestSnap = d.s; d.s.ev.forEach(handleEvent); } });
   c.on('close', () => { if (conn === c) peerLeft(); });
@@ -1497,6 +1514,7 @@ function setupPhone(c){
     }
     else if (d.t === 'cal') recenterPhone(true);
     else if (d.t === 'restart'){ if (CR.active) crStop(); else restart(); }
+    else if (d.t === 'skip'){ if (curSlot === 1) lobbySkip(); }   // the phone's Skip button
     else if (d.t === 'pcol'){ if (curSlot <= 2 && SABER_COLS[d.c]) setCol(curSlot, SABER_COLS[d.c]); }   // the phone's colour swatches
     else if (d.t === 'lefty'){   // the phone's Left-handed button
       if (curSlot > 1) c.send({t:'hand', left:!!d.on});
@@ -2741,7 +2759,8 @@ function frame(now){
     if (!phoneConn || !phoneConn.open) return;
     const ph = !S ? 'free' : S.over ? 'over' : S.rp ? 'ready' : (S.mode === 'duel' || S.mode === 'split') && !CR.active ? 'fight' : 'free';
     const wf = S && S.f[slot === 2 ? 1 : myIdx()], rc = ph === 'ready' && wf ? wf.rc || 0 : 0;
-    const st = JSON.stringify({show:false, ph, rc});
+    const sk = slot === 1 && lobbyMatch && conn && conn.open ? 1 : 0;
+    const st = JSON.stringify({show:false, ph, rc, sk});
     if (st !== phone.mstate){ phone.mstate = st; phoneConn.send({t:'mstate', ...JSON.parse(st)}); }
   });
   const ph = phoneConn ? (usingPhone() ? 'phone saber: active' + (phone.mv && (phone.mv.f || phone.mv.s || phone.cr) ? ` · walk ${phone.mv.f.toFixed(1)},${phone.mv.s.toFixed(1)} crouch ${(phone.cr||0).toFixed(1)}` : '') : 'phone saber: connected, no motion data') : 'phone saber: not connected';
@@ -3361,7 +3380,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-16e (blade colour traits)';
+const BUILD = 'build 2026-12-16f (Skip button for public matches)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -4092,6 +4111,7 @@ function phoneMain(code){
         }
         else if (d.t === 'mstate'){
           if (d.ph) document.getElementById('phone').dataset.ph = d.ph;
+          document.getElementById('pSkip').hidden = !d.sk;
           { const el = document.getElementById('prc'); el.hidden = !d.rc; if (d.rc) document.getElementById('prcN').textContent = d.rc; }
           const b = document.getElementById('pReady');
           b.style.display = d.show ? '' : 'none';
@@ -4139,7 +4159,9 @@ function phoneMain(code){
   const TR_TXT = {yellow:'fast recall', purple:'harder clashes', red:'cuts harder', blue:'firm guard', green:'endurance'};
   cols.querySelectorAll('button').forEach(b => b.onclick = () => { try { localStorage.setItem('saber.pcol', b.dataset.c); } catch(_){} showCol(); send({t:'pcol', c:b.dataset.c}); flash(b.dataset.c[0].toUpperCase() + b.dataset.c.slice(1) + ' · ' + TR_TXT[b.dataset.c]); });
   showCol(); window.__sendCol = () => { const c = localStorage.getItem('saber.pcol'); if (c) send({t:'pcol', c}); };
-  const showLefty = () => { lBtn.classList.toggle('on', !!left); cols.classList.toggle('on', !!left); lBtn.innerHTML = left ? 'Right-<br>handed' : 'Left-<br>handed'; };
+  const skipBtn = document.getElementById('pSkip');
+  skipBtn.onclick = () => { send({t:'skip'}); skipBtn.hidden = true; flash('Skipped: finding someone else'); };
+  const showLefty = () => { lBtn.classList.toggle('on', !!left); cols.classList.toggle('on', !!left); skipBtn.classList.toggle('on', !!left); lBtn.innerHTML = left ? 'Right-<br>handed' : 'Left-<br>handed'; };
   showLefty(); window.__showLefty = showLefty;
   lBtn.onclick = () => { left = !left; showLefty(); diag.innerHTML = holdDiagram(left); send({t:'lefty', on:left}); flash(left ? 'Left-handed' : 'Right-handed'); };
   document.getElementById('pCalRoom').onclick = () => { send({t:'calroom'}); flash('Calibration: follow the PC screen'); };
