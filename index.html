@@ -2111,7 +2111,7 @@ function walkHint(S, rdt){
   const me = S && S.f[myIdx()];
   const fighting = !!(S && me && me.al && !S.over && !S.rp && !CR.active && !REPLAY && gameMode !== 'split' && withSlot(1, usingPhone));
   walkIdle = walking ? 0 : fighting ? walkIdle + rdt : walkIdle;   // adds up across rounds; only walking resets it
-  const show = fighting && walkIdle > 8, key = show ? (lefty ? 'L' : 'R') : '';
+  const show = fighting && walkIdle > 7, key = show ? (lefty ? 'L' : 'R') : '';
   if (key === walkHud.dataset.k) return;
   walkHud.dataset.k = key; walkHud.style.display = show ? '' : 'none';
   if (show) walkHud.innerHTML = `<div style="font-size:19px;font-weight:800">Cover the back camera to move</div>${walkDiagram(lefty)}
@@ -3278,7 +3278,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-15x (colours only between rounds)';
+const BUILD = 'build 2026-12-15y (how-to-walk picture after 7 s in total)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
