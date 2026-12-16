@@ -82,7 +82,7 @@
   <button id="bTut">Tutorial video</button>
   <button id="bReset" style="display:none">Restart round (R)</button>
   <button id="bView" style="display:none">Toggle view (V)</button>
-  <label>Game speed vs AI (lower = slow-mo; real players are always 1×) <input type="range" autocomplete="off" id="ts" min="0.1" max="1" step="0.05" value="0.5"><span id="tsv">0.50×</span></label>
+  <label>Game speed vs AI (lower = slow-mo; real players are always 1×) <input type="range" autocomplete="off" id="ts" min="0.1" max="1" step="0.05" value="1"><span id="tsv">1.00×</span></label>
   <label style="display:none">First-person field of view <input type="range" autocomplete="off" id="fov" min="60" max="125" step="5"><span id="fovv"></span></label>
   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="lefty"> Left-handed</label>
   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="showIn" checked> Show phone inputs</label>
@@ -229,7 +229,7 @@ const JOINT_R = {1:0.06, 2:0.095, 3:0.088, 4:0.058, 7:0.058, 5:0.043, 8:0.043, 1
 // =====================================================================================
 let gameTime = 0, lastSdt = MAX_SUB, stepCount = 0;
 let fighters = [], events = [], netEvents = [], over = null;
-let timeScale = 0.5;          // default: half speed (your own saber still moves in real time)
+let timeScale = 1;            // default: full speed (lower it in the menu for slow-mo vs the AI)
 const gameSpeed = () => role !== 'solo' ? 1 : timeScale;   // a match against a real player always runs at full speed
 // when someone dies the whole game (blades too) drops into super slow-mo, then eases back. Host/solo only:
 // the guest sees it through the snapshots.
@@ -280,7 +280,7 @@ const DUMMY_SPOTS = [V(-2.6,0,0.2), V(-1.7,0,-1.2), V(-0.55,0,-2.0), V(0.7,0,-2.
 const DUMMY_COLORS = ['#3dff7a','#b05cff','#ffd23a','#ff7a2a','#2affea','#ff4fd8','#ff3a3a'];
 
 function resetRound(){
-  gameTime = 0; over = null; events = []; netEvents = []; DEATH_SLOW.at = 0;
+  gameTime = 0; over = null; events = []; netEvents = []; DEATH_SLOW.at = 0; READY.on = false;
   if (MATCH.ph === 'done') matchReset();          // after a match: practice rounds again until both are ready for a rematch
   if (gameMode === 'practice' && role === 'solo'){
     const start = V(0,0,2.3);
@@ -300,9 +300,9 @@ function resetRound(){
     const n0 = role === 'guest' ? (remoteName || 'Host') : nameOf(1);
     const n1 = gameMode === 'split' ? nameOf(2) : role === 'host' ? (remoteName || 'Opponent') : role === 'guest' ? nameOf(1) : 'AI';
     fighters = [makeFighter(0, V(0,0,2.2), n0, '#3aa0ff', 1), makeFighter(1, V(0,0,-2.2), n1, '#ff3a3a', 0)];
-    pushMsg('Round start — fight!');
   }
   AI.mode = 'guard'; AI.t = 0; AI.next = 0.8; AI.threatT = 0;
+  READY.on = gameMode === 'duel' || gameMode === 'split';
   restartVotes.host = restartVotes.guest = 0;
   trailHist = [];
   pushEv({k:'rs'});   // viewers clear blood and debris
@@ -967,6 +967,12 @@ function step(dt, ctrls, moves, sabScale){
     if (F.saber2 && F.saber2.held && F.saber.held) F.saber2.hand = F.saber.hand === 6 ? 9 : 6;
   }
   for (const F of fighters) computePose(F);
+  if (READY.on){
+    ctrls = ctrls.slice(); moves = [];
+    fighters.forEach(F => { if (isAI(F.idx)){ const c = ctrls[F.idx] || {}; ctrls[F.idx] = {...c, h:guardH(false), d:GUARD_D}; } });
+    readyStep(ctrls, dt, sabScale);
+  }
+  const waiting = READY.on;
 
   const prev = fighters.map(F => sabersOf(F).map(s => ({h:{...s.h}, d:{...s.d}, dbl:s.dbl})));
   const order = [...Array(N).keys()]; if (stepCount%2) order.reverse();
@@ -1016,7 +1022,7 @@ function step(dt, ctrls, moves, sabScale){
     }
     }));
   }
-  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (i !== j || (gameMode !== 'calib' && !fighters[i].dummy)){
+  if (!waiting) for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (i !== j || (gameMode !== 'calib' && !fighters[i].dummy)){
     const F = fighters[i];
     sabersOf(F).forEach((s, k) => { if (prev[i][k]) withSaber(F, s, () => bladeVsBody(F, fighters[j], prev[i][k], dt*((sabScale && sabScale[i]) || 1))); });
   }
@@ -1238,6 +1244,34 @@ const lobbyText = () => ({probing:'looking for a real player…', claiming:'look
 // =====================================================================================
 const MATCH = {ph:'warmup', ready:[false, false], wins:[0, 0]};
 const WIN_ROUNDS = 4;
+// Round start: everyone holds their saber straight up like the ghost saber (the Recenter pose) for half a second.
+// Once you're ready you stay ready; the round starts when every player is. The AI readies itself.
+const READY = {on:false};
+const READY_HOLD = 0.5, AI_READY = 0.7;
+const guardH = lh => V(lh ? -0.12 : 0.12, 0.15, 0.22), GUARD_D = V(0, 1, 0);
+const isAI = i => role === 'solo' && gameMode === 'duel' && i === 1;
+function readyStep(ctrls, dt, sabScale){
+  if (!READY.on) return;
+  let all = true;
+  for (const F of fighters){
+    if (F.dummy || !F.alive) continue;
+    const c = ctrls[F.idx], B = basisOf(F);
+    F.gh = {h:toWorld(B, F.anchor || F.pose[1], guardH(c ? c.lh : lefty)), d:norm(toWorld(B, V(), GUARD_D))};
+    if (!F.rdy){
+      const rdt = dt*((sabScale && sabScale[F.idx]) || 1);
+      let ok;
+      if (isAI(F.idx)) ok = true;
+      else ok = !!c && c.d && c.d.y > 0.9 && len(sub(c.h, guardH(c.lh))) < 0.13;   // blade within 25° of upright, hand near the guard spot
+      F.rdyT = ok ? (F.rdyT || 0) + rdt : 0;
+      if (F.rdyT >= (isAI(F.idx) ? AI_READY : READY_HOLD)){ F.rdy = true; pushEv({k:'rdy', f:F.idx}); }
+    }
+    if (!F.rdy) all = false;
+  }
+  if (all){
+    READY.on = false; pushMsg('Fight!');
+    if (matchOn() && MATCH.ph === 'warmup'){ MATCH.ph = 'match'; MATCH.wins = [0, 0]; pushMsg('Best of 7: first to 4 round wins.'); }
+  }
+}
 function matchReset(){ MATCH.ph = 'warmup'; MATCH.ready = [false, false]; MATCH.wins = [0, 0]; }
 const matchOn = () => role === 'host' || (role === 'solo' && gameMode === 'split');
 function toggleReady(who){
@@ -1501,11 +1535,13 @@ function snapFighter(F){
     fr:s.free ? [...P3(s.free.a), ...P3(s.free.b)] : null,
     sb2:F.saber2 ? {h:P3(F.saber2.h), d:P3(F.saber2.d), on:F.saber2.held && F.saber2.on, held:F.saber2.held, db:F.saber2.dbl ? 1 : 0} : null,
     fr2:F.saber2 && F.saber2.free ? [...P3(F.saber2.free.a), ...P3(F.saber2.free.b)] : null,
+    gh:READY.on && F.gh ? [...P3(F.gh.h), ...P3(F.gh.d)] : null,
+    rd:READY.on ? (F.rdy ? 1 : r3(clamp((F.rdyT || 0)/READY_HOLD, 0, 0.99))) : 1,
   };
 }
 const myMicLvl = () => usingPhone() && phone.ml !== undefined ? phone.ml : -1;
 const makeSnap = ev => ({f:fighters.map(snapFighter), ts:gameSpeed()*deathSlow(), ev, mode:gameMode, online:role !== 'solo', vl:role === 'host' ? myMicLvl() : -1,
-  mt: matchOn() ? {ph:MATCH.ph, rd:MATCH.ready, w:MATCH.wins} : null,
+  mt: matchOn() ? {ph:MATCH.ph, rd:MATCH.ready, w:MATCH.wins} : null, rp:READY.on ? 1 : 0,
   over: over && {t:over.t, r:over.r, cd:Math.max(0, Math.ceil((RESTART_DELAY - (performance.now() - over.at))/1000))}});
 
 // =====================================================================================
@@ -1989,6 +2025,22 @@ function swingSounds(S, me){
   }
 }
 let drawPass = 0;     // split screen draws the fighters twice per frame; trails only advance on the first
+let ghost = null;
+function drawGhost(S, me){
+  const f = S.f[me], g = f && f.al && f.gh;
+  if (!g){ if (ghost) ghost.hilt.visible = ghost.blade.visible = false; return; }
+  if (!ghost){
+    const mat = c => new THREE.MeshBasicMaterial({color:c, transparent:true, opacity:0.35, depthWrite:false});
+    ghost = {hilt:new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 12), mat('#ffffff')), blade:new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 12), mat('#9fd0ff'))};
+    ghost.hilt.renderOrder = ghost.blade.renderOrder = 5; scene.add(ghost.hilt); scene.add(ghost.blade);
+  }
+  const h = g.slice(0, 3), d = g.slice(3), at = k => [h[0] + d[0]*k, h[1] + d[1]*k, h[2] + d[2]*k];
+  placeCyl(ghost.hilt, at(-0.14), at(0.06), 0.02); placeCyl(ghost.blade, at(0.06), at(0.06 + BLADE), 0.016);
+  const r = f.rd, pulse = 0.25 + 0.15*Math.sin(performance.now()/180);
+  ghost.blade.material.color.set(r >= 1 ? '#5dff9b' : r > 0 ? '#ffe27a' : '#9fd0ff');
+  ghost.blade.material.opacity = r >= 1 ? 0.2 : pulse + 0.3*r; ghost.hilt.material.opacity = ghost.blade.material.opacity;
+  ghost.hilt.visible = ghost.blade.visible = true;
+}
 function render(S, rdt){
   if (!S){ renderer.render(scene, camera); drawHud(null); return; }
   updateEffects(S, rdt);
@@ -2000,7 +2052,7 @@ function render(S, rdt){
       drawPass = me;
       S.f.forEach((f, i) => drawFighter(f, i, i === me));
       for (let i = S.f.length; i < fviews.length; i++) hideView(fviews[i]);
-      placeCamera(S, me, half/H);
+      placeCamera(S, me, half/H); drawGhost(S, me);
       renderer.setViewport(me*half, 0, half, H); renderer.setScissor(me*half, 0, half, H);
       renderer.render(scene, camera);
       drawHud(S, me, me*half, me + 1);
@@ -2016,10 +2068,11 @@ function render(S, rdt){
   S.f.forEach((f, i) => drawFighter(f, i, i === me));
   swingSounds(S, me);
   for (let i = S.f.length; i < fviews.length; i++) hideView(fviews[i]);
-  placeCamera(S, me, innerWidth/innerHeight);
+  placeCamera(S, me, innerWidth/innerHeight); drawGhost(S, me);
   renderer.render(scene, camera);
   drawHud(S);
 }
+const CAMS = [{}, {}];
 function placeCamera(S, me, aspect){
   if (Math.abs(camera.aspect - aspect) > 1e-4){ camera.aspect = aspect; camera.updateProjectionMatrix(); }
   // camera
@@ -2034,9 +2087,28 @@ function placeCamera(S, me, aspect){
     camera.position.copy(pel).add(new THREE.Vector3(0, 6.5, 2.6));
     camera.lookAt(pel.x, 0, pel.z - 0.6);
   } else if (view === 'fp'){
-    const fwd = look.clone().sub(eye); fwd.y = 0; fwd.normalize();
+    const cs = CAMS[me] || (CAMS[me] = {}), nowT = performance.now(), dts = cs.t ? Math.min(0.1, (nowT - cs.t)/1000) : 1; cs.t = nowT;
+    const ease = rate => 1 - Math.exp(-dts*rate);
+    if (!mf.al){
+      // you died: the camera rises out of your body and looks down at it from behind
+      const pel = new THREE.Vector3(mf.p[9], mf.p[10], mf.p[11]);
+      if (!cs.dead){
+        cs.dead = true; cs.pos = camera.position.clone(); cs.aim = cs.look ? cs.look.clone() : look.clone();
+        cs.back = eye.clone().sub(look); cs.back.y = 0; if (cs.back.lengthSq() < 1e-4) cs.back.set(0, 0, 1); cs.back.normalize();
+      }
+      const want = pel.clone().addScaledVector(cs.back, 1.7).add(new THREE.Vector3(0, 1.4, 0));
+      want.y = Math.max(want.y, groundAt(want.x, want.z) + 0.6);
+      cs.pos.lerp(want, ease(2.5)); cs.aim.lerp(pel, ease(4));
+      camera.position.copy(cs.pos); camera.lookAt(cs.aim);
+      return;
+    }
+    cs.dead = false;
+    // when your foe is down, ease the view toward their body instead of following every flop of the ragdoll
+    const tgt = new THREE.Vector3(look.x, Math.min(look.y, eye.y) - 0.1, look.z);
+    if (!cs.look || of.al) cs.look = tgt; else cs.look.lerp(tgt, ease(1.5));
+    const fwd = cs.look.clone().sub(eye); fwd.y = 0; if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1); fwd.normalize();
     camera.position.copy(eye).addScaledVector(fwd, 0.06).add(new THREE.Vector3(0, 0.03, 0));
-    camera.lookAt(look.x, Math.min(look.y, eye.y) - 0.1, look.z);
+    camera.lookAt(cs.look);
   } else {
     const pel = new THREE.Vector3(mf.p[9], mf.p[10], mf.p[11]);
     const fwd = look.clone().sub(pel); fwd.y = 0; fwd.normalize();
@@ -2226,18 +2298,22 @@ function hudBody(c, S, me, Wd, Hd, part){
     c.fillText(LB.state === 'joining' ? 'Found a real player, joining…' : 'Waiting for a real player · playing the AI meanwhile', Wd/2, 44);
   }
   if (mt){
-    if (mt.ph === 'warmup' && !S.over){
-      c.fillStyle = '#000b'; c.fillRect(0, Hd/2 - 92, Wd, 118);
-      c.fillStyle = '#ffd24a'; c.font = 'bold 30px system-ui'; c.fillText('PRACTICE ROUNDS', Wd/2, Hd/2 - 52);
-      c.fillStyle = '#fff'; c.font = `bold ${part ? 17 : 22}px system-ui`; c.fillText(part ? 'Press READY UP on your phone to start best of 7' : 'Press READY UP on your phone to start the best-of-7 match', Wd/2, Hd/2 - 18);
-      c.font = `${part ? 15 : 17}px system-ui`; const gap = part ? 85 : 110;
-      c.fillStyle = mt.rd[me] ? '#5dff9b' : '#ff9a6b'; c.fillText(`${part ? S.f[me].n : 'You'}: ${mt.rd[me] ? 'READY ✓' : 'not ready'}`, Wd/2 - gap, Hd/2 + 14);
-      c.fillStyle = mt.rd[them] ? '#5dff9b' : '#ff9a6b'; c.fillText(`${S.f[them].n}: ${mt.rd[them] ? 'READY ✓' : 'not ready'}`, Wd/2 + gap, Hd/2 + 14);
-    } else if (mt.ph !== 'warmup'){
+    if (mt.ph !== 'warmup'){
       c.font = 'bold 20px system-ui'; c.fillStyle = '#fff';
       c.font = `bold ${part ? 16 : 20}px system-ui`;
       c.fillText(`BEST OF 7 · Round ${clamp(mt.w[0] + mt.w[1] + (S.over ? 0 : 1), 1, 7)} · ${S.f[me].n} ${mt.w[me]} – ${mt.w[them]} ${S.f[them].n}`, Wd/2, 92);
     }
+  }
+  if (S.rp && !S.over){
+    const fs = S.f.filter(f => f.al && f.gh);
+    c.fillStyle = '#000a'; c.fillRect(0, Hd*0.70 - 30, Wd, 74);
+    c.fillStyle = '#fff'; c.font = `bold ${part ? 17 : 22}px system-ui`;
+    c.fillText(S.f[me].rd >= 1 ? 'Ready! Waiting for the other player…' : 'Hold your saber straight up, like the ghost, to start', Wd/2, Hd*0.70);
+    c.font = `${part ? 14 : 16}px system-ui`;
+    fs.forEach((f, k) => {
+      const x = Wd/2 + (k - (fs.length - 1)/2)*(part ? 170 : 220), i = S.f.indexOf(f), r = f.rd;
+      c.fillStyle = r >= 1 ? '#5dff9b' : '#ff9a6b'; c.fillText(`${i === me ? 'You' : f.n}: ${r >= 1 ? 'READY ✓' : 'not ready'}`, x, Hd*0.70 + 30);
+    });
   }
   if (S.over){
     c.fillStyle = '#000a'; c.fillRect(0, Hd/2-62, Wd, 100);
@@ -2447,7 +2523,7 @@ function frame(now){
   // tell the phone whether to show its READY UP button
   if (frameNo % 15 === 0) for (const slot of [1, 2]) withSlot(slot, () => {
     if (!phoneConn || !phoneConn.open) return;
-    const mt = S && S.mt, who = slot === 2 ? 1 : myIdx(), st = JSON.stringify(mt && mt.ph === 'warmup' ? {show:true, ready:!!mt.rd[who]} : {show:false});
+    const mt = S && S.mt, who = slot === 2 ? 1 : myIdx(), st = JSON.stringify({show:false});
     if (st !== phone.mstate){ phone.mstate = st; phoneConn.send({t:'mstate', ...JSON.parse(st)}); }
   });
   const ph = phoneConn ? (usingPhone() ? 'phone saber: active' + (phone.mv && (phone.mv.f || phone.mv.s || phone.cr) ? ` · walk ${phone.mv.f.toFixed(1)},${phone.mv.s.toFixed(1)} crouch ${(phone.cr||0).toFixed(1)}` : '') : 'phone saber: connected, no motion data') : 'phone saber: not connected';
@@ -3024,7 +3100,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-15a (simpler start: QR pop-up, phone buttons, one status line)';
+const BUILD = 'build 2026-12-15b (auto-connect, 1x speed, hold-up to start rounds, death camera)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
@@ -3768,6 +3844,21 @@ function phoneMain(code){
   document.getElementById('pCal').onclick = () => { recenterMove(); send({t:'cal'}); flash('Recentered'); };
   document.getElementById('pRestart').onclick = () => { send({t:'restart'}); flash('Restart'); };
   document.getElementById('pCalRoom').onclick = () => { send({t:'calroom'}); flash('Calibration: follow the PC screen'); };
+  // connect straight away. iPhones only give motion data after a tap, so there the first tap anywhere starts it
+  {
+    const go = document.getElementById('pGo');
+    const needsTap = typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function';
+    if (needsTap){
+      go.textContent = 'Tap anywhere to start';
+      const once = e => { if (e.target && e.target.id === 'pName') return; removeEventListener('touchend', once, true); removeEventListener('click', once, true); if (e.target !== go) go.onclick(); };
+      addEventListener('touchend', once, true); addEventListener('click', once, true);
+    } else {
+      go.style.display = 'none';
+      setTimeout(() => go.onclick(), 300);
+      const wake = () => { sfxInit(); removeEventListener('pointerdown', wake, true); };   // sound can only start after a touch
+      addEventListener('pointerdown', wake, true);
+    }
+  }
   document.getElementById('pReady').onclick = () => { send({t:'ready'}); };
   // the big ignition button: blade on / off. And the double-bladed saber (two blades from one long hilt).
   var bladeOn = true, dblBlade = store.get('saber.dbl') === '1';
