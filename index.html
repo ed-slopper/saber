@@ -46,6 +46,11 @@
   #prc[hidden]{display:none}
   #pLefty{position:fixed;left:8px;top:150px;z-index:4;width:78px;padding:12px 4px;font:700 14px/1.2 system-ui;color:#cfd8e6;background:#1b2433;border:2px solid #3a4b63;border-radius:14px}
   #pLefty.on{left:auto;right:8px}
+  #pCols{position:fixed;left:22px;top:250px;z-index:4;display:flex;flex-direction:column;gap:12px}
+  #pCols.on{left:auto;right:22px}
+  #phone #pCols button{width:50px;height:50px;padding:0;border-radius:50%;border:3px solid #0009;box-shadow:0 0 10px #0008}
+  #phone #pCols button.sel{border-color:#fff;transform:scale(1.12)}
+  #phone:not(.on) #pCols, #phone[data-ph=fight] #pCols{display:none}
   #phone #ptop #pCal{display:none!important}   /* recentering happens by itself before each round */
   #phone:not(.on) #pLefty, #phone[data-ph=fight] #pLefty{display:none}
   #phone[data-ph=ready] #ptop #pCal{display:none!important}
@@ -111,6 +116,7 @@
 <div id="phone">
   <div id="prc" hidden><div style="font-size:17px;font-weight:700">Hold it upright like a hilt,<br>side-on to your screen</div><div style="font-size:14px;opacity:.8;margin-top:6px">Recentering in</div><div id="prcN" style="font-size:64px;font-weight:800;color:#ffd24a;line-height:1.1">5</div></div>
   <button id="pLefty">Left-<br>handed</button>
+  <div id="pCols"><button data-c="yellow" style="background:#ffd23a"></button><button data-c="purple" style="background:#b05cff"></button><button data-c="red" style="background:#ff3a3a"></button><button data-c="blue" style="background:#3aa0ff"></button><button data-c="green" style="background:#3dff7a"></button></div>
   <div id="pconnect"><button id="pconnectBtn">Press to connect</button><div style="margin-top:14px;font-size:14px;opacity:.8">📶 Wi‑Fi works best</div></div>
   <div class="hilt"></div>
   <button id="pIgn" aria-label="Ignite or retract the blade">⏻</button>
@@ -303,7 +309,7 @@ function resetRound(){
   if (MATCH.ph === 'done') matchReset();          // after a match: practice rounds again until both are ready for a rematch
   if (gameMode === 'practice' && role === 'solo'){
     const start = V(0,0,2.3);
-    fighters = [makeFighter(0, start, 'You', '#3aa0ff', 6, V(0,0,-1))];
+    fighters = [makeFighter(0, start, 'You', colOf(1) || '#3aa0ff', 6, V(0,0,-1))];
     DUMMY_SPOTS.forEach((p, k) => {
       const fwd = sub(start, p); fwd.y = 0;
       fighters.push(makeFighter(k+1, p, `Dummy ${k+1}`, DUMMY_COLORS[k], 0, norm(fwd), DUMMY_GUARDS[k]));
@@ -311,14 +317,16 @@ function resetRound(){
     pushMsg('Practice room — slice up the dummies. Walk up to one to face it.');
   } else if (gameMode === 'calib' && role === 'solo'){
     // calibration room: you and a trainer who shows you what to do (and can't be cut)
-    fighters = [makeFighter(0, V(0,0,1.5), 'You', '#3aa0ff', 1, V(0,0,-1)), makeFighter(1, V(0,0,-0.9), 'Trainer', '#ffd24a', 0, V(0,0,1), {h:V(-0.12,0.15,0.22), d:V(0,1,0.15)})];
+    fighters = [makeFighter(0, V(0,0,1.5), 'You', colOf(1) || '#3aa0ff', 1, V(0,0,-1)), makeFighter(1, V(0,0,-0.9), 'Trainer', '#ffd24a', 0, V(0,0,1), {h:V(-0.12,0.15,0.22), d:V(0,1,0.15)})];
     fighters[1].coach = true;
   } else {
     if (!(gameMode === 'split' && role === 'solo')) gameMode = 'duel';
     // names: split screen = the two typed-in names; online = yours and theirs; vs AI = yours and "AI"
     const n0 = role === 'guest' ? (remoteName || 'Host') : nameOf(1);
     const n1 = gameMode === 'split' ? nameOf(2) : role === 'host' ? (remoteName || 'Opponent') : role === 'guest' ? nameOf(1) : 'AI';
-    fighters = [makeFighter(0, V(0,0,2.2), n0, '#3aa0ff', 1), makeFighter(1, V(0,0,-2.2), n1, '#ff3a3a', 0)];
+    const c0 = (role === 'guest' ? '' : colOf(1)) || '#3aa0ff';
+    const c1 = (gameMode === 'split' ? colOf(2) : role === 'host' ? remoteCol : role === 'guest' ? colOf(1) : '') || (c0 === '#ff3a3a' ? '#3aa0ff' : '#ff3a3a');
+    fighters = [makeFighter(0, V(0,0,2.2), n0, c0, 1), makeFighter(1, V(0,0,-2.2), n1, c1, 0)];
   }
   AI.mode = 'guard'; AI.t = 0; AI.next = 0.8; AI.threatT = 0;
   READY.on = gameMode === 'duel' || gameMode === 'split';
@@ -1154,6 +1162,17 @@ function offCtrl(slot){
 // player names (typed in by the players); remoteName = the online opponent's
 const cleanName = s => String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 16);
 let remoteName = '';
+const SABER_COLS = {yellow:'#ffd23a', purple:'#b05cff', red:'#ff3a3a', blue:'#3aa0ff', green:'#3dff7a'};
+const okCol = c => Object.values(SABER_COLS).includes(c) ? c : '';
+let remoteCol = '';
+const colOf = slot => okCol(store.get(slot === 2 ? 'saber.col2' : 'saber.col') || '');
+function setCol(slot, c){
+  c = okCol(c); if (!c) return;
+  store.set(slot === 2 ? 'saber.col2' : 'saber.col', c);
+  const F = fighters[slot === 2 ? 1 : (role === 'guest' ? 1 : 0)];
+  if (F && role !== 'guest' && (slot === 1 || gameMode === 'split')) F.color = c;
+  if (slot === 1 && conn && conn.open) conn.send({t:'col', c});
+}
 const nameOf = slot => cleanName((() => { try { return localStorage.getItem(slot === 2 ? 'saber.name2' : 'saber.name'); } catch(_){ return ''; } })()) || (slot === 2 ? 'Player 2' : 'Player 1');
 let pendingJoin = null, netStatus = 'connecting...';
 
@@ -1354,6 +1373,7 @@ function acceptGuest(c){
     else if (d.t === 'r') restartVote('guest');
     else if (d.t === 'ready') toggleReady(1);
     else if (d.t === 'name'){ remoteName = cleanName(d.n) || 'Opponent'; if (fighters[1]) fighters[1].name = remoteName; }
+    else if (d.t === 'col'){ remoteCol = okCol(d.c); if (remoteCol && fighters[1]) fighters[1].color = remoteCol; }
   });
   c.on('close', () => { if (conn === c) peerLeft(); });
 }
@@ -1365,7 +1385,7 @@ function joinGame(code){
   const c = peer.connect('lsduel-' + code, {metadata:{kind:'duel'}, serialization:'json'});
   netStatus = 'joining ' + code + '...';
   c.on('open', () => { conn = c; role = 'guest'; netLast = performance.now(); latestSnap = null; trailHist = []; goreClear(); if (!document.getElementById('qr') || phoneConn) closeModal(); netStatus = 'playing a real player · you are Red'; });
-  c.on('open', () => c.send({t:'name', n:nameOf(1)}));
+  c.on('open', () => { c.send({t:'name', n:nameOf(1)}); if (colOf(1)) c.send({t:'col', c:colOf(1)}); });
   c.on('data', d => { if (conn === c) netLast = performance.now(); if (d.t === 'name'){ remoteName = cleanName(d.n) || 'Opponent'; return; } if (d.t === 's'){ latestSnap = d.s; d.s.ev.forEach(handleEvent); } });
   c.on('close', () => { if (conn === c) peerLeft(); });
 }
@@ -1394,6 +1414,7 @@ function setupPhone(c){
     }
     else if (d.t === 'cal') recenterPhone(true);
     else if (d.t === 'restart'){ if (CR.active) crStop(); else restart(); }
+    else if (d.t === 'pcol'){ if (curSlot <= 2 && SABER_COLS[d.c]) setCol(curSlot, SABER_COLS[d.c]); }   // the phone's colour swatches
     else if (d.t === 'lefty'){   // the phone's Left-handed button
       if (curSlot > 1) c.send({t:'hand', left:!!d.on});
       else { leftyEl.checked = !!d.on; leftyEl.onchange(); }
@@ -3219,7 +3240,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-15u (recenter countdown starts after 2 s)';
+const BUILD = 'build 2026-12-15v (pick your blade colour on the phone)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -3918,7 +3939,7 @@ function phoneMain(code){
         if (s === 'failed'){ clearInterval(iceWatch); stuck(STUCK2); }
       }, 500);
       pc.on('open', () => {
-        connected = true; retryBox.hidden = true; sendCal(); send({t:'pname', n:(document.getElementById('pName').value || '').trim().slice(0, 16)}); document.getElementById('phone').classList.add('on'); document.body.classList.add('pon');
+        connected = true; retryBox.hidden = true; sendCal(); send({t:'pname', n:(document.getElementById('pName').value || '').trim().slice(0, 16)}); if (window.__sendCol) window.__sendCol(); document.getElementById('phone').classList.add('on'); document.body.classList.add('pon');
         st.textContent = 'Connected! Hold it like the picture, rest your thumb on the pad, then tap Recenter (or double-tap the pad).';
         document.getElementById('pGo').style.display = 'none';
         if (mySlot <= 2) document.getElementById('pDual').style.display = '';
@@ -3985,13 +4006,18 @@ function phoneMain(code){
     const place = () => {
       const b = top.getBoundingClientRect().bottom; ign.style.top = Math.max(150, Math.round(b + 16)) + 'px';
       document.getElementById('pLefty').style.top = Math.round(b + 16) + 'px';   // top-left, clear of the thumb pad on either side
+      document.getElementById('pCols').style.top = Math.round(document.getElementById('pLefty').getBoundingClientRect().bottom + 16) + 'px';
       // Recenter sits just under the thumb pad's ring (above it if there's no room), where your thumb already is
       const p = padCenter(), R = cal.range, below = p.y + R + 62;
       rc.style.left = Math.round(p.x) + 'px'; rc.style.top = Math.round(below + 50 < innerHeight ? below : p.y - R - 62) + 'px';
     };
     setInterval(place, 250); addEventListener('resize', place); }
   const lBtn = document.getElementById('pLefty');
-  const showLefty = () => { lBtn.classList.toggle('on', !!left); lBtn.innerHTML = left ? 'Right-<br>handed' : 'Left-<br>handed'; };
+  const cols = document.getElementById('pCols');
+  const showCol = () => cols.querySelectorAll('button').forEach(b => b.classList.toggle('sel', b.dataset.c === localStorage.getItem('saber.pcol')));
+  cols.querySelectorAll('button').forEach(b => b.onclick = () => { try { localStorage.setItem('saber.pcol', b.dataset.c); } catch(_){} showCol(); send({t:'pcol', c:b.dataset.c}); flash(b.dataset.c[0].toUpperCase() + b.dataset.c.slice(1) + ' blade'); });
+  showCol(); window.__sendCol = () => { const c = localStorage.getItem('saber.pcol'); if (c) send({t:'pcol', c}); };
+  const showLefty = () => { lBtn.classList.toggle('on', !!left); cols.classList.toggle('on', !!left); lBtn.innerHTML = left ? 'Right-<br>handed' : 'Left-<br>handed'; };
   showLefty(); window.__showLefty = showLefty;
   lBtn.onclick = () => { left = !left; showLefty(); diag.innerHTML = holdDiagram(left); send({t:'lefty', on:left}); flash(left ? 'Left-handed' : 'Right-handed'); };
   document.getElementById('pCalRoom').onclick = () => { send({t:'calroom'}); flash('Calibration: follow the PC screen'); };
