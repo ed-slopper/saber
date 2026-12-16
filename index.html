@@ -40,6 +40,9 @@
   #ptip{position:relative;z-index:2;font-size:13px;text-align:center;margin:4px 14px;padding:6px;border-radius:8px;background:#1f3a2a;border:1px solid #2f7a4a}
   #phone.on #pst, body.pon #pbuild{display:none}
   #pIgn{display:none;position:absolute;left:50%;top:150px;transform:translateX(-50%);z-index:3;width:92px;height:92px;border-radius:50%!important;padding:0!important;font-size:38px!important;line-height:1;border:4px solid #1a1d22!important;background:radial-gradient(circle at 40% 35%,#ff8a7a,#d01818 55%,#6a0606)!important;box-shadow:0 0 26px #ff3030cc,inset 0 -4px 8px #0008;color:#fff8!important}
+  #pconnect{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#05070a99;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:#fff;font-family:system-ui}
+  #pconnect[hidden], #phone.on #pconnect{display:none}
+  #pconnect button{font-size:30px!important;font-weight:800;padding:28px 40px!important;border-radius:22px!important;background:#2a6dff!important;box-shadow:0 0 40px #2a6dff99;color:#fff}
   #pIgn.off{background:radial-gradient(circle at 40% 35%,#8a8f98,#4a4f58 55%,#23262b)!important;box-shadow:inset 0 -4px 8px #0008,0 2px 6px #0008;color:#fff5!important}
   #phone.on #pIgn{display:block}
   body.replaying #status, body.replaying #help{display:none!important}
@@ -93,6 +96,7 @@
 <div id="modal" hidden><div class="box" id="mbox"></div></div>
 
 <div id="phone">
+  <div id="pconnect"><button id="pconnectBtn">Press to connect</button><div style="margin-top:14px;font-size:14px;opacity:.8">📶 Wi‑Fi works best</div></div>
   <div class="hilt"></div>
   <button id="pIgn" aria-label="Ignite or retract the blade">⏻</button>
   <canvas id="pad"></canvas>
@@ -1375,7 +1379,7 @@ function setupPhone(c){
     else if (d.t === 'restart'){ if (CR.active) crStop(); else restart(); }
     else if (d.t === 'calroom'){   // the phone's Calibrate button: the calibration room on the PC
       if (CR.active) crStop();
-      else if (role === 'solo' && gameMode !== 'split'){ if (!modal.hidden) closeModal(); crBegin({swing:true, walk:true}); }
+      else if (role === 'solo' && gameMode !== 'split'){ if (!modal.hidden) closeModal(); crBegin({swing:true, walk:false}); }
       else pushMsg('Calibration is only available when you are not in a match.');
     }
     else if (d.t === 'ready') pressReady(ownerSlot(curSlot));
@@ -1535,8 +1539,8 @@ function snapFighter(F){
     fr:s.free ? [...P3(s.free.a), ...P3(s.free.b)] : null,
     sb2:F.saber2 ? {h:P3(F.saber2.h), d:P3(F.saber2.d), on:F.saber2.held && F.saber2.on, held:F.saber2.held, db:F.saber2.dbl ? 1 : 0} : null,
     fr2:F.saber2 && F.saber2.free ? [...P3(F.saber2.free.a), ...P3(F.saber2.free.b)] : null,
-    gh:READY.on && F.gh ? [...P3(F.gh.h), ...P3(F.gh.d)] : null,
-    rd:READY.on ? (F.rdy ? 1 : r3(clamp((F.rdyT || 0)/READY_HOLD, 0, 0.99))) : 1,
+    gh:(READY.on || (CR.active && CR.phase === 'swing')) && F.gh ? [...P3(F.gh.h), ...P3(F.gh.d)] : null,
+    rd:READY.on ? (F.rdy ? 1 : r3(clamp((F.rdyT || 0)/READY_HOLD, 0, 0.99))) : CR.active ? r3(Math.min(0.99, CR.prog || 0)) : 1,
   };
 }
 const myMicLvl = () => usingPhone() && phone.ml !== undefined ? phone.ml : -1;
@@ -2628,7 +2632,7 @@ document.getElementById('bPhone').onclick = () => {
     <p style="font-size:12px">Or open this link on the phone: <input readonly value="${link}" onclick="this.select()"></p>
     ${holdDiagram(lefty)}
     <div style="border-top:1px solid #2f3d52;margin-top:12px;padding-top:8px;text-align:left;font-size:13px">
-      <button id="mCalib" style="margin:0 0 8px">Open the calibration room</button> <span style="opacity:.75">copy a trainer's swings, then walk to boxes: sets everything up in one go</span><br>
+      <button id="mCalib" style="margin:0 0 8px">Open the calibration room</button> <span style="opacity:.75">match a ghost saber five times (or press Calibrate on your phone)</span><br>
       <b>Arm range</b> <span style="opacity:.75">${armCal ? `calibrated (left ${deg(armCal.left)}°, right ${deg(armCal.right)}°, up ${deg(armCal.up)}°, down ${deg(armCal.down)}°)` : 'not calibrated yet'}</span><br>
       <label><input type="checkbox" id="mArmOn" ${armOn ? 'checked' : ''}> Hand follows where the phone points (needs the calibration)</label><br>
       <label>Strength <input type="range" id="mArmStr" min="0" max="200" step="5" value="${armStr}" style="width:140px;vertical-align:middle"> <span id="mArmStrV">${armStr}%</span></label><br>
@@ -2730,40 +2734,44 @@ const crArm = (yaw, pitch) => {             // arm stretched out from the should
   return {h: add(V(s*0.18, -0.03, 0), mul(dir, 0.56)), d: norm(add(V(0, 1, 0.15), mul(dir, 0.55)))};
 };
 const crGuard = () => ({h:V((lefty ? -1 : 1)*0.12, 0.15, 0.22), d:norm(V(0, 1, 0.15))});
+// calibration: match the ghost saber and hold it there for half a second, five times
+const CR_HOLD = 0.5;
+const crSide = () => lefty ? -1 : 1;    // crArm mirrors for left-handers; these poses are absolute (left = your left)
 const CR_SWING = [
-  {secs:4,  title:'Hold your guard like the trainer', sub:'Saber upright, arm relaxed. Hold still.', pose: () => crGuard()},
-  {secs:11, title:'Copy the trainer: big circles', sub:'Arm straight out, move from the shoulder like a mirror. Keep your wrist still.', pose: t => crArm(50*Math.cos(t*2*Math.PI/5), 40*Math.sin(t*2*Math.PI/5))},
-  {secs:8,  title:'Copy the trainer: sweep left and right', sub:'As far as is comfortable each way.', pose: t => crArm(58*Math.sin(t*2*Math.PI/4), 5)},
-  {secs:8,  title:'Copy the trainer: sweep up and down', sub:'As far as is comfortable each way.', pose: t => crArm(0, 48*Math.sin(t*2*Math.PI/4))},
+  {id:'guard', title:'Hold your saber up like the ghost', sub:'Keep it still for a moment.', pose: () => crGuard()},
+  {id:'left',  title:'Point it LEFT, like the ghost', sub:'As far as feels comfortable, then hold it there.', pose: () => crArm(-55*crSide(), 5), ok: a => a.yaw < -0.35},
+  {id:'right', title:'Point it RIGHT, like the ghost', sub:'As far as feels comfortable, then hold it there.', pose: () => crArm(55*crSide(), 5), ok: a => a.yaw > 0.35},
+  {id:'up',    title:'Point it UP, like the ghost', sub:'As high as feels comfortable, then hold it there.', pose: () => crArm(0, 50), ok: a => a.pitch > 0.35},
+  {id:'down',  title:'Point it DOWN, like the ghost', sub:'As low as feels comfortable, then hold it there.', pose: () => crArm(0, -35), ok: a => a.pitch < -0.3},
 ];
 const CR_DIRS = {forward:{v:V(0,0,-1), word:'AHEAD of you'}, back:{v:V(0,0,1), word:'BEHIND you'}, left:{v:V(-1,0,0), word:'to your LEFT'}, right:{v:V(1,0,0), word:'to your RIGHT'}};
 
 function startCalibRoom(){
   if (role !== 'solo'){ openModal('<p>The calibration room works when you are not in an online match.</p>'); return; }
   if (!usingPhone()){ openModal('<h3>Calibration room</h3><p>Connect your phone first (<b>Use phone as saber</b>), hold it like the picture, and make sure it is sending motion.</p>'); return; }
-  openModal(`<h3>Calibration room</h3>
-    <p style="text-align:left"><b>1. Copy the trainer.</b> A trainer stands in front of you and moves their saber. Move yours the same way, like a mirror: when their blade goes to your left, yours goes left too. Move from the shoulder and keep your wrist fairly still.</p>
-    <p style="text-align:left"><b>2. Finger joystick.</b> Your finger on the phone's back camera works like a joystick. A box with an arrow tells you what to do: first rest your finger in the middle (that marks the centre), then push it FORWARD, RIGHT, BACK and LEFT, and last follow the spinning arrow round in a circle. Your player walks that way while you do it.</p>
-    <button id="crGo">Start</button> <button id="crSwingOnly" class="alt">Only the swing part</button> <button id="crWalkOnly" class="alt">Only the walking part</button>`);
-  document.getElementById('crGo').onclick = () => crBegin({swing:true, walk:true});
-  document.getElementById('crSwingOnly').onclick = () => crBegin({swing:true, walk:false});
+  openModal(`<h3>Calibration</h3>
+    <p>A ghost saber shows you where to point. Match it and hold for half a second: up, left, right, high, low. Takes about 15 seconds.</p>
+    <button id="crGo">Start</button>
+    <p style="font-size:12px;opacity:.75;margin-top:14px">Walking with your finger on the phone's back camera? <button id="crWalkOnly" class="alt" style="font-size:12px;padding:4px 8px">Calibrate the finger joystick</button></p>`);
+  document.getElementById('crGo').onclick = () => crBegin({swing:true, walk:false});
   document.getElementById('crWalkOnly').onclick = () => crBegin({swing:false, walk:true});
 }
 function crSetSpeed(v){ timeScale = v; tsEl.value = v; tsv.textContent = v.toFixed(2) + '×'; }
 function crBegin(parts){
   closeModal(); sfxInit();
-  Object.assign(CR, {active:true, parts, prevSpeed:timeScale, prevMode:gameMode, armSamples:[], finger:{}, res:{}});
+  Object.assign(CR, {active:true, parts, prevSpeed:timeScale, prevMode:gameMode, armSamples:[], finger:{}, res:{}, ext:{}, cur:null});
   crSetSpeed(1);                      // full speed while calibrating, so walking to the boxes doesn't take ages
   gameMode = 'calib'; resetRound();
   crHud.style.display = '';
   crHud.innerHTML = '<div id="crText"></div><div id="crArrow" style="display:none;width:130px;height:130px;margin:10px auto 2px;border:3px solid #5fffd0;border-radius:16px;background:#0b1a1acc;align-items:center;justify-content:center"><svg id="crArrowI" viewBox="-50 -50 100 100" width="104" height="104"><path d="M0,-40 L26,-6 L9,-6 L9,38 L-9,38 L-9,-6 L-26,-6 Z" fill="#5fffd0"/></svg><div id="crDot" style="display:none;width:34px;height:34px;border-radius:50%;background:#5fffd0"></div></div><button id="crStop" style="margin-top:8px;font-size:12px">Stop calibrating</button>';
   document.getElementById('crStop').onclick = crStop;
   CR.lastHtml = '';
+  fighters[1].pos = V(0, 0, -7); fighters[1].fwd = V(0, 0, 1);   // no trainer to copy any more: the ghost saber shows you
   if (parts.swing) crSwingStep(0); else crStartWalk();
 }
 function crSwingStep(i){
   CR.phase = 'swing'; CR.step = i; CR.t0 = performance.now();
-  CR.from = CR.cur || crGuard();
+  CR.from = CR.cur || crGuard(); CR.hold = 0; CR.hs = []; CR.lastY = null; CR.prog = 0;
 }
 function crStartWalk(){
   CR.phase = 'walk'; CR.t0 = performance.now();
@@ -2811,20 +2819,33 @@ function crUpdate(now, rdt, mv){
   if (gameMode !== 'calib'){ crAbort(); return mv; }            // left via another button
   const t = (now - CR.t0)/1000, me = fighters[0], coach = fighters[1];
   if (CR.phase === 'swing'){
-    const st = CR_SWING[CR.step], blend = Math.min(1, t/1.0), target = st.pose(Math.max(0, t - 1.0));
+    const st = CR_SWING[CR.step], blend = Math.min(1, t/0.6), target = st.pose();
     const pose = {h: lerpV(CR.from.h, target.h, blend), d: norm(lerpV(CR.from.d, target.d, blend))};
     CR.cur = pose;
-    // mirror image: the trainer faces you, so your right is their left; reaching toward them = them reaching toward you
-    coach.dummy = {h:V(-pose.h.x, pose.h.y, pose.h.z), d:V(-pose.d.x, pose.d.y, pose.d.z), lh:!lefty};
-    if (st.secs > 5 && t > 1.6 && phone.R && phone.R0) CR.armSamples.push(armAim());
-    crText(`<div style="font-size:13px;opacity:.8">Calibration room · swing ${CR.step + 1} of ${CR_SWING.length}</div>
-      <div style="font-size:28px;font-weight:800;color:#ffd24a">${st.title}</div><div style="font-size:15px">${st.sub}</div>
-      <div style="font-size:30px;font-weight:700">${Math.max(1, Math.ceil(st.secs - t))}</div>`);
-    if (t >= st.secs){
-      if (CR.step === 0) recenterPhone();                       // your guard becomes the center
+    const B = basisOf(me); me.gh = {h: toWorld(B, me.anchor || me.pose[1], pose.h), d: norm(toWorld(B, V(), pose.d))};
+    let ok = false;
+    if (phone.R && t > 0.6){
+      if (st.id === 'guard'){
+        // guard: just hold still (it becomes the centre)
+        const y = phone.R.y; ok = !!CR.lastY && Math.acos(clamp(y.x*CR.lastY.x + y.y*CR.lastY.y + y.z*CR.lastY.z, -1, 1)) < 0.6*rdt; CR.lastY = {x:y.x, y:y.y, z:y.z};
+      } else if (phone.R0){ const a = armAim(); ok = st.ok(a); if (ok) CR.hs.push(a); }
+    } else if (phone.R) CR.lastY = {x:phone.R.y.x, y:phone.R.y.y, z:phone.R.y.z};
+    if (!ok){ CR.hold = 0; CR.hs = []; } else CR.hold += rdt;
+    CR.prog = clamp(CR.hold/CR_HOLD, 0, 1);
+    crText(`<div style="font-size:13px;opacity:.8">Calibration · ${CR.step + 1} of ${CR_SWING.length}</div>
+      <div style="font-size:28px;font-weight:800;color:#ffd24a">${st.title}</div><div style="font-size:15px">${st.sub}</div>`);
+    if (CR.hold >= CR_HOLD){
+      sfxChime();
+      if (st.id === 'guard') recenterPhone();                     // your guard becomes the centre
+      else { const k = st.id === 'left' || st.id === 'right' ? 'yaw' : 'pitch'; CR.ext[st.id] = Math.abs(CR.hs.reduce((s, a) => s + a[k], 0)/CR.hs.length); }
       if (CR.step + 1 < CR_SWING.length) crSwingStep(CR.step + 1);
       else {
-        CR.res.arm = CR.armSamples.length > 20 ? saveArmRange(CR.armSamples) : null;
+        const MIN = 12*Math.PI/180, ext = {};
+        for (const k of ['left', 'right', 'up', 'down']) ext[k] = Math.max(MIN, CR.ext[k] || 0);
+        armCal = {v:1, ...ext}; armOn = true;
+        store.set('saber.armcal', JSON.stringify(armCal)); store.set('saber.armon', '1');
+        CR.res.arm = {ext, weak:[]};
+        me.gh = null;
         if (CR.parts.walk) crStartWalk(); else crFinish();
       }
     }
@@ -3100,7 +3121,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-15b (auto-connect, 1x speed, hold-up to start rounds, death camera)';
+const BUILD = 'build 2026-12-15c (press-to-connect screen, ghost saber calibration)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
@@ -3844,20 +3865,12 @@ function phoneMain(code){
   document.getElementById('pCal').onclick = () => { recenterMove(); send({t:'cal'}); flash('Recentered'); };
   document.getElementById('pRestart').onclick = () => { send({t:'restart'}); flash('Restart'); };
   document.getElementById('pCalRoom').onclick = () => { send({t:'calroom'}); flash('Calibration: follow the PC screen'); };
-  // connect straight away. iPhones only give motion data after a tap, so there the first tap anywhere starts it
+  // one big "Press to connect" over a blurred screen: a tap anywhere on it connects
+  // (phones only give motion data and sound after a tap)
   {
-    const go = document.getElementById('pGo');
-    const needsTap = typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function';
-    if (needsTap){
-      go.textContent = 'Tap anywhere to start';
-      const once = e => { if (e.target && e.target.id === 'pName') return; removeEventListener('touchend', once, true); removeEventListener('click', once, true); if (e.target !== go) go.onclick(); };
-      addEventListener('touchend', once, true); addEventListener('click', once, true);
-    } else {
-      go.style.display = 'none';
-      setTimeout(() => go.onclick(), 300);
-      const wake = () => { sfxInit(); removeEventListener('pointerdown', wake, true); };   // sound can only start after a touch
-      addEventListener('pointerdown', wake, true);
-    }
+    const go = document.getElementById('pGo'), ov = document.getElementById('pconnect');
+    go.style.display = 'none';
+    ov.addEventListener('click', () => { ov.hidden = true; go.onclick(); });
   }
   document.getElementById('pReady').onclick = () => { send({t:'ready'}); };
   // the big ignition button: blade on / off. And the double-bladed saber (two blades from one long hilt).
