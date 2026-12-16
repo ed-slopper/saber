@@ -1208,6 +1208,7 @@ function initPeer(){
   });
   peer.on('error', e => {
     if (e.type === 'unavailable-id'){ peer.destroy(); initPeer(); return; }
+    if (e.type === 'peer-unavailable' && String(e.message).includes(HUB_ID)){ HUB.link = null; hubBecome(); return; }   // no hub yet: be it
     const lm = e.type === 'peer-unavailable' && String(e.message).match(/lsduel-lobby-.*-(\d+)/);
     if (lm){ if (LB.state === 'probing' && +lm[1] === LB.slot){ LB.probe = null; lobbyClaim(LB.slot); } return; }   // nobody on that spot: wait there
     if (LB.state === 'joining'){ LB.state = 'idle'; return; }
@@ -1275,6 +1276,70 @@ function lobbyTick(){
   if (LB.state === 'waiting' && LB.slot > 0 && now - LB.t > 20000 && now > LB.handing){ lobbyRelease(); LB.state = 'idle'; }
 }
 setInterval(lobbyTick, 300);
+// =====================================================================================
+// Players online: no server of our own, so one open game claims a well-known "hub" id on the
+// PeerJS broker; every other game connects to it and the hub tells everyone the head count every
+// 2 s. If the hub's player leaves, the others notice (link closed, or no count for 8 s) and one of
+// them takes over the hub id.
+// =====================================================================================
+const HUB_ID = LOBBY_PREFIX.replace('lsduel-lobby-', 'lsduel-hub-').slice(0, -1);
+const HUB = {peer:null, claiming:null, conns:new Set(), link:null, linkT:0, count:0, last:0, tryAt:0};
+function hubBecome(){
+  if (HUB.peer || HUB.claiming) return;
+  const hp = new Peer(HUB_ID, PEERCFG); HUB.claiming = hp;
+  hp.on('open', () => { if (HUB.claiming !== hp) return; HUB.claiming = null; HUB.peer = hp; hubTick(); });
+  hp.on('error', e => {
+    if (HUB.claiming === hp) HUB.claiming = null;
+    if (HUB.peer === hp) HUB.peer = null;
+    try { hp.destroy(); } catch(_){}
+    HUB.tryAt = performance.now() + (e.type === 'unavailable-id' ? 300 : 5000);   // someone else is the hub: connect to them
+  });
+  hp.on('disconnected', () => { try { hp.reconnect(); } catch(_){} });
+  hp.on('connection', c => {
+    c.on('open', () => { HUB.conns.add(c); try { c.send({t:'n', n:HUB.conns.size + 1}); } catch(_){} });
+    c.on('close', () => HUB.conns.delete(c)); c.on('error', () => HUB.conns.delete(c));
+  });
+}
+function hubJoin(){
+  const c = peer.connect(HUB_ID, {metadata:{kind:'hub'}, serialization:'json'});
+  HUB.link = c; HUB.linkT = performance.now();
+  c.on('data', d => { if (HUB.link === c && d && d.t === 'n'){ HUB.count = Math.max(1, +d.n || 1); HUB.last = performance.now(); } });
+  c.on('close', () => { if (HUB.link === c){ HUB.link = null; HUB.tryAt = performance.now() + 300 + Math.random()*1500; } });
+}
+function hubDropLink(){ const c = HUB.link; HUB.link = null; try { c && c.close(); } catch(_){} HUB.tryAt = performance.now() + Math.random()*1500; }
+function hubTick(){
+  const now = performance.now();
+  if (HUB.peer){
+    for (const c of HUB.conns) if (!c.open) HUB.conns.delete(c);
+    HUB.count = HUB.conns.size + 1; HUB.last = now;
+    for (const c of HUB.conns) try { c.send({t:'n', n:HUB.count}); } catch(_){}
+    if (HUB.link) hubDropLink();
+    return;
+  }
+  if (!peerReady || HUB.claiming) return;
+  if (!HUB.link){ if (now >= HUB.tryAt) hubJoin(); return; }
+  // a link that never opened, or a hub that went quiet (its player left): try again
+  if ((!HUB.link.open && now - HUB.linkT > 6000) || (HUB.link.open && now - Math.max(HUB.last, HUB.linkT) > 8000)) hubDropLink();
+}
+setInterval(hubTick, 2000);
+// the badge: under the "waiting for a real player" line while you wait for the public lobby, else top-left
+let onlineBadge = null;
+const AVATAR_SVG = s => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" style="vertical-align:-${Math.round(s*0.22)}px"><circle cx="12" cy="12" r="11.5" fill="#123d24" stroke="#3dff7a" stroke-width="1.2"/><circle cx="12" cy="9.2" r="4.3" fill="#3dff7a"/><path d="M4.6 20.2 C5.6 15.4 8.4 13.9 12 13.9 C15.6 13.9 18.4 15.4 19.4 20.2 A11 11 0 0 1 4.6 20.2 Z" fill="#3dff7a"/></svg>`;
+function onlineBadgeTick(){
+  if (!peerReady) return;
+  if (!onlineBadge){ onlineBadge = document.createElement('div'); onlineBadge.id = 'onlineBadge'; document.body.appendChild(onlineBadge); }
+  const now = performance.now(), known = !!HUB.peer || (HUB.last > 0 && now - HUB.last < 10000);
+  const waiting = role === 'solo' && gameMode !== 'practice' && gameMode !== 'split' && !CR.active && withSlot(1, usingPhone) && lobbyWanted();
+  const n = known ? HUB.count : 0, key = (known ? n : '-') + (waiting ? 'W' : 'C');
+  if (onlineBadge.dataset.k === key) return;
+  onlineBadge.dataset.k = key;
+  onlineBadge.style.cssText = 'position:fixed;z-index:7;pointer-events:none;font-family:system-ui;font-weight:700;color:#3dff7a;text-shadow:0 1px 3px #000;white-space:nowrap;' +
+    (waiting ? 'left:50%;top:56px;transform:translateX(-50%);font-size:16px;background:#0b1a12cc;border:1px solid #3dff7a66;border-radius:999px;padding:4px 12px 4px 6px'
+             : 'left:10px;top:8px;font-size:14px;background:#0b1a12aa;border:1px solid #3dff7a44;border-radius:999px;padding:3px 10px 3px 4px');
+  onlineBadge.style.display = known ? '' : 'none';
+  onlineBadge.innerHTML = `${AVATAR_SVG(waiting ? 22 : 18)} ${n} ${n === 1 ? 'player' : 'players'} online`;
+}
+setInterval(onlineBadgeTick, 250);
 const lobbyText = () => ({probing:'looking for a real player…', claiming:'looking for a real player…', waiting:'waiting for a real player to join…', joining:'found a real player, joining…'})[LB.state] || 'looking for a real player…';
 
 // =====================================================================================
@@ -3281,7 +3346,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-16c (3 s between rounds)';
+const BUILD = 'build 2026-12-16d (players online counter)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
