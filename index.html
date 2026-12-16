@@ -1840,6 +1840,11 @@ function handleEvent(e){
     if (slot) withSlot(slot, () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'stat', s:e.s, p:e.p}); });
   }
   else if (e.k === 'rs'){ goreClear(); hlRoundEnd(); }
+  else if (e.k === 'rdy'){
+    // you just readied up: however you're holding the phone right now becomes the recenter point
+    const slot = gameMode === 'split' && role === 'solo' ? (e.f === 1 ? 2 : 1) : e.f === myIdx() ? 1 : 0;
+    if (slot) withSlot(slot, () => { if (usingPhone()){ phone.R0 = phone.R; if (phoneConn && phoneConn.open) phoneConn.send({t:'recal'}); } });
+  }
 
   else if (e.k === 'sp'){
     const col = new THREE.Color(e.c);
@@ -3162,7 +3167,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-15e (more forgiving round-start ghost)';
+const BUILD = 'build 2026-12-15f (readying up recenters your phone)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
