@@ -1505,6 +1505,7 @@ function setupPhone(c){
     c.send({t:'hand', left:curSlot > 2 ? !lefty : lefty, off:curSlot > 2});
     if (curSlot > 2){ pushMsg(`${nameOf(ownerSlot(curSlot))}'s second phone connected: dual wield!`); withSlot(ownerSlot(curSlot), () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'dual', on:true}); }); }
     if (pcFinger && curSlot === 1) c.send(pcFinger.joy ? {t:'fingerJoy', joy:pcFinger.joy, min:pcFinger.min, quiet:true} : {t:'fingerMap', map:pcFinger.map, min:pcFinger.min, quiet:true});
+    else if (curSlot === 1) c.send({t:'fingerJoy', joy:DEFAULT_FINGER.joy, min:DEFAULT_FINGER.min, quiet:true, dflt:true});   // not calibrated on this PC: the default (the phone keeps its own if it has one)
     if (document.getElementById('qr')) closeModal();          // the QR window isn't needed once the phone is in
     if (curSlot === 1 && !localStorage.getItem('saber.tutSeen')){ localStorage.setItem('saber.tutSeen', '1'); showTutorial(true); }   // first phone on this PC: show the tutorial video
     pushMsg('Phone saber connected. Hold it as shown on the phone, then tap Recenter.');
@@ -1615,6 +1616,8 @@ function mouseCtrl(){
 const ARM_REACH = {across:0.55, out:0.40, up:0.45, down:0.40, fwd:0.22};   // character's hand travel at full swing (m)
 // the finger-walking calibration is kept on the PC too, and handed to the phone whenever it connects
 let pcFinger = (() => { try { const f = JSON.parse(store.get('saber.fingermap') || 'null'); return f && ((f.map && Object.keys(f.map).length) || validJoy(f.joy)) ? f : null; } catch(_){ return null; } })();
+// the movement calibration everyone starts with until they calibrate their own (recorded by the developer)
+const DEFAULT_FINGER = {"joy":{"c":[-0.022,-0.098],"th":[1.249,1.344,1.429,1.504,1.571,1.571,1.768,2.034,2.356,2.678,2.944,3.142,3.142,-2.944,-2.678,-2.356,-2.034,-1.768,-1.571,-1.326,-0.983,-0.588,-0.245,0,0,0.067,0.142,0.227,0.322,0.427,0.54,0.661,0.785,0.91,1.03,1.144],"r":[0.107,0.104,0.101,0.098,0.095,0.112,0.142,0.171,0.201,0.231,0.26,0.29,0.29,0.297,0.305,0.313,0.32,0.328,0.336,0.296,0.256,0.217,0.177,0.138,0.14,0.138,0.135,0.132,0.129,0.126,0.123,0.121,0.118,0.115,0.112,0.109],"dead":0.07,"T":{"z":[0.72,0.68,0.61,0.58,0.56,0.58,0.6,0.64,0.64,0.57,0.49,0.42,0.4,0.45,0.51,0.58,0.59,0.49,0.35,0.26,0.25,0.32,0.44,0.53,0.6,0.53,0.39,0.3,0.29,0.37,0.5,0.59,0.76,0.62,0.61,0.57,0.57,0.59,0.67,0.74,0.82,0.77,0.76,0.77,0.79,0.8,0.82,0.85],"f":[0.83,0.73,0.66,0.64,0.65,0.67,0.77,0.87,0.6,0.6,0.54,0.49,0.5,0.59,0.62,0.64,0.55,0.39,0.29,0.25,0.26,0.35,0.54,0.64,0.48,0.36,0.28,0.24,0.25,0.35,0.55,0.63,0.58,0.49,0.45,0.42,0.47,0.56,0.62,0.66,0.6,0.57,0.57,0.59,0.62,0.68,0.81,0.93],"b":[0.06,0.06,0.06,0.06,0.06,0.06,0.09,0.11,0.11,0.11,0.09,0.09,0.11,0.14,0.18,0.24,0.2,0.15,0.11,0.11,0.12,0.17,0.24,0.31,0.17,0.23,0.17,0.16,0.17,0.26,0.34,0.43,0.5,0.09,0.29,0.36,0.37,0.39,0.49,0.59,0.63,0.4,0.35,0.44,0.63,0.66,0.71,0.74],"l":[0.09,0.18,0.18,0.33,0.46,0.57,0.68,0.77,0.12,0.16,0.18,0.29,0.39,0.49,0.62,0.73,0.03,0.06,0.14,0.23,0.33,0.44,0.57,0.71,0.01,0.09,0.12,0.23,0.31,0.46,0.61,0.73,0.37,0.06,0.17,0.34,0.44,0.54,0.69,0.8,0.57,0.24,0.17,0.32,0.63,0.71,0.8,0.86],"r":[0.5,0.44,0.35,0.28,0.23,0.21,0.17,0.13,0.5,0.41,0.31,0.23,0.2,0.19,0.2,0.21,0.51,0.39,0.28,0.2,0.17,0.2,0.22,0.27,0.48,0.45,0.34,0.26,0.24,0.28,0.33,0.39,0.7,0.41,0.48,0.48,0.45,0.45,0.5,0.56,0.8,0.66,0.59,0.6,0.67,0.68,0.71,0.72]}},"min":39};
 function savePcFinger(map, min, joy){ pcFinger = joy ? {joy, min} : {map, min}; store.set('saber.fingermap', JSON.stringify(pcFinger)); }
 let armCal = (() => { try { const a = JSON.parse(store.get('saber.armcal') || 'null'); return a && a.v === 1 ? a : null; } catch(_){ return null; } })();
 let armOn = store.get('saber.armon') !== '0', armStr = +(store.get('saber.armstr') || 100);
@@ -3217,7 +3220,7 @@ function crCancel(){
     store.set('saber.armon', armOn ? '1' : '0');
     if (s.pcFinger !== pcFinger){
       pcFinger = s.pcFinger; store.set('saber.fingermap', pcFinger ? JSON.stringify(pcFinger) : '');
-      withSlot(1, () => { if (phoneConn && phoneConn.open && pcFinger && pcFinger.joy) phoneConn.send({t:'fingerJoy', joy:pcFinger.joy, min:pcFinger.min, quiet:true}); });
+      withSlot(1, () => { const P = pcFinger && pcFinger.joy ? pcFinger : DEFAULT_FINGER; if (phoneConn && phoneConn.open) phoneConn.send({t:'fingerJoy', joy:P.joy, min:P.min, quiet:true}); });
     }
     withSlot(1, () => { phone.R0 = s.R0; });
   }
@@ -3479,7 +3482,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-16l (cancel calibration from the phone, keeps your old settings)';
+const BUILD = 'build 2026-12-16m (default movement calibration for everyone)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -4223,7 +4226,7 @@ function phoneMain(code){
         // from the PC's calibration room
         else if (d.t === 'setMove' && ['off','finger','motion','camera','both'].includes(d.mode)){ cal.moveMode = d.mode; saveCal(); showMoveBtn(); }
         else if (d.t === 'fjGrid') mover.sendGrid = !!d.on;
-        else if (d.t === 'fingerJoy'){ const J = validJoy(d.joy); if (J){ cal = sanitizeCal({...cal, fingerJoy:J, fingerMin:d.min}); saveCal(); if (!d.quiet) flash('Finger joystick calibration saved'); } }
+        else if (d.t === 'fingerJoy'){ const J = d.dflt && cal.fingerJoy ? null : validJoy(d.joy); if (J){ cal = sanitizeCal({...cal, fingerJoy:J, fingerMin:d.min}); saveCal(); if (!d.quiet) flash('Finger joystick calibration saved'); } }
         else if (d.t === 'fingerMap'){ cal = sanitizeCal({...cal, fingerMap:d.map, fingerMin:d.min, fingerUseMap:true}); saveCal(); if (!d.quiet) flash('Finger calibration saved'); }
       });
       pc.on('error', () => { if (!connected) stuck(STUCK2); });
