@@ -9,12 +9,12 @@
   #gl,#hud{position:fixed;inset:0;width:100%;height:100%}
   #hud{pointer-events:none}
 
-  #ui{position:fixed;top:8px;right:8px;display:flex;flex-direction:column;gap:6px;width:190px;z-index:5}
+  #ui{position:fixed;top:56px;right:8px;display:none;flex-direction:column;gap:6px;width:210px;z-index:5;background:#0b0f16ee;border:1px solid #2f3d52;border-radius:12px;padding:10px;box-shadow:0 6px 24px #000a}
   /* split screen: the side panel hides behind a Menu button so it doesn't cover player 2 */
-  #bMenu{display:none;position:fixed;top:8px;right:8px;z-index:6}
-  body.split #bMenu{display:block}
-  body.split #ui{display:none;top:44px}
-  body.split.menu #ui{display:flex}
+  /* everything on the PC sits behind the hamburger menu (top right) */
+  #bMenu{display:block;position:fixed;top:8px;right:8px;z-index:6;width:42px;height:42px;padding:0;font-size:24px;line-height:40px;background:#18202ccc;color:#dfe7f2;border:1px solid #2f3d52;border-radius:8px;cursor:pointer}
+  #bMenu:hover, body.menu #bMenu{background:#223047}
+  body.menu #ui{display:flex}
   #ui button{background:#18202ccc;color:#dfe7f2;border:1px solid #2f3d52;border-radius:6px;padding:7px;cursor:pointer;font:inherit}
   #ui button:hover{background:#223047}
   #ui label{font-size:12px;display:flex;flex-direction:column;gap:2px}
@@ -104,22 +104,22 @@
 <canvas id="gl"></canvas>
 <canvas id="hud"></canvas>
 <div id="status"></div>
-<button id="bMenu">Menu</button>
+<button id="bMenu" aria-label="Menu" title="Menu">☰</button>
 <div id="ui">
   <button id="bAI">Join public lobby</button>
-  <button id="bPractice">Practice room (dummies)</button>
   <button id="bHost">Invite a friend</button>
-  <button id="bJoin">Join with code</button>
+  <button id="bSplit">Local splitscreen</button>
+  <button id="bTut">Tutorial video</button>
+  <button id="bPractice" style="display:none">Practice room (dummies)</button>
+  <button id="bJoin" style="display:none">Join with code</button>
   <input id="pname" type="hidden">
   <button id="bPhone" style="display:none">Use phone as saber</button>
-  <button id="bSplit">Local splitscreen</button>
-  <button id="bCalib">Calibration room</button>
-  <button id="bTut">Tutorial video</button>
+  <button id="bCalib" style="display:none">Calibration room</button>
   <button id="bReset" style="display:none">Restart round (R)</button>
   <button id="bView" style="display:none">Toggle view (V)</button>
   <label>Game speed vs AI (lower = slow-mo; real players are always 1×) <input type="range" autocomplete="off" id="ts" min="0.1" max="1" step="0.05" value="1"><span id="tsv">1.00×</span></label>
   <label style="display:none">First-person field of view <input type="range" autocomplete="off" id="fov" min="60" max="125" step="5"><span id="fovv"></span></label>
-  <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="lefty"> Left-handed</label>
+  <label style="display:none"><input type="checkbox" autocomplete="off" id="lefty"> Left-handed</label>
   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="showIn" checked> Show phone inputs</label>
   <label style="display:none">AI reflexes <input type="range" autocomplete="off" id="aiSkill" min="0" max="1" step="0.1" value="0.5"></label>
   <label style="display:none">Sound volume <input type="range" autocomplete="off" id="vol" min="0" max="1" step="0.05"><span id="volv"></span></label>
@@ -2822,7 +2822,10 @@ function setName(slot, v){
   pushMsg(`${nameOf(slot)} joined${gameMode === 'split' ? (slot === 2 ? ' as player 2' : ' as player 1') : ''}.`);
 }
 
-document.getElementById('bMenu').onclick = () => document.body.classList.toggle('menu');
+document.getElementById('bMenu').onclick = e => { e.stopPropagation(); document.body.classList.toggle('menu'); };
+// the menu closes after you pick something, or click anywhere outside it
+document.getElementById('ui').addEventListener('click', e => { if (e.target.closest('button')) document.body.classList.remove('menu'); });
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#ui, #bMenu')) document.body.classList.remove('menu'); });
 setInterval(() => { const sp = gameMode === 'split' && role === 'solo'; if (document.body.classList.contains('split') !== sp){ document.body.classList.toggle('split', sp); document.body.classList.remove('menu'); } }, 300);
 // split screen: two players on one PC, each with their own phone and name
 document.getElementById('bSplit').onclick = () => {
@@ -3411,7 +3414,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-16i (before-round buttons stay up at least 2 s)';
+const BUILD = 'build 2026-12-16j (PC buttons behind a hamburger menu)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
