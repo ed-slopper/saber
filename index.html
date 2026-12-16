@@ -625,11 +625,11 @@ function kill(F, reason){
 // blade colour traits (loosely after the lore: red Sith aggression, blue Guardian defence, purple Windu's
 // attacking style, yellow Sentinel vigilance, green Consular patience and endurance)
 const TRAITS = {
-  '#ff3a3a': {name:'Power',  cut:1.3,   text:'your blade cuts through bodies 30% harder'},
-  '#3aa0ff': {name:'Guard',  grip:1.8,  text:'clashes knock your saber aside about half as much'},
-  '#b05cff': {name:'Clash',  clash:1.35, text:'you knock their saber aside 35% harder'},
-  '#ffd23a': {name:'Recall', recall:1,  text:'a dropped saber flies back to your other hand fast'},
-  '#3dff7a': {name:'Endure', tough:1.25, text:'enemy blades cut and burn into you more slowly'},
+  '#ff3a3a': {name:'Power',  cut:1.05,   text:'your blade cuts through bodies 5% harder'},
+  '#3aa0ff': {name:'Guard',  grip:1.05,  text:'clashes knock your saber aside 5% less'},
+  '#b05cff': {name:'Clash',  clash:1.05, text:'you knock their saber aside 5% harder'},
+  '#ffd23a': {name:'Recall', recall:1.05, text:'a dropped saber comes back to your other hand 5% sooner'},
+  '#3dff7a': {name:'Endure', tough:1.05, text:'enemy blades cut and burn into you 5% more slowly'},
 };
 const trait = F => (F && TRAITS[F.color]) || {};
 function dropSaber(F){
@@ -713,8 +713,8 @@ function updateSaber(F, c, dt){
   const {a, b} = s.free;
   const other = s.hand === 6 ? 9 : 6, oh = F.pts[other];
   const rc = trait(F).recall;   // yellow: the force pull comes sooner and faster
-  if (F.alive && oh.ctl && !s.second && gameTime - s.dropT > (rc ? 0.25 : 0.8)){
-    const to = sub(oh, a), dl = len(to), step = (rc ? 16 : 6)*dt;
+  if (F.alive && oh.ctl && !s.second && gameTime - s.dropT > 0.8/(rc || 1)){
+    const to = sub(oh, a), dl = len(to), step = 6*(rc || 1)*dt;
     if (dl < step + 0.01){
       if (F.saber2 && F.saber2 !== s && F.saber2.held && F.saber2.hand === other) withSaber(F, F.saber2, () => dropSaber(F));   // that hand was holding the second saber
       s.held = true; s.on = true; s.hand = other;
@@ -3380,7 +3380,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-16f (Skip button for public matches)';
+const BUILD = 'build 2026-12-16g (colour traits toned down to 5%)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
