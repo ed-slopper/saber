@@ -53,7 +53,7 @@
   #ptop button.big{order:-2;flex:1 1 40%;font-size:21px;font-weight:800;padding:16px 10px;background:#2a6dff}
   #ptop #pRestart.big{background:#3b4a63}
   /* mid-fight: nothing up top but the ignite button; before a round: no Restart; after a round: a huge red Restart */
-  #phone[data-ph=fight] #pRestart, #phone[data-ph=fight] #pCalRoom, #phone[data-ph=fight] #pMic, #phone[data-ph=fight] #pDual, #phone[data-ph=fight] #pDbl, #phone[data-ph=ready] #pRestart{display:none!important}
+  #phone[data-ph=fight] #pCalRoom, #phone[data-ph=fight] #pMic, #phone[data-ph=fight] #pDual, #phone[data-ph=fight] #pDbl{display:none!important}
   #phone[data-ph=over] #ptop #pRestart{flex:1 1 100%;font-size:34px;padding:30px 10px;background:#d62828;box-shadow:0 0 30px #d6282899}
   #ptop button.small{order:0;font-size:13px;padding:7px 10px}
   #pst{position:relative;z-index:2;font-size:13px;text-align:center;padding:2px 14px;pointer-events:none}
@@ -3179,7 +3179,8 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-15j (recenter back, phone matches PC version, QR comes back)';
+const BUILD = 'build 2026-12-15k (build label, ignite button below the buttons, small Restart mid-fight)';
+document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
@@ -3187,7 +3188,6 @@ function phoneMain(code){
     document.getElementById('pstats').style.display = 'none';
     document.getElementById('pGo').textContent = 'Connect as 2nd saber';
   }
-  document.body.insertAdjacentHTML('beforeend', `<div id="pbuild" style="position:fixed;right:6px;bottom:4px;font:11px system-ui;color:#55657d;pointer-events:none">${BUILD}</div>`);
   ['gl','hud','ui','status','help'].forEach(id => document.getElementById(id).style.display = 'none');
   document.getElementById('phone').style.display = 'flex';
   const st = document.getElementById('pst'), diag = document.getElementById('pdiag'), panel = document.getElementById('pcal');
@@ -3939,6 +3939,9 @@ function phoneMain(code){
   };
   document.getElementById('pCal').onclick = () => { recenterMove(); send({t:'cal'}); flash('Recentered'); };
   document.getElementById('pRestart').onclick = () => { send({t:'restart'}); flash('Restart'); };
+  { const ign = document.getElementById('pIgn'), top = document.getElementById('ptop');
+    const place = () => { const b = top.getBoundingClientRect().bottom; ign.style.top = Math.max(150, Math.round(b + 16)) + 'px'; };
+    setInterval(place, 250); addEventListener('resize', place); }
   document.getElementById('pCalRoom').onclick = () => { send({t:'calroom'}); flash('Calibration: follow the PC screen'); };
   // one big "Press to connect" over a blurred screen: a tap anywhere on it connects
   // (phones only give motion data and sound after a tap)
