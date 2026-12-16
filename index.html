@@ -70,7 +70,7 @@
   #phone[data-ph=fight] #pCalRoom, #phone[data-ph=fight] #pMic, #phone[data-ph=fight] #pDual, #phone[data-ph=fight] #pDbl{display:none!important}
   #phone #ptop #pCal{position:fixed;z-index:4;order:0;flex:none;width:96px;height:96px;padding:0!important;border-radius:50%!important;font-size:15px!important;font-weight:800;background:#2a6dffd9;box-shadow:0 0 18px #2a6dff88;transform:translate(-50%,-50%)}
   #phone:not(.on) #ptop #pCal{display:none}
-  #phone[data-ph=over] #ptop #pRestart{flex:1 1 100%;font-size:34px;padding:30px 10px;background:#d62828;box-shadow:0 0 30px #d6282899}
+  #phone[data-ph=over] #ptop #pRestart, #phone[data-ph=fight] #ptop #pRestart{flex:1 1 100%;font-size:34px;padding:30px 10px;background:#d62828;box-shadow:0 0 30px #d6282899}
   #ptop button.small{order:0;font-size:13px;padding:7px 10px}
   #pst{position:relative;z-index:2;font-size:13px;text-align:center;padding:2px 14px;pointer-events:none}
   #pdiag{position:relative;z-index:2;pointer-events:none}
@@ -3281,7 +3281,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-16a (ready up by holding the phone upright)';
+const BUILD = 'build 2026-12-16b (big red Restart while fighting too)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
