@@ -1300,7 +1300,9 @@ function readyStep(ctrls, dt, sabScale){
       const rdt = dt*((sabScale && sabScale[F.idx]) || 1);
       let ok;
       if (isAI(F.idx)) ok = true;
-      else ok = !!c && c.d && c.d.y > 0.7 && len(sub(c.h, guardH(c.lh))) < 0.3;   // forgiving: blade within about 45° of upright, hand roughly at the guard spot
+      // with a phone: just hold it upright (within about 30° of vertical in the real world), anywhere; readying then
+      // recenters on that pose, so the centre is always a truly vertical blade. Without one: the ghost spot.
+      else ok = !!c && (c.up !== undefined ? c.up > 0.87 : c.d && c.d.y > 0.7 && len(sub(c.h, guardH(c.lh))) < 0.3);
       F.rdyT = ok ? (F.rdyT || 0) + rdt : 0;
       F.rwait = (F.rwait || 0) + rdt;
       if (F.rdyT >= (isAI(F.idx) ? AI_READY : READY_HOLD)){ F.rdy = true; pushEv({k:'rdy', f:F.idx}); }
@@ -1552,6 +1554,7 @@ function localCtrl(){
   const out = {h:{x:r3(c.h.x), y:r3(c.h.y), z:r3(c.h.z)}, d:{x:r3(c.d.x), y:r3(c.d.y), z:r3(c.d.z)}, lh:lefty, cr};
   if (usingPhone()){ out.ig = phone.ig === 0 ? 0 : 1; out.db = phone.db ? 1 : 0; }
   if (usingPhone() && phone.sw) out.pw = r3(phonePower(phone.sw));
+  if (usingPhone() && phone.R) out.up = r3(phone.R.y.z);   // how upright the phone really is (1 = top straight up), whatever the recenter
   return out;
 }
 // vs AI: restart now. Online: both players have to ask (R key or the phone's Restart button)
@@ -3278,7 +3281,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-15z (3 s recenter countdown)';
+const BUILD = 'build 2026-12-16a (ready up by holding the phone upright)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
