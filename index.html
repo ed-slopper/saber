@@ -83,6 +83,8 @@
   #phone[data-ph=fight] #pCalRoom, #phone[data-ph=fight] #pMic, #phone[data-ph=fight] #pDual, #phone[data-ph=fight] #pDbl{display:none!important}
   #phone #ptop #pCal{position:fixed;z-index:4;order:0;flex:none;width:96px;height:96px;padding:0!important;border-radius:50%!important;font-size:15px!important;font-weight:800;background:#2a6dffd9;box-shadow:0 0 18px #2a6dff88;transform:translate(-50%,-50%)}
   #phone:not(.on) #ptop #pCal{display:none}
+  #phone[data-ph=cal] #ptop button, #phone[data-ph=cal] #pLefty, #phone[data-ph=cal] #pCols, #phone[data-ph=cal] #pSkip{display:none!important}
+  #phone[data-ph=cal] #ptop #pCalRoom{display:block!important;flex:1 1 100%;font-size:26px;font-weight:800;padding:22px 10px;background:#d62828;box-shadow:0 0 24px #d6282899}
   #phone[data-ph=over] #ptop #pRestart, #phone[data-ph=fight] #ptop #pRestart{flex:1 1 100%;font-size:34px;padding:30px 10px;background:#d62828;box-shadow:0 0 30px #d6282899}
   #ptop button.small{order:0;font-size:13px;padding:7px 10px}
   #pst{position:relative;z-index:2;font-size:13px;text-align:center;padding:2px 14px;pointer-events:none}
@@ -1531,7 +1533,7 @@ function setupPhone(c){
       else { leftyEl.checked = !!d.on; leftyEl.onchange(); }
     }
     else if (d.t === 'calroom'){   // the phone's Calibrate button: the calibration room on the PC
-      if (CR.active) crStop();
+      if (CR.active) crCancel();
       else if (role === 'solo' && gameMode !== 'split'){ if (!modal.hidden) closeModal(); crBegin({swing:true, walk:false}); }
       else pushMsg('Calibration is only available when you are not in a match.');
     }
@@ -2767,7 +2769,7 @@ function frame(now){
   // tell the phone whether to show its READY UP button
   if (frameNo % 15 === 0) for (const slot of [1, 2]) withSlot(slot, () => {
     if (!phoneConn || !phoneConn.open) return;
-    const ph = !S ? 'free' : S.over ? 'over' : S.rp ? 'ready' : (S.mode === 'duel' || S.mode === 'split') && !CR.active ? 'fight' : 'free';
+    const ph = CR.active && slot === 1 ? 'cal' : !S ? 'free' : S.over ? 'over' : S.rp ? 'ready' : (S.mode === 'duel' || S.mode === 'split') && !CR.active ? 'fight' : 'free';
     const wf = S && S.f[slot === 2 ? 1 : myIdx()], rc = ph === 'ready' && wf ? wf.rc || 0 : 0;
     const sk = slot === 1 && lobbyMatch && conn && conn.open ? 1 : 0;
     const st = JSON.stringify({show:false, ph, rc, sk});
@@ -3015,12 +3017,13 @@ function startCalibRoom(){
 function crSetSpeed(v){ timeScale = v; tsEl.value = v; tsv.textContent = v.toFixed(2) + '×'; }
 function crBegin(parts){
   closeModal(); sfxInit();
-  Object.assign(CR, {active:true, parts, prevSpeed:timeScale, prevMode:gameMode, armSamples:[], finger:{}, res:{}, ext:{}, cur:null});
+  // what you had before, so Cancel on the phone can put it all back
+  const snap = {armCal, armOn, pcFinger, R0:withSlot(1, () => phone.R0)};
+  Object.assign(CR, {active:true, parts, prevSpeed:timeScale, prevMode:gameMode, armSamples:[], finger:{}, res:{}, ext:{}, cur:null, snap});
   crSetSpeed(1);                      // full speed while calibrating, so walking to the boxes doesn't take ages
   gameMode = 'calib'; resetRound();
   crHud.style.display = '';
-  crHud.innerHTML = '<div id="crText"></div><div id="crArrow" style="display:none;width:130px;height:130px;margin:10px auto 2px;border:3px solid #5fffd0;border-radius:16px;background:#0b1a1acc;align-items:center;justify-content:center"><svg id="crArrowI" viewBox="-50 -50 100 100" width="104" height="104"><path d="M0,-40 L26,-6 L9,-6 L9,38 L-9,38 L-9,-6 L-26,-6 Z" fill="#5fffd0"/></svg><div id="crDot" style="display:none;width:34px;height:34px;border-radius:50%;background:#5fffd0"></div></div><button id="crStop" style="margin-top:8px;font-size:12px">Stop calibrating</button>';
-  document.getElementById('crStop').onclick = crStop;
+  crHud.innerHTML = '<div id="crText"></div><div id="crArrow" style="display:none;width:130px;height:130px;margin:10px auto 2px;border:3px solid #5fffd0;border-radius:16px;background:#0b1a1acc;align-items:center;justify-content:center"><svg id="crArrowI" viewBox="-50 -50 100 100" width="104" height="104"><path d="M0,-40 L26,-6 L9,-6 L9,38 L-9,38 L-9,-6 L-26,-6 Z" fill="#5fffd0"/></svg><div id="crDot" style="display:none;width:34px;height:34px;border-radius:50%;background:#5fffd0"></div></div><div style="font-size:12px;opacity:.7;margin-top:8px">Clicked it by mistake? Tap Cancel calibration on your phone.</div>';
   CR.lastHtml = '';
   fighters[1].pos = V(0, 0, -7); fighters[1].fwd = V(0, 0, 1);   // no trainer to copy any more: the ghost saber shows you
   if (parts.swing) crSwingStep(0); else crStartWalk();
@@ -3204,6 +3207,22 @@ setInterval(() => { if (walkAskOn && (modal.hidden || !document.getElementById('
 document.getElementById('bCalib').onclick = startCalibRoom;
 document.getElementById('bTut').onclick = () => showTutorial(false);
 glc.addEventListener('pointerdown', () => { if (REPLAY) stopReplay(); });
+// Cancel (the phone's button while calibrating): stop and put back the settings from before you started
+function crCancel(){
+  const s = CR.snap;
+  crStop();
+  if (s){
+    armCal = s.armCal; armOn = s.armOn;
+    if (armCal) store.set('saber.armcal', JSON.stringify(armCal)); else store.set('saber.armcal', '');
+    store.set('saber.armon', armOn ? '1' : '0');
+    if (s.pcFinger !== pcFinger){
+      pcFinger = s.pcFinger; store.set('saber.fingermap', pcFinger ? JSON.stringify(pcFinger) : '');
+      withSlot(1, () => { if (phoneConn && phoneConn.open && pcFinger && pcFinger.joy) phoneConn.send({t:'fingerJoy', joy:pcFinger.joy, min:pcFinger.min, quiet:true}); });
+    }
+    withSlot(1, () => { phone.R0 = s.R0; });
+  }
+  pushMsg('Calibration cancelled: your previous settings are back.');
+}
 function crStop(){ crAbort(); gameMode = CR.prevMode === 'practice' ? 'practice' : 'duel'; resetRound(); }
 
 // the phone is the only controller: if none has been connected for a while, bring the QR window back
@@ -3460,7 +3479,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-16k (movement: forward vs back from the whole camera picture; quicker calibration)';
+const BUILD = 'build 2026-12-16l (cancel calibration from the phone, keeps your old settings)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -4192,6 +4211,7 @@ function phoneMain(code){
         }
         else if (d.t === 'mstate'){
           if (d.ph) document.getElementById('phone').dataset.ph = d.ph;
+          document.getElementById('pCalRoom').textContent = d.ph === 'cal' ? '✕ Cancel calibration' : 'Calibrate';
           document.getElementById('pSkip').hidden = !d.sk;
           { const el = document.getElementById('prc'); el.hidden = !d.rc; if (d.rc) document.getElementById('prcN').textContent = d.rc; }
           const b = document.getElementById('pReady');
@@ -4251,7 +4271,7 @@ function phoneMain(code){
   const showLefty = () => { lBtn.classList.toggle('on', !!left); cols.classList.toggle('on', !!left); skipBtn.classList.toggle('on', !!left); lBtn.innerHTML = left ? 'Right-<br>handed' : 'Left-<br>handed'; };
   showLefty(); window.__showLefty = showLefty;
   lBtn.onclick = () => { left = !left; showLefty(); diag.innerHTML = holdDiagram(left); send({t:'lefty', on:left}); flash(left ? 'Left-handed' : 'Right-handed'); };
-  document.getElementById('pCalRoom').onclick = () => { send({t:'calroom'}); flash('Calibration: follow the PC screen'); };
+  document.getElementById('pCalRoom').onclick = () => { const cancel = document.getElementById('phone').dataset.ph === 'cal'; send({t:'calroom'}); flash(cancel ? 'Cancelled: previous settings kept' : 'Calibration: follow the PC screen'); };
   // one big "Press to connect" over a blurred screen: a tap anywhere on it connects
   // (phones only give motion data and sound after a tap)
   {
