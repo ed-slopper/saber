@@ -1265,7 +1265,7 @@ function readyStep(ctrls, dt, sabScale){
       const rdt = dt*((sabScale && sabScale[F.idx]) || 1);
       let ok;
       if (isAI(F.idx)) ok = true;
-      else ok = !!c && c.d && c.d.y > 0.9 && len(sub(c.h, guardH(c.lh))) < 0.13;   // blade within 25° of upright, hand near the guard spot
+      else ok = !!c && c.d && c.d.y > 0.7 && len(sub(c.h, guardH(c.lh))) < 0.3;   // forgiving: blade within about 45° of upright, hand roughly at the guard spot
       F.rdyT = ok ? (F.rdyT || 0) + rdt : 0;
       if (F.rdyT >= (isAI(F.idx) ? AI_READY : READY_HOLD)){ F.rdy = true; pushEv({k:'rdy', f:F.idx}); }
     }
@@ -3162,7 +3162,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-15d (green connecting button, reachable ghost poses, ghost shimmers when lined up)';
+const BUILD = 'build 2026-12-15e (more forgiving round-start ghost)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
