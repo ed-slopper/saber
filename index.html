@@ -45,7 +45,8 @@
   #prc{position:fixed;left:50%;top:42%;transform:translate(-50%,-50%);z-index:15;text-align:center;color:#fff;font-family:system-ui;background:#0b0f16ee;border:1px solid #2f3d52;border-radius:18px;padding:16px 22px;pointer-events:none;width:78%}
   #prc[hidden]{display:none}
   #pLefty{position:fixed;left:8px;top:150px;z-index:4;width:78px;padding:12px 4px;font:700 14px/1.2 system-ui;color:#cfd8e6;background:#1b2433;border:2px solid #3a4b63;border-radius:14px}
-  #pLefty.on{color:#fff;background:#2a6dff;border-color:#7fb0ff;box-shadow:0 0 14px #2a6dff88}
+  #pLefty.on{left:auto;right:8px}
+  #phone #ptop #pCal{display:none!important}   /* recentering happens by itself before each round */
   #phone:not(.on) #pLefty, #phone[data-ph=fight] #pLefty{display:none}
   #phone[data-ph=ready] #ptop #pCal{display:none!important}
   #pconnect button{font-size:30px!important;font-weight:800;padding:28px 40px!important;border-radius:22px!important;background:#2a6dff!important;box-shadow:0 0 40px #2a6dff99;color:#fff}
@@ -3218,7 +3219,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-15s (Left-handed button on the phone)';
+const BUILD = 'build 2026-12-15t (no Recenter button; Right-handed button on the right in left-handed mode)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -3990,7 +3991,7 @@ function phoneMain(code){
     };
     setInterval(place, 250); addEventListener('resize', place); }
   const lBtn = document.getElementById('pLefty');
-  const showLefty = () => { lBtn.classList.toggle('on', !!left); lBtn.innerHTML = left ? 'Left-<br>handed ✓' : 'Left-<br>handed'; };
+  const showLefty = () => { lBtn.classList.toggle('on', !!left); lBtn.innerHTML = left ? 'Right-<br>handed' : 'Left-<br>handed'; };
   showLefty(); window.__showLefty = showLefty;
   lBtn.onclick = () => { left = !left; showLefty(); diag.innerHTML = holdDiagram(left); send({t:'lefty', on:left}); flash(left ? 'Left-handed' : 'Right-handed'); };
   document.getElementById('pCalRoom').onclick = () => { send({t:'calroom'}); flash('Calibration: follow the PC screen'); };
