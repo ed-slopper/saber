@@ -1266,7 +1266,7 @@ const WIN_ROUNDS = 4;
 // Round start: everyone holds their saber straight up like the ghost saber (the Recenter pose) for half a second.
 // Once you're ready you stay ready; the round starts when every player is. The AI readies itself.
 const READY = {on:false};
-const READY_HOLD = 0.5, AI_READY = 0.7, READY_WAIT = 5, READY_COUNT = 5;
+const READY_HOLD = 0.5, AI_READY = 0.7, READY_WAIT = 2, READY_COUNT = 5;
 const guardH = lh => V(lh ? -0.12 : 0.12, 0.15, 0.22), GUARD_D = V(0, 1, 0);
 const isAI = i => role === 'solo' && gameMode === 'duel' && i === 1;
 function readyStep(ctrls, dt, sabScale){
@@ -3219,7 +3219,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-15t (no Recenter button; Right-handed button on the right in left-handed mode)';
+const BUILD = 'build 2026-12-15u (recenter countdown starts after 2 s)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
