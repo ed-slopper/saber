@@ -46,7 +46,11 @@ The public PeerJS broker is only used for the handshake. After that the two brow
 Your PC runs the physics and streams the result to your friend.
 
 ## Phone as the saber hilt
-Click **Use phone as saber** and scan the QR code. On the phone, tap *Connect & ignite*. Hold the phone upright like a hilt, side-on to your monitor. Its screen should face left if you use your right hand, or right if you tick **Left-handed**. Then tap *Recenter* on the phone, or press C. Both the PC and the phone show a diagram of this grip.
+The PC shows a QR code when it opens: scan it with your phone camera (on Wi‑Fi). On the phone, tap *Connect & ignite*. Hold the phone upright like a hilt, side-on to your monitor. Its screen should face left if you use your right hand, or right if you tick **Left-handed**. Then tap *Recenter* on the phone, or press C. Both the PC and the phone show a diagram of this grip.
+
+**Phone buttons:** the big **Recenter** and **Restart** buttons are at the top. Under them: **Calibrate** (starts the calibration room on the PC), **Double blade**, **Dual wield** and the mic.
+
+**PC screen:** one line at the top says what's happening (scan the QR code, waiting for a real player while you play the AI, or playing a real player). The old status and help text only shows with `?debug` added to the address. The mouse cursor stays visible.
 
 **Thumb pad:** once connected, the phone shows a pad at middle-right (middle-left when left-handed). Rest your thumb on it and slide to move your hand, which is the saber's pivot. It works like a joystick: left/right moves your hand left/right and up/down moves it up/down, whichever way the phone is held. Two other direction modes are in Calibrate. Double-tap the pad to recenter. Tap **Calibrate** on the phone to tune thumb travel, how far the hand reaches in each direction (left reaches farthest by default, and the body twists to reach across), direction, deadzone, curve, smoothing and more. **Copy calibration** (on the phone, or in the PC's phone window) gives you text you can paste back in, or send to Claude to set better defaults.
 

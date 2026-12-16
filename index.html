@@ -8,7 +8,7 @@
   html,body{margin:0;height:100%;background:#05070b;color:#cfd6e0;font:14px system-ui,sans-serif;overflow:hidden;touch-action:none}
   #gl,#hud{position:fixed;inset:0;width:100%;height:100%}
   #hud{pointer-events:none}
-  #gl{cursor:none}
+
   #ui{position:fixed;top:8px;right:8px;display:flex;flex-direction:column;gap:6px;width:190px;z-index:5}
   /* split screen: the side panel hides behind a Menu button so it doesn't cover player 2 */
   #bMenu{display:none;position:fixed;top:8px;right:8px;z-index:6}
@@ -18,6 +18,7 @@
   #ui button{background:#18202ccc;color:#dfe7f2;border:1px solid #2f3d52;border-radius:6px;padding:7px;cursor:pointer;font:inherit}
   #ui button:hover{background:#223047}
   #ui label{font-size:12px;display:flex;flex-direction:column;gap:2px}
+  body:not(.debug) #status, body:not(.debug) #help{display:none!important}
   #status{position:fixed;top:8px;left:10px;font-size:13px;white-space:pre;line-height:1.4;pointer-events:none;text-shadow:0 0 4px #000}
   #help{position:fixed;bottom:6px;left:10px;font-size:12px;opacity:.65;pointer-events:none}
   #modal{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;z-index:10}
@@ -41,10 +42,14 @@
   #pIgn{display:none;position:absolute;left:50%;top:150px;transform:translateX(-50%);z-index:3;width:92px;height:92px;border-radius:50%!important;padding:0!important;font-size:38px!important;line-height:1;border:4px solid #1a1d22!important;background:radial-gradient(circle at 40% 35%,#ff8a7a,#d01818 55%,#6a0606)!important;box-shadow:0 0 26px #ff3030cc,inset 0 -4px 8px #0008;color:#fff8!important}
   #pIgn.off{background:radial-gradient(circle at 40% 35%,#8a8f98,#4a4f58 55%,#23262b)!important;box-shadow:inset 0 -4px 8px #0008,0 2px 6px #0008;color:#fff5!important}
   #phone.on #pIgn{display:block}
-  body.replaying #status, body.replaying #help, body.replaying #crQuick{display:none!important}
+  body.replaying #status, body.replaying #help{display:none!important}
   #ptop{position:relative;z-index:2;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:10px 6px 4px}
   #phone button{font-size:16px;padding:10px 14px;border-radius:10px;border:0;background:#2a6dff;color:#fff}
   #phone button.alt{background:#223047}
+  #ptop #pReady{order:-3;flex:1 1 100%;font-size:20px;font-weight:800;padding:14px}
+  #ptop button.big{order:-2;flex:1 1 40%;font-size:21px;font-weight:800;padding:16px 10px;background:#2a6dff}
+  #ptop #pRestart.big{background:#3b4a63}
+  #ptop button.small{order:0;font-size:13px;padding:7px 10px}
   #pst{position:relative;z-index:2;font-size:13px;text-align:center;padding:2px 14px;pointer-events:none}
   #pdiag{position:relative;z-index:2;pointer-events:none}
   #pcal{position:absolute;inset:0;z-index:5;background:#0b0f16f2;overflow-y:auto;padding:12px 16px 40px;font-size:14px}
@@ -91,7 +96,7 @@
   <div class="hilt"></div>
   <button id="pIgn" aria-label="Ignite or retract the blade">⏻</button>
   <canvas id="pad"></canvas>
-  <div id="ptop"><input id="pName" maxlength="16" autocomplete="off" placeholder="Type your name" style="font-size:17px;padding:10px;border-radius:10px;border:0;width:62%"><button id="pGo">Connect &amp; ignite</button><button id="pReady" style="display:none;background:#1f9d55">READY UP</button><button id="pDual" class="alt" style="display:none">Dual wield</button><button id="pDbl" class="alt" style="display:none">Double blade</button><button id="pMic" class="alt" style="display:none">🎤 Mic on</button><button id="pRestart" class="alt">Restart</button><button id="pCal" class="alt">Recenter</button><button id="pSet" class="alt">Calibrate</button><button id="pMove" class="alt">Move: off</button></div>
+  <div id="ptop"><input id="pName" maxlength="16" autocomplete="off" placeholder="Type your name" style="font-size:17px;padding:10px;border-radius:10px;border:0;width:62%"><button id="pGo">Connect &amp; ignite</button><button id="pReady" style="display:none;background:#1f9d55">READY UP</button><button id="pDual" class="alt small" style="display:none">Dual wield</button><button id="pDbl" class="alt small" style="display:none">Double blade</button><button id="pMic" class="alt small" style="display:none">🎤 Mic on</button><button id="pCal" class="big">Recenter</button><button id="pRestart" class="big">Restart</button><button id="pCalRoom" class="alt small" style="display:none">Calibrate</button><button id="pSet" class="alt">Settings</button><button id="pMove" class="alt">Move: off</button></div>
   <div id="pmicnote" hidden style="position:relative;z-index:2;font-size:13px;margin:4px 14px;padding:8px;border-radius:8px;background:#3a1f1f;border:1px solid #8a3a3a;text-align:left"></div>
   <div id="pstats"></div>
   <div id="ptip"><b>Use Wi‑Fi</b> (or a very strong cell signal): a weak connection makes your saber lag.</div>
@@ -1334,6 +1339,11 @@ function setupPhone(c){
     }
     else if (d.t === 'cal') recenterPhone(true);
     else if (d.t === 'restart'){ if (CR.active) crStop(); else restart(); }
+    else if (d.t === 'calroom'){   // the phone's Calibrate button: the calibration room on the PC
+      if (CR.active) crStop();
+      else if (role === 'solo' && gameMode !== 'split'){ if (!modal.hidden) closeModal(); crBegin({swing:true, walk:true}); }
+      else pushMsg('Calibration is only available when you are not in a match.');
+    }
     else if (d.t === 'ready') pressReady(ownerSlot(curSlot));
     else if (d.t === 'pname'){ const n = cleanName(d.n); if (n && curSlot <= 2) setName(curSlot, n); }
     else if (d.t === 'phonecal'){
@@ -2061,7 +2071,7 @@ function drawHud(S, meArg, x0 = 0, part = 0){
   } finally { c.restore(); }
 }
 // ---- corner panel: what the phone is sending right now -----------------------------------
-let showInputs = store.get('saber.inputs') !== '0';
+let showInputs = store.get('saber.inputs') === '1';
 // voice levels for the panel: your phone mic and the other player's voice. Read from the connection's own
 // stats (incoming audio level), which works without the page ever being clicked and for network audio
 // (Web Audio would need a click first, and Chrome feeds it silence for a remote stream).
@@ -2181,10 +2191,11 @@ function hudBody(c, S, me, Wd, Hd, part){
   c.textAlign = 'center';
   if (!S){ c.fillStyle = '#cfd6e0'; c.font = '20px system-ui'; c.fillText('Waiting for host...', Wd/2, Hd/2); return; }
   if (part){ c.font = 'bold 18px system-ui'; c.fillStyle = me === 0 ? '#6cb6ff' : '#ff7a7a'; c.fillText(`${S.f[me].n}`, Wd/2, 44); }
-  if (!withSlot(part === 2 ? 2 : 1, usingPhone) && !CR.active){ c.fillStyle = '#ffd24a'; c.font = 'bold 16px system-ui'; c.fillText(part ? 'Connect this player\'s phone (Split screen window)' : 'Connect your phone to play: Use phone as saber', Wd/2, part ? 66 : 44); }
+  if (!withSlot(part === 2 ? 2 : 1, usingPhone) && !CR.active){ c.fillStyle = '#ffd24a'; c.font = 'bold 16px system-ui'; c.fillText(part ? 'Connect this player\'s phone (Split screen window)' : 'Scan the QR code with your phone to play', Wd/2, part ? 66 : 44); }
   c.fillStyle = '#8fb6ff'; c.font = '13px system-ui';
   const left = S.mode === 'practice' ? `   ·   dummies standing: ${S.f.slice(1).filter(f => f.al).length}/${S.f.length-1}` : '';
-  c.fillText(`SPEED ${S.ts.toFixed(2)}×${left}`, Wd/2, 20);
+  if (document.body.classList.contains('debug')) c.fillText(`SPEED ${S.ts.toFixed(2)}×${left}`, Wd/2, 20);
+  else if (left) c.fillText(left.replace(/^[\s·]+/, ''), Wd/2, 20);
   const now = performance.now();
   c.font = '15px system-ui';
   messages.forEach((m, k) => {
@@ -2209,11 +2220,10 @@ function hudBody(c, S, me, Wd, Hd, part){
   // online: a clear banner, the score, and the ready-up message
   if (S.online){
     c.font = 'bold 15px system-ui'; c.fillStyle = '#5dff9b';
-    c.fillText(`ONLINE · VS A REAL PLAYER · you are ${me === 0 ? 'BLUE' : 'RED'}`, Wd/2, 66);
-  } else if (role === 'solo' && S.mode !== 'practice' && S.mode !== 'split' && !CR.active){
-    c.font = '14px system-ui'; c.fillStyle = '#9fb2cc';
-    c.fillText(`Public lobby: ${lobbyText()} You're playing the AI until someone joins.`, Wd/2, 66);
-    if (!calibrated()){ c.fillStyle = '#ffd24a'; c.fillText('Tip: calibrate (the yellow Calibrate button) for better control.', Wd/2, 84); }
+    c.fillText(`Playing a real player · you are ${me === 0 ? 'BLUE' : 'RED'}`, Wd/2, 44);
+  } else if (role === 'solo' && S.mode !== 'practice' && S.mode !== 'split' && !CR.active && usingPhone()){
+    c.font = '15px system-ui'; c.fillStyle = '#9fb2cc';
+    c.fillText(LB.state === 'joining' ? 'Found a real player, joining…' : 'Waiting for a real player · playing the AI meanwhile', Wd/2, 44);
   }
   if (mt){
     if (mt.ph === 'warmup' && !S.over){
@@ -2397,6 +2407,7 @@ addEventListener('keydown', e => {
 // Main loop
 // =====================================================================================
 let lastT = performance.now(), frameNo = 0;
+if (/[?&]debug\b/.test(location.search)) document.body.classList.add('debug');
 const stEl = document.getElementById('status');
 function frame(now){
   const rdt = Math.min(0.05, (now - lastT)/1000); lastT = now; frameNo++;
@@ -2512,7 +2523,7 @@ document.getElementById('bSplit').onclick = () => {
 };
 document.getElementById('bAI').onclick = () => {
   leaveOnline(); gameMode = 'duel'; resetRound();
-  pushMsg('Public lobby: looking for a real player. You play the AI until someone joins.');
+
 };
 document.getElementById('bPractice').onclick = () => { leaveOnline(); gameMode = 'practice'; resetRound(); };
 document.getElementById('bHost').onclick = () => {
@@ -2533,13 +2544,13 @@ document.getElementById('bJoin').onclick = () => {
 document.getElementById('bPhone').onclick = () => {
   if (!peerReady){ openModal('<p>Still connecting… try again in a second.</p>'); return; }
   const link = baseUrl() + '#phone=' + myCode;
-  openModal(`<h3>Phone as saber hilt</h3>
-    <p style="background:#1f3a2a;border:1px solid #2f7a4a;border-radius:8px;padding:8px;font-size:14px"><b>Tip:</b> put your phone on <b>Wi‑Fi</b> (or a very strong cell signal). A weak connection makes your saber lag and stutter.</p>
-    <p>Scan with your phone camera, or open this link on the phone:</p>
-    <div id="qr">${qrSvg(link)}</div><input readonly value="${link}" onclick="this.select()">
+  openModal(`<h3>Scan to use your phone as the controller</h3>
+    <div id="qr">${qrSvg(link)}</div>
+    <p style="font-size:15px">📶 Put your phone on <b>Wi‑Fi</b> (or a strong signal)</p>
     ${!isHttps() ? '<p class="warn">Phones (iPhone especially) only share motion data with <b>https://</b> pages. Host this file first (see README) and open it from there.</p>' : ''}
+    <details style="text-align:left;font-size:13px;margin-top:10px;opacity:.85"><summary style="cursor:pointer">More</summary>
+    <p style="font-size:12px">Or open this link on the phone: <input readonly value="${link}" onclick="this.select()"></p>
     ${holdDiagram(lefty)}
-    <p style="font-size:12px;opacity:.8">Hold the phone upright like a hilt, side-on to your monitor with its screen facing ${lefty ? 'right' : 'left'}, then tap <b>Recenter</b> (or press C). Rest your thumb on the pad to move your hand. Tune it with <b>Calibrate</b> on the phone. Keep using WASD to move.</p>
     <div style="border-top:1px solid #2f3d52;margin-top:12px;padding-top:8px;text-align:left;font-size:13px">
       <button id="mCalib" style="margin:0 0 8px">Open the calibration room</button> <span style="opacity:.75">copy a trainer's swings, then walk to boxes: sets everything up in one go</span><br>
       <b>Arm range</b> <span style="opacity:.75">${armCal ? `calibrated (left ${deg(armCal.left)}°, right ${deg(armCal.right)}°, up ${deg(armCal.up)}°, down ${deg(armCal.down)}°)` : 'not calibrated yet'}</span><br>
@@ -2547,7 +2558,8 @@ document.getElementById('bPhone').onclick = () => {
       <label>Strength <input type="range" id="mArmStr" min="0" max="200" step="5" value="${armStr}" style="width:140px;vertical-align:middle"> <span id="mArmStrV">${armStr}%</span></label><br>
       <button id="mArmCal">Calibrate arm range</button>
     </div>
-    <button id="mCopyCal">Copy calibration (phone + game settings)</button><div id="mCopyMsg" style="font-size:12px;opacity:.8;margin-top:4px"></div><textarea id="mCopyTxt" style="position:absolute;left:-9999px"></textarea>`);
+    <button id="mCopyCal">Copy calibration (phone + game settings)</button><div id="mCopyMsg" style="font-size:12px;opacity:.8;margin-top:4px"></div><textarea id="mCopyTxt" style="position:absolute;left:-9999px"></textarea>
+    </details>`);
   document.getElementById('mArmOn').onchange = e => { armOn = e.target.checked; store.set('saber.armon', armOn ? '1' : '0'); };
   document.getElementById('mArmStr').oninput = e => { armStr = +e.target.value; document.getElementById('mArmStrV').textContent = armStr + '%'; store.set('saber.armstr', armStr); };
   document.getElementById('mArmCal').onclick = startArmCal;
@@ -2809,19 +2821,13 @@ document.getElementById('bCalib').onclick = startCalibRoom;
 document.getElementById('bTut').onclick = () => showTutorial(false);
 glc.addEventListener('pointerdown', () => { if (REPLAY) stopReplay(); });
 function crStop(){ crAbort(); gameMode = CR.prevMode === 'practice' ? 'practice' : 'duel'; resetRound(); }
-// big Calibrate button that shows once your phone is connected
-const crQuick = document.createElement('button');
-crQuick.textContent = 'Calibrate'; crQuick.id = 'crQuick';
-crQuick.style.cssText = 'position:fixed;left:50%;bottom:56px;transform:translateX(-50%);z-index:5;font-size:20px;font-weight:800;padding:12px 34px;border-radius:12px;background:#ffd24a;color:#111;border:0;cursor:pointer;box-shadow:0 4px 18px #0008;display:none';
-crQuick.onclick = () => { crQuick.blur(); crBegin({swing:true, walk:true}); };
-document.body.appendChild(crQuick);
+
 // the phone is the only controller: if none has been connected for a while, bring the QR window back
 let noPhoneSince = performance.now();
 setInterval(() => {
   if (phoneConn || gameMode === 'split' || CR.active){ noPhoneSince = performance.now(); return; }
   if (peerReady && modal.hidden && !REPLAY && performance.now() - noPhoneSince > 8000){ noPhoneSince = performance.now(); document.getElementById('bPhone').click(); }
 }, 1000);
-setInterval(() => { crQuick.style.display = usingPhone() && !(armCal && pcFinger) && role === 'solo' && gameMode !== 'split' && !CR.active && modal.hidden ? '' : 'none'; }, 300);
 document.getElementById('bReset').onclick = restart;
 document.getElementById('bView').onclick = () => { view = view === 'fp' ? 'tp' : 'fp'; };
 const fovEl = document.getElementById('fov'), fovv = document.getElementById('fovv'), leftyEl = document.getElementById('lefty');
@@ -3018,7 +3024,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-14y (blades lodge in the body)';
+const BUILD = 'build 2026-12-15a (simpler start: QR pop-up, phone buttons, one status line)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
@@ -3623,7 +3629,7 @@ function phoneMain(code){
     // voice chat: the mic streams to your PC, which passes it on to the other player
     let micStream = null, micCall = null, micOn = true;
     const micBtn = document.getElementById('pMic');
-    var showMic = () => { micBtn.style.display = ''; micBtn.textContent = !micStream ? '🎤 Tap to turn on mic' : micOn ? '🎤 Mic on' : '🔇 Muted'; micBtn.style.background = micStream && micOn ? '#1f9d55' : ''; };
+    var showMic = () => { micBtn.style.display = ''; micBtn.textContent = !micStream ? '🎤 Mic' : micOn ? '🎤 Mic on' : '🔇 Muted'; micBtn.style.background = micStream && micOn ? '#1f9d55' : ''; };
     const micHelp = e => {
       const n = e && e.name, ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
       const how = ios ? 'On iPhone: tap "aA" in the address bar > Website Settings > Microphone > Allow (or Settings > Safari > Microphone), then reload this page.'
@@ -3721,6 +3727,7 @@ function phoneMain(code){
         document.getElementById('pGo').style.display = 'none';
         if (mySlot <= 2) document.getElementById('pDual').style.display = '';
         document.getElementById('pDbl').style.display = '';
+        document.getElementById('pCalRoom').style.display = '';
         if (mySlot <= 2) showMic();   // the mic starts when you tap it (phones only allow it from a tap)
         diag.style.display = 'none';
       });
@@ -3760,6 +3767,7 @@ function phoneMain(code){
   };
   document.getElementById('pCal').onclick = () => { recenterMove(); send({t:'cal'}); flash('Recentered'); };
   document.getElementById('pRestart').onclick = () => { send({t:'restart'}); flash('Restart'); };
+  document.getElementById('pCalRoom').onclick = () => { send({t:'calroom'}); flash('Calibration: follow the PC screen'); };
   document.getElementById('pReady').onclick = () => { send({t:'ready'}); };
   // the big ignition button: blade on / off. And the double-bladed saber (two blades from one long hilt).
   var bladeOn = true, dblBlade = store.get('saber.dbl') === '1';
