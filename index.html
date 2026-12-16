@@ -2957,8 +2957,13 @@ function crFinish(){
   }
   const back = CR.prevMode === 'practice' ? 'practice' : 'duel';
   crAbort(); gameMode = back; resetRound();
-  openModal(`<h3>Calibration done</h3>${armMsg}${fingerMsg}<button id="crAgain">Again</button>`);
-  document.getElementById('crAgain').onclick = startCalibRoom;
+  // a quick "done" that closes by itself (a bit longer if there's a warning to read)
+  const warn = /class="warn"/.test(armMsg + fingerMsg);
+  openModal(warn ? `<h3>Calibration done</h3>${armMsg}${fingerMsg}` : `<h3 style="font-size:30px;color:#5dff9b;margin:10px 0">✓ Calibration done</h3>`);
+  sfxChime();
+  const box = mbox;
+  const mark = box.innerHTML;
+  setTimeout(() => { if (!modal.hidden && box.innerHTML === mark) closeModal(); }, warn ? 4000 : 1200);
 }
 document.getElementById('bCalib').onclick = startCalibRoom;
 document.getElementById('bTut').onclick = () => showTutorial(false);
@@ -3167,7 +3172,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-15f (readying up recenters your phone)';
+const BUILD = 'build 2026-12-15g (calibration done closes by itself)';
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
