@@ -1207,9 +1207,15 @@ function setCol(slot, c){
 const nameOf = slot => cleanName((() => { try { return localStorage.getItem(slot === 2 ? 'saber.name2' : 'saber.name'); } catch(_){ return ''; } })()) || (slot === 2 ? 'Player 2' : 'Player 1');
 let pendingJoin = null, netStatus = 'connecting...';
 
+// This PC keeps the same game code from visit to visit, so a phone that joined once can just reconnect.
+// (Right after a reload the broker may still hold the old id for a moment: retry it a few times; a second
+// tab on the same PC gets a fresh code instead.)
+let codeTries = 0;
 function initPeer(){
   if (typeof Peer === 'undefined'){ netStatus = 'offline (PeerJS failed to load) — AI only'; return; }
-  myCode = randCode(5);
+  const kept = (store.get('saber.pccode') || '').toUpperCase();
+  myCode = /^[A-Z0-9]{5}$/.test(kept) && codeTries < 5 ? kept : randCode(5);
+  if (!kept) store.set('saber.pccode', myCode);
   peer = new Peer('lsduel-' + myCode, PEERCFG);
   peer.on('open', () => { peerReady = true; netStatus = 'online · your code: ' + myCode; if (pendingJoin){ const j = pendingJoin; pendingJoin = null; joinGame(j); }
     if (!phoneConn && modal.hidden) document.getElementById('bPhone').click(); });   // the phone is the controller: show its QR code right away
@@ -1237,7 +1243,7 @@ function initPeer(){
     } else if (kind === 'duel') acceptGuest(c); else c.close();
   });
   peer.on('error', e => {
-    if (e.type === 'unavailable-id'){ peer.destroy(); initPeer(); return; }
+    if (e.type === 'unavailable-id'){ peer.destroy(); codeTries++; setTimeout(initPeer, codeTries < 5 ? 1500 : 0); return; }
     if (e.type === 'peer-unavailable' && String(e.message).includes(HUB_ID)){ HUB.link = null; hubBecome(); return; }   // no hub yet: be it
     const lm = e.type === 'peer-unavailable' && String(e.message).match(/lsduel-lobby-.*-(\d+)/);
     if (lm){ if (LB.state === 'probing' && +lm[1] === LB.slot){ LB.probe = null; lobbyClaim(LB.slot); } return; }   // nobody on that spot: wait there
@@ -3521,7 +3527,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-16o (Elo on your phone, ranked matchmaking, ranked bots)';
+const BUILD = 'build 2026-12-16p (PC keeps its code; phone goes back to the last PC)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -4523,7 +4529,12 @@ function triY(v, a, b, c, px, pz){
   if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) return null;
   return l1*v[a+1] + l2*v[b+1] + l3*v[c+1];
 }
-if (hash.get('phone')) phoneMain(hash.get('phone').toUpperCase());
+// a phone that has joined a PC before: opening the plain site goes straight back to that PC's phone page
+{ let last = null; try { last = JSON.parse(localStorage.getItem('saber.lastpc') || 'null'); } catch(_){}
+  if (!hash.get('phone') && !hash.get('join') && !hash.get('pc') && last && /^[A-Z0-9]{5}$/.test(last.c) && matchMedia('(pointer:coarse)').matches && !matchMedia('(pointer:fine)').matches){
+    hash.set('phone', last.c); if (last.p) hash.set('p', last.p); history.replaceState(null, '', location.pathname + location.search + '#' + hash.toString());
+  } }
+if (hash.get('phone')){ try { localStorage.setItem('saber.lastpc', JSON.stringify({c:hash.get('phone').toUpperCase(), p:hash.get('p') || ''})); } catch(_){} phoneMain(hash.get('phone').toUpperCase()); }
 else {
   resize(); resetRound(); initPeer(); loadArena();
   if (hash.get('join')) joinGame(hash.get('join'));
