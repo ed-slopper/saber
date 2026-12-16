@@ -50,7 +50,8 @@
   #pCols.on{left:auto;right:22px}
   #phone #pCols button{width:50px;height:50px;padding:0;border-radius:50%;border:3px solid #0009;box-shadow:0 0 10px #0008}
   #phone #pCols button.sel{border-color:#fff;transform:scale(1.12)}
-  #phone:not(.on) #pCols, #phone[data-ph=fight] #pCols{display:none}
+  #pCols{display:none!important}
+  #phone.on[data-ph=ready] #pCols, #phone.on[data-ph=over] #pCols{display:flex!important}   /* only between rounds */
   #phone #ptop #pCal{display:none!important}   /* recentering happens by itself before each round */
   #phone:not(.on) #pLefty, #phone[data-ph=fight] #pLefty{display:none}
   #phone[data-ph=ready] #ptop #pCal{display:none!important}
@@ -3277,7 +3278,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-15w (how-to-walk picture when you stand still)';
+const BUILD = 'build 2026-12-15x (colours only between rounds)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
