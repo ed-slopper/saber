@@ -1,0 +1,1 @@
+const h=require('./hold.js');module.exports=async(p,o)=>{process.env.K='right';await h(p,o);await p.evaluate(()=>{resetRound();fighters[0].rwait=2.6;step=()=>{}});const k=await p.evaluate(()=>frameNo);await p.waitForFunction(k=>frameNo>k+2,k,{polling:50});await p.screenshot({path:o+'count.png'})};

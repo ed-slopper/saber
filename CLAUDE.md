@@ -1,0 +1,37 @@
+# Saber Duel: notes for Claude
+
+Browser lightsaber-style duel. The PC (or TV) shows the game, the phone is the saber. No build step: `index.html` + `film.js` (renderer, set) + `duelists.js` (the two fighters). `README.md` explains every feature.
+
+## Where things are
+- **Work branch:** `claude/eloquent-heisenberg-y7bvig`. The new game lives at its root.
+- **`main` is the live site** (GitHub Pages; takes about a minute to update):
+  - `/saber/` = the OLD game (root of `main`). Leave it alone unless the owner asks.
+  - `/saber/new/` = the NEW game = `new/` on `main`.
+  - `/saber/swing.html` = tiny swing test page, "version three".
+- **To publish the new game:** commit on the work branch, then copy the changed files (`index.html`, `film.js`, `duelists.js`, `art/...`) into `new/` on `main` and push. Use a temporary `git worktree` for `main`. Never merge the work branch into `main`: it would replace the old game and put the video files on the site.
+- Raise the `build 2026-..x` letter in `index.html` with every published change; it shows in the bottom left corner, so the owner can tell whether they have the newest one.
+- The new page has its own online lobby (`v2`), so old and new players never meet.
+
+## What the owner decided (don't undo)
+- **Hand tracking is "version three". Do not change how the hand moves** (`WAVE`, `imuStep`, `waveTrack`) unless asked. Longer left reach was tried and was "much worse"; a switch for it was also rejected.
+- Motion only: no thumb and no camera needed to move.
+- The phone is held upright with its **screen facing left** (right for left-handers). The tracking assumes this, and it has to stay obvious on the PC and the phone.
+- First-person view is 110 degrees, with a slider in the menu. A narrower "film" view was too hard to see with.
+- Look: Empire Strikes Back style lighting, but original characters, arena and names. No Star Wars characters or names.
+- Menus: full-bleed art, Italiana titles, Jost text, one white pill button, few words. The owner called an earlier busy design horrible.
+- The owner prefers plain language, links and small pictures.
+
+## Testing
+- Real test: open the live page on the PC and scan the code with the phone. Phones only share motion data on https pages, so a page on localhost can't be tested with a phone.
+- `tools/shot.js` opens the game in headless Chromium: `node tools/shot.js <output prefix> <script>` (needs `npm i playwright` and `npx playwright install chromium`; `SIZE=960x540` sets the window). Example, with `K=right`: `node tools/shot.js out_ tools/checks/hold.js` simulates a connected phone. Some older scripts in `tools/checks` had cloud paths or need small updates.
+- Not yet confirmed by a person: online matches between two homes, split screen with two phones, dual wield, voice chat in the new version.
+
+## Promo video
+- Finished: `marketing/saber-duel-1080.mp4` (post this) and `saber-duel-small.mp4`.
+- Source in `marketing/src`: `edit.py` builds the 720 frames (30 s, 24 fps, 120 bpm) from `footage/`; run it as `python edit.py 0 1` (numpy, scipy, pillow), run `python music.py` for `music.wav`, then join with ffmpeg (`-framerate 24 -i o/%04d.jpg -i music.wav -af volume=-2.2dB`). Changing words or order only needs `edit.py`.
+- `room.py`, `shots.py`, `people.py` render the rooms and people (Blender `bpy`, slow). `cap.js`, `capd.js`, `find.js` capture game footage and still expect the old cloud folder layout.
+- Map data: Natural Earth (public domain). Music is original.
+
+## Ideas not done
+- Better AI blocking at high difficulty.
+- A 15 second cut of the video.

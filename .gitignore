@@ -7,3 +7,9 @@ arena-model/metalnessMap1.png
 arena-model/normalMap1.png
 
 __pycache__/
+
+# promo video: rebuilt files
+marketing/src/o/
+marketing/src/earth.npz
+marketing/src/*.wav
+node_modules/
