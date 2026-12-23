@@ -7,144 +7,153 @@
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="art/icon.png"><link rel="apple-touch-icon" href="art/icon.png">
 <title>Saber Duel</title>
 <style>
-  html,body{margin:0;height:100%;background:#05070b;color:#cfd6e0;font:14px system-ui,sans-serif;overflow:hidden;touch-action:none}
+  @font-face{font-family:Italiana;src:url(art/fonts/italiana.woff2) format('woff2');font-display:swap}
+  @font-face{font-family:Jost;font-weight:400;src:url(art/fonts/jost-400.woff2) format('woff2');font-display:swap}
+  @font-face{font-family:Jost;font-weight:500 700;src:url(art/fonts/jost-500.woff2) format('woff2');font-display:swap}
+  :root{--ink:#f3f1ec;--dim:#f3f1eca8;--line:#ffffff2e;--night:#05070d;--sans:Jost,system-ui,sans-serif;--show:Italiana,Georgia,serif}
+  html,body{margin:0;height:100%;background:var(--night);color:var(--ink);font:400 16px/1.4 var(--sans);overflow:hidden;touch-action:none}
+  button,input,select,textarea{font-family:var(--sans)}
+  button{-webkit-tap-highlight-color:transparent}
+  :focus-visible{outline:2px solid #9fd6ff;outline-offset:3px}
   #gl,#hud{position:fixed;inset:0;width:100%;height:100%}
   #hud{pointer-events:none}
-
-  #ui{position:fixed;top:56px;right:8px;display:none;flex-direction:column;gap:6px;width:210px;z-index:5;background:#0b0f16ee;border:1px solid #2f3d52;border-radius:12px;padding:10px;box-shadow:0 6px 24px #000a}
-  /* split screen: the side panel hides behind a Menu button so it doesn't cover player 2 */
-  /* everything on the PC sits behind the hamburger menu (top right) */
-  #bMenu{display:block;position:fixed;top:8px;right:8px;z-index:6;width:42px;height:42px;padding:0;font-size:24px;line-height:40px;background:#18202ccc;color:#dfe7f2;border:1px solid #2f3d52;border-radius:8px;cursor:pointer}
-  #bMenu:hover, body.menu #bMenu{background:#223047}
+  /* two kinds of button everywhere: one white pill for the main thing, plain text rows for the rest */
+  #home .go,#pconnectBtn,#ptop button.big,#pDrawX,#ui #bResume,#modal button,#paskYes{background:var(--ink)!important;color:#0b0d12!important;border:0!important;border-radius:32px!important;font-weight:500!important}
+  #home .go:active,#pconnectBtn:active,#ptop button.big:active,#pDrawX:active,#bResume:active,#modal button:active,#paskYes:active{background:#c9d9e6!important}
+  /* ---- menu ---- */
+  #bMenu,#tView{position:fixed;z-index:6;width:48px;height:48px;padding:11px;box-sizing:border-box;background:none;border:0;color:var(--ink);cursor:pointer;filter:drop-shadow(0 1px 3px #000a)}
+  #bMenu{top:calc(env(safe-area-inset-top) + 10px);right:calc(env(safe-area-inset-right) + 12px)}
+  #tView{top:calc(env(safe-area-inset-top) + 10px);left:calc(env(safe-area-inset-left) + 12px)}
+  #bMenu svg,#tView svg{width:26px;height:26px;display:block}
+  #ui{position:fixed;top:0;right:0;bottom:0;width:min(360px,100vw);box-sizing:border-box;padding:76px 32px 32px;display:none;flex-direction:column;z-index:5;overflow-y:auto;touch-action:pan-y;background:linear-gradient(270deg,#05070df5 70%,#05070dc0);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
   body.menu #ui{display:flex}
-  #ui button{background:#18202ccc;color:#dfe7f2;border:1px solid #2f3d52;border-radius:6px;padding:7px;cursor:pointer;font:inherit}
-  #ui button:hover{background:#223047}
-  #ui label{font-size:12px;display:flex;flex-direction:column;gap:2px}
+  #ui h2{font:400 44px/1 var(--show);margin:0 0 22px}
+  #ui button{flex:none;text-align:left;background:none;color:var(--ink);border:0;border-bottom:1px solid var(--line);min-height:52px;padding:0;cursor:pointer;font-size:18px}
+  #ui #bResume{text-align:center;min-height:58px;font-size:20px;margin-bottom:10px}
+  #ui label{flex:none;font-size:16px;line-height:1.3;padding:14px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 12px}
+  #ui label>input[type=range]{grid-column:1/-1;grid-row:2} #ui label>span{color:var(--dim)} #ui label>input[type=checkbox]{grid-column:2;grid-row:1}
+  #ui #bUsePC{border:0;color:var(--dim)}
+  input[type=range]{-webkit-appearance:none;appearance:none;background:linear-gradient(var(--ink),var(--ink)) center/100% 2px no-repeat;height:34px;width:100%;margin:0;opacity:.95}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;background:var(--ink);border:0;box-shadow:0 0 0 6px #05070d}
+  input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:var(--ink);border:0;box-shadow:0 0 0 6px #05070d}
+  #ui input[type=checkbox],#modal input[type=checkbox],#pcal input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:46px;height:26px;margin:0;border-radius:13px;border:1.5px solid var(--ink);background:radial-gradient(circle at 12px 50%,var(--ink) 7px,#0000 7.8px);cursor:pointer;padding:0;vertical-align:middle}
+  #ui input[type=checkbox]:checked,#modal input[type=checkbox]:checked,#pcal input[type=checkbox]:checked{background:radial-gradient(circle at 31px 50%,#0b0d12 7px,#0000 7.8px),var(--ink)}
   body:not(.debug) #status, body:not(.debug) #help{display:none!important}
   #status{position:fixed;top:8px;left:10px;font-size:13px;white-space:pre;line-height:1.4;pointer-events:none;text-shadow:0 0 4px #000}
   #help{position:fixed;bottom:6px;left:10px;font-size:12px;opacity:.65;pointer-events:none}
-  #modal{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;z-index:10}
+  /* ---- pop-ups ---- */
+  #modal{position:fixed;inset:0;background:#05070dd0;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;z-index:10}
   #modal[hidden]{display:none}
-  #modal .box.tut{max-width:min(860px, 94vw)}
-  #tutVid{width:min(820px, 88vw);aspect-ratio:16/9;border:0;border-radius:6px;display:block;margin:10px auto 0}
-  #modal .box{background:#121822;border:1px solid #2f3d52;border-radius:10px;padding:18px;max-width:460px;text-align:center}
-  #modal input{width:90%;background:#0b0f16;color:#fff;border:1px solid #2f3d52;padding:6px;border-radius:4px;font:inherit}
-  #modal button{margin-top:10px;background:#223047;color:#fff;border:1px solid #3c4f6b;border-radius:6px;padding:7px 14px;cursor:pointer}
-  #qr svg{background:#fff;padding:6px;border-radius:6px;margin:8px}
-  .warn{color:#ffb35c;font-size:12px}
-  /* ---- the phone as a saber: the screen is the hilt ---- */
-  #phone{--c:#6cb6ff;position:fixed;left:0;top:0;width:100%;height:100%;display:none;overflow:hidden;background:#030406;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;font-family:system-ui,sans-serif}
+  #modal .box{padding:20px 28px;width:min(440px,100vw);max-height:100dvh;box-sizing:border-box;text-align:center;overflow-y:auto;touch-action:pan-y;font-size:16px}
+  #modal .box.tut{width:min(860px,96vw)}
+  #modal h3{font:400 38px/1.08 var(--show)!important;margin:0 0 16px}
+  #tutVid{width:100%;aspect-ratio:16/9;border:0;display:block;margin:14px auto 0}
+  #modal input:not([type=range]):not([type=checkbox]){width:100%;box-sizing:border-box;background:none;color:var(--ink);border:0;border-bottom:1px solid var(--dim);padding:8px;font-size:16px;text-align:center}
+  #modal button{margin-top:14px;min-height:48px;padding:8px 28px;font-size:17px;cursor:pointer}
+  #modal #mClose,#modal details button{background:none!important;color:var(--ink)!important;border:1px solid var(--line)!important}
+  #qr svg{background:#fff;padding:8px;margin:4px}
+  .warn{color:#ffc58a;font-size:14px}
+  /* ---- the phone as a saber: a blade of light standing on your thumb ---- */
+  #phone{--c:#6cb6ff;--px:78%;--py:48%;--r:78px;position:fixed;left:0;top:0;width:100%;height:100%;display:none;overflow:hidden;background:var(--night);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   #pad{position:absolute;inset:0;width:100%;height:100%;z-index:2}
-  .hilt{position:absolute;inset:0;pointer-events:none;z-index:0;background:linear-gradient(90deg,#000 0,#0b0d10 7%,#3c434c 20%,#a5aeb8 30%,#d5dbe1 34%,#7d858f 40%,#3d444d 55%,#23282e 74%,#0c0e11 91%,#000 100%)}
-  .hilt i{position:absolute;left:0;right:0;display:block}
-  .hilt .emit{top:0;height:64px;background:repeating-linear-gradient(90deg,#0000 0 9%,#0007 9% 11%),linear-gradient(180deg,#fff3,#0000 30%,#0008)}
-  .hilt .neck{top:64px;height:14px;background:linear-gradient(90deg,#140b03,#6d4513 20%,#f3c878 32%,#a8712a 44%,#4a2d0c 72%,#0c0702);box-shadow:0 3px 7px #000c,0 -2px 5px #000a}
-  .hilt .body{top:78px;bottom:0;background:radial-gradient(120% 60% at 34% 40%,#ffffff12,#0000 60%),repeating-linear-gradient(180deg,#0000 0 3px,#0000000d 3px 4px),linear-gradient(90deg,#050608f2,#14171bf2 15%,#262b31f0 34%,#191c20f2 60%,#08090bf5)}
-  .hilt .grip{bottom:0;height:26%;background:repeating-linear-gradient(180deg,#0000 0 15px,#000d 15px 21px,#ffffff16 21px 22px)}
-  .hilt .band{bottom:26%;height:8px;background:linear-gradient(90deg,#140b03,#6d4513 20%,#e9bd6c 32%,#8d5d21 46%,#3f270a 74%,#0c0702);box-shadow:0 2px 6px #000c}
-  .hilt .glow{top:-30px;height:44px;left:12%;right:12%;border-radius:50%;background:#fff;box-shadow:0 0 26px 12px var(--c),0 0 90px 40px var(--c);opacity:.95;transition:opacity .25s}
-  #phone.dark .hilt .glow{opacity:0}
-  #phone button{font:700 16px system-ui;padding:12px 14px;border-radius:12px;border:1px solid #ffffff1f;background:linear-gradient(#313842,#1b2027);color:#eef2f7;box-shadow:0 2px 6px #0009,inset 0 1px 0 #ffffff2b;-webkit-tap-highlight-color:transparent}
-  #phone button:active{transform:translateY(1px);filter:brightness(1.25)}
-  #ptop{position:absolute;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 14px);z-index:4;display:none;gap:10px;align-items:stretch;pointer-events:none}
-  #ptop button{pointer-events:auto}
+  .hilt{position:absolute;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+  .hilt i{position:absolute;display:block;transition:opacity .25s,transform .28s cubic-bezier(.2,.8,.2,1)}
+  .hilt .air{inset:0;background:radial-gradient(75% 62% at var(--px) 0,var(--c),#0000);opacity:.42}
+  .hilt .halo{left:var(--px);top:-30px;width:150px;margin-left:-75px;height:calc(var(--py) - var(--r) + 40px);background:radial-gradient(50% 72% at 50% 34%,var(--c),#0000);opacity:.7;transform-origin:50% 100%}
+  .hilt .blade{left:var(--px);top:-20px;width:22px;margin-left:-11px;height:calc(var(--py) - var(--r) - 4px);border-radius:11px;background:#fff;box-shadow:0 0 12px 3px var(--c),0 0 34px 8px var(--c);transform-origin:50% 100%}
+  #phone.dark .hilt .blade{transform:scaleY(0);opacity:0} #phone.dark .hilt .halo,#phone.dark .hilt .air{opacity:.06}
+  #phone button{font-size:18px;border:0;background:none;color:var(--ink);padding:0}
+  #ptop{position:absolute;left:28px;right:28px;bottom:calc(env(safe-area-inset-bottom) + 96px);z-index:4;display:none;pointer-events:none}
   #phone.on #ptop{display:flex}
-  #ptop #pRestart,#ptop #pReady,#ptop #pCancel{flex:1;height:58px;font-size:21px;letter-spacing:.5px}
-  #ptop #pRestart{background:linear-gradient(#e2473d,#8f1713);border-color:#ffb3a055}
-  #ptop #pReady{background:linear-gradient(#2fae6c,#136b3d)}
-  #ptop #pCancel{background:linear-gradient(#e2473d,#8f1713)}
-  #ptop #pGear{width:58px;height:58px;padding:0;font-size:25px;margin-left:auto}
-  #phone:not([data-ph=over]) #pRestart, #phone:not([data-ph=cal]) #pCancel, #phone[data-ph=cal] #pGear, #phone[data-ph=fight] #pGear{display:none}
-  #pIgn{display:none;position:absolute;transform:translate(-50%,-50%);z-index:3;width:78px;height:78px;border-radius:50%!important;padding:0!important;font-size:30px!important;line-height:1;border:5px solid #1c1409!important;outline:2px solid #c08a3e;background:radial-gradient(circle at 38% 30%,#ffb1a2,#e0281c 38%,#7c0a07 78%)!important;box-shadow:0 0 24px #ff3a24b0,inset 0 -5px 9px #0009,0 4px 10px #000c!important;color:#fffc!important}
-  #phone #pIgn:active{transform:translate(-50%,-48%)}
-  #pIgn.off{background:radial-gradient(circle at 38% 30%,#8d8f93,#4b3634 45%,#1d1010)!important;box-shadow:inset 0 -5px 9px #0009,0 4px 10px #000c!important;color:#fff7!important}
-  #phone.on #pIgn{display:block}
-  .hilt .win{left:50%;top:calc(78px + 7%);width:64px;height:11%;margin-left:-37px;border:5px solid #1c1409;outline:2px solid #a87a3a;border-radius:12px;background:radial-gradient(60% 46% at 50% 50%,#fff,var(--c) 34%,#0000 78%),linear-gradient(115deg,#0000 40%,#fff5 47%,#0000 54%),#05070a;box-shadow:0 0 22px -4px var(--c),inset 0 0 14px #000}
-  #phone.dark .hilt .win{background:linear-gradient(115deg,#0000 40%,#fff2 47%,#0000 54%),#05070a;box-shadow:inset 0 0 14px #000}
-  @media (max-height:560px) and (orientation:portrait){ #phone #pCols{bottom:58px} #phone #pCols button{width:36px;height:36px} #pCols label{gap:4px} #phone #pIgn{width:66px;height:66px} #pSkip{bottom:8px;padding:5px 12px!important;font-size:14px!important} #phone #ptop button{height:48px} #phone #ptop #pGear{width:48px} #pdraw .grid button,#pdraw #pDrawX{min-height:46px} #pdraw p{margin-bottom:8px} }
-  /* saber crystals: only between rounds */
-  #pCols{position:absolute;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 96px);z-index:4;display:none;justify-content:space-evenly;padding:0 8px;pointer-events:none}
-  #phone.on[data-ph=ready] #pCols, #phone.on[data-ph=over] #pCols{display:flex}
-  #pCols label{display:flex;flex-direction:column;align-items:center;gap:7px;pointer-events:auto}
-  #phone #pCols button{width:46px;height:46px;padding:0;border-radius:50%;border:2px solid #0009;box-shadow:inset 0 0 9px #fff9,inset 0 -7px 10px #0007,0 2px 6px #000b}
-  #phone #pCols button.sel{outline:2px solid #fff;outline-offset:3px;box-shadow:inset 0 0 9px #fff9,0 0 20px var(--c)}
-  #pCols i{font:700 11.5px system-ui;color:#dfe6ee;text-shadow:0 1px 3px #000}
-  #pSkip{position:absolute;right:12px;bottom:calc(env(safe-area-inset-bottom) + 18px);z-index:4;padding:9px 16px!important;background:linear-gradient(#7d42c9,#46207d)!important}
-  #pSkip.on{right:auto;left:12px}
-  #pSkip small{font-size:11px;font-weight:600;opacity:.85}
-  #pSkip[hidden], #phone:not(.on) #pSkip, #phone[data-ph=cal] #pSkip{display:none}
-  #pmicnote[hidden],#pdraw[hidden],#pdualq[hidden],#pask[hidden],#prc[hidden],#pconnect[hidden],#phone.on #pconnect{display:none!important}
-  #pdraw{position:absolute;inset:0;z-index:12;background:#06080be8;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);display:flex;flex-direction:column;justify-content:flex-end;padding:14px 14px calc(env(safe-area-inset-bottom) + 16px);overflow-y:auto;touch-action:pan-y}
-  #pdraw h3{margin:0 0 4px;font:600 22px Georgia,serif;color:#f4ead6;letter-spacing:2px;text-align:center}
-  #pdraw p{margin:0 0 14px;font-size:13px;color:#9fb0c4;text-align:center}
-  #pdraw .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-  #pdraw .grid button{min-height:58px;font-size:15px}
-  #pdraw #pDrawX{margin-top:12px;min-height:58px;font-size:19px;background:linear-gradient(#3b86ff,#1b4fc0)}
-  #pLefty.on{background:linear-gradient(#2fae6c,#136b3d)!important}
-  #pconnect{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;overflow-y:auto;touch-action:pan-y;color:#eef2f7;text-align:center;padding:calc(env(safe-area-inset-top) + 20px) 18px 30px;box-sizing:border-box;background:linear-gradient(#05070bb0,#05070bf2 58%),url(art/title.jpg) 50% 0/auto 62% no-repeat,#05070b}
+  #ptop button{pointer-events:auto;flex:1;height:62px;font-size:21px!important}
+  #phone:not([data-ph=over]) #pRestart,#phone:not([data-ph=cal]) #pCancel,#phone[data-ph=cal] #pGear,#phone[data-ph=fight] #pGear{display:none}
+  #pIgn,#pGear,#pSkip{position:absolute;z-index:4;bottom:calc(env(safe-area-inset-bottom) + 28px);min-height:48px;min-width:64px}
+  #phone:not(.on) #pIgn,#phone:not(.on) #pGear{display:none}
+  #pIgn{left:28px;text-align:left} #pGear{right:28px;text-align:right}
+  #phone.lh #pIgn{left:auto;right:28px;text-align:right} #phone.lh #pGear{right:auto;left:28px;text-align:left}
+  #pSkip{left:50%;transform:translateX(-50%)}
+  #pSkip[hidden],#phone:not(.on) #pSkip,#phone[data-ph=cal] #pSkip{display:none}
+  /* saber crystals: a short list on the free side, only between rounds */
+  #pCols{position:absolute;left:28px;top:calc(env(safe-area-inset-top) + 40px);z-index:4;display:none;flex-direction:column;pointer-events:none}
+  #phone.lh #pCols{left:auto;right:28px}
+  #phone.on[data-ph=ready] #pCols,#phone.on[data-ph=over] #pCols{display:flex}
+  #phone #pCols button{pointer-events:auto;display:flex;align-items:center;gap:14px;min-height:56px;text-align:left;opacity:.62;line-height:1.15}
+  #phone.lh #pCols button{flex-direction:row-reverse;text-align:right}
+  #pCols i{flex:none;width:14px;height:14px;margin:0 5px;border-radius:50%;background:var(--k)}
+  #pCols b{display:block;font-weight:400;font-size:18px} #pCols small{font-size:14px;color:var(--dim);display:none}
+  #phone #pCols button.sel{opacity:1} #pCols .sel i{box-shadow:0 0 0 4px var(--night),0 0 0 5.5px var(--k),0 0 18px 4px var(--k)} #pCols .sel b{font:400 30px/1 var(--show)} #pCols .sel small{display:block;margin-top:3px}
+  #pmicnote[hidden],#pdraw[hidden],#pdualq[hidden],#pask[hidden],#prc[hidden],#pconnect[hidden],#phone.on #pconnect,#pcal[hidden]{display:none!important}
+  /* options */
+  #pdraw{position:absolute;inset:0;z-index:12;background:#05070df2;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 48px) 28px calc(env(safe-area-inset-bottom) + 28px);overflow-y:auto;touch-action:pan-y;box-sizing:border-box}
+  #pdraw>*{flex:none}
+  #pdraw h3{margin:0 0 6px;font:400 48px/1 var(--show)} #pdraw p{margin:0 0 16px;font-size:16px;color:var(--dim)}
+  #pdraw .grid{display:flex;flex-direction:column;flex:1 0 auto}
+  #pdraw .grid button{display:flex;justify-content:space-between;align-items:center;min-height:54px;border-bottom:1px solid var(--line);text-align:left}
+  #pdraw .grid button:last-child{border:0} #pdraw em{font-style:normal;color:var(--dim)} #pdraw .on em{color:#9fd6ff}
+  #phone #pDrawX{margin-top:18px;min-height:62px;font-size:21px}
+  /* connect */
+  #pconnect{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;overflow-y:auto;touch-action:pan-y;padding:calc(env(safe-area-inset-top) + 36px) 34px 34px;box-sizing:border-box;background:linear-gradient(#05070d99,#05070df0 46%,#05070d 70%),url(art/hero.jpg) 50% 12%/cover,var(--night)}
   #pconnect>*{flex:none;box-sizing:border-box}
-  #pconnect h1{font:600 30px Georgia,serif;letter-spacing:7px;margin:0 0 4px;color:#f4ead6;text-shadow:0 2px 14px #000}
-  #pdiag{width:min(270px,70vw)}
-  #pName{width:100%;max-width:330px;height:50px;font:600 17px system-ui;text-align:center;border-radius:12px;border:1px solid #ffffff2e;background:#0d131cd9;color:#fff;margin:8px 0 10px}
-  #phone #pconnectBtn{width:100%;max-width:330px;min-height:74px;font-size:25px;font-weight:800;border-radius:16px;background:linear-gradient(#3b86ff,#1b4fc0);box-shadow:0 0 34px #2a6dff77}
-  #pst{font-size:14px;line-height:1.4;max-width:340px;margin:12px 0 6px;color:#cbd5e1}
-  #ptip{font-size:13px;color:#8fd6ab;margin-bottom:12px}
-  #pconnect details{width:100%;max-width:340px;text-align:left;font-size:13px;line-height:1.5;margin-top:4px;padding:10px 12px;border-radius:12px;background:#0d131cd0;border:1px solid #ffffff1c}
-  #pconnect summary{font-weight:700} #pstats b{color:#ffd24a}
-  #pSolo{margin-top:16px;color:#9cc8ff;font-size:15px;padding:8px}
-  #prc{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);z-index:15;text-align:center;color:#fff;background:#0b0f16f0;border:1px solid #c08a3e88;border-radius:18px;padding:16px 22px;pointer-events:none;width:74%}
-  #pask{position:absolute;inset:0;z-index:18;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#05070aee;color:#fff;text-align:center;padding:20px}
-  #paskQ{font-size:28px;font-weight:800}
-  #phone #pask button{width:80%;max-width:340px;margin:10px 0;padding:26px 10px;font-size:36px;font-weight:900}
-  #phone #pask #paskYes{background:linear-gradient(#2fae6c,#136b3d)}
-  #phone #pask #paskNo{background:linear-gradient(#e2473d,#8f1713)}
-  #pmicnote{position:relative;font-size:13px;margin:0 0 12px;padding:10px;border-radius:10px;background:#3a1f1f;border:1px solid #8a3a3a;color:#ffe3dc}
-  #pdualq{position:absolute;inset:0;z-index:20;background:#05080ef5;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:18px;text-align:center}
+  #pconnect h1{font:400 56px/.95 var(--show);margin:0 0 14px}
+  #pdiag{flex:1 0 auto;display:grid;place-items:center} #pdiag svg{width:min(240px,62vw)!important}
+  #pName{width:100%;height:54px;font-size:20px;border:0;border-bottom:1px solid var(--dim);border-radius:0;background:none;color:var(--ink);margin:10px 0 20px;padding:0} #pName::placeholder,#hCode::placeholder{color:var(--dim)}
+  #phone #pconnectBtn{width:100%;min-height:62px;font-size:21px}
+  #pst{font-size:16px;line-height:1.4;margin:16px 0 4px} #ptip{font-size:15px;color:var(--dim);margin-bottom:10px}
+  #pconnect details{font-size:15px;line-height:1.5;padding:14px 0;border-top:1px solid var(--line)} #pconnect summary{font-size:18px;cursor:pointer} #pstats b{font-weight:500}
+  #pSolo{padding:14px 0;border-top:1px solid var(--line);font-size:18px;cursor:pointer}
+  #prc{position:absolute;inset:0;z-index:15;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:#05070dd9;pointer-events:none;font-size:20px;padding:0 30px}
+  #prcN{font:400 150px/1 var(--show)}
+  #pask{position:absolute;inset:0;z-index:18;display:flex;flex-direction:column;justify-content:center;background:#05070df5;padding:34px}
+  #paskQ{font:400 48px/1.05 var(--show)} #phone #pask button{min-height:76px;font-size:26px;margin-top:12px} #phone #paskNo{border:1px solid var(--line);border-radius:38px}
+  #pmicnote{position:relative;font-size:15px;margin:0 0 12px;padding:12px 0;border-block:1px solid #ff9d8a;color:#ffd5cb}
+  #pdualq{position:absolute;inset:0;z-index:20;background:var(--night);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:30px;text-align:center} #pdualq h3{font:400 44px/1 var(--show)}
+  @media (max-height:600px) and (orientation:portrait){ #phone{--r:60px} #pCols{top:18px} #phone #pCols button{min-height:44px} #ptop{bottom:70px} #ptop button{height:50px} #pIgn,#pGear,#pSkip{bottom:12px} #pdraw{padding-top:22px} #pdraw h3{font-size:36px} #pdraw .grid button{min-height:44px} #pconnect{padding-top:18px} #pconnect h1{font-size:42px;margin:0} #pdiag svg{width:130px!important} #pName{margin:2px 0 14px} }
+  @media (max-height:600px) and (orientation:portrait){ #home h1{font-size:54px!important} #home h1 br{display:none} #home .sub{margin:6px 0 10px auto} }
+  @media (orientation:landscape){ #phone:not(.on) #pconnect{padding:20px 40px 20px 50vw;background:linear-gradient(90deg,#0000 20%,#05070de0 50%,#05070d 80%),url(art/hero-wide.jpg) 0 30%/cover,var(--night)} #pconnect h1{font-size:40px;margin:0} #pconnect h1 br,#pdiag{display:none!important} #pName{margin:4px 0 14px} }
   body.pon #pbuild{display:none}
   body.replaying #status, body.replaying #help{display:none!important}
   /* ---- title screen on a phone, and playing on the phone itself ---- */
-  #home{position:fixed;inset:0;z-index:30;color:#eef2f7;font-family:system-ui,sans-serif;background:linear-gradient(#05070b55,#05070b00 30%,#05070bd9 66%,#05070b 92%),url(art/title.jpg) 50% 30%/cover,#05070b;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;overflow-y:auto;touch-action:pan-y;box-sizing:border-box;padding:calc(env(safe-area-inset-top) + 18px) 20px calc(env(safe-area-inset-bottom) + 22px)}
+  #home{position:fixed;inset:0;z-index:30;background:linear-gradient(#0000 34%,#05070dcc 60%,#05070d 80%),url(art/hero.jpg) 50% 0/auto 92% no-repeat,var(--night);display:flex;flex-direction:column;overflow-y:auto;touch-action:pan-y;box-sizing:border-box;padding:24px 34px calc(env(safe-area-inset-bottom) + 26px)}
+  @media (min-aspect-ratio:46/100){ #home{background-size:auto,cover,auto} }
   #home[hidden]{display:none}
-  #home h1{font:600 clamp(32px,10.5vw,56px) Georgia,serif;letter-spacing:.16em;margin:0 -.16em 2px 0;color:#f4ead6;text-shadow:0 2px 22px #000,0 0 40px #000}
-  #home .sub{font-size:14px;color:#b9c6d6;margin-bottom:18px;text-shadow:0 1px 6px #000}
-  #home .acts{display:flex;flex-direction:column;gap:11px;width:100%;max-width:360px}
-  #home button{font:800 19px system-ui;min-height:62px;border-radius:16px;border:1px solid #ffffff24;color:#fff;background:linear-gradient(#2d353fe6,#171c23e6);box-shadow:0 3px 12px #0009,inset 0 1px 0 #ffffff2b;-webkit-tap-highlight-color:transparent;padding:8px 14px}
-  #home button.go{background:linear-gradient(#f0a44b,#b5560f);color:#1c0d02;font-size:22px;min-height:70px;box-shadow:0 0 34px #ff8a2a66,inset 0 1px 0 #fff8}
-  #home button small{display:block;font:500 12.5px system-ui;opacity:.8;margin-top:2px}
-  .ver{font-size:11px;color:#8391a4;margin-top:12px}
-  #homePC{max-width:360px;font-size:15px;line-height:1.5;text-align:left}
-  #homePC ol{margin:6px 0 12px;padding-left:22px}
-  #homePC input{width:100%;box-sizing:border-box;height:54px;font:700 24px ui-monospace,monospace;letter-spacing:.3em;text-align:center;text-transform:uppercase;border-radius:12px;border:1px solid #ffffff2e;background:#0d131ce6;color:#fff;margin-bottom:10px}
-  #homePC button{width:100%;margin-bottom:10px}
-  @media (orientation:landscape) and (max-height:520px){
-    #home{justify-content:center;align-items:flex-end;background:linear-gradient(90deg,#05070b00 25%,#05070bd0 62%,#05070bf2),url(art/title.jpg) 0 40%/cover}
-    #home>*{width:min(340px,46vw);max-width:none;text-align:center} #home h1{font-size:34px;margin:0;letter-spacing:.1em} #home .sub{margin-bottom:10px} #home button{min-height:52px} #home button.go{min-height:58px} #homePC{text-align:left}
+  #home::before{content:'';flex:1 0 20px}
+  #home>*{flex:none;width:100%;max-width:420px;margin-inline:auto;box-sizing:border-box}
+  #home h1{font:400 clamp(64px,21vw,92px)/.92 var(--show);-webkit-text-stroke:.8px var(--ink);margin-bottom:0;margin-top:0}
+  #home .sub{font-size:18px;color:var(--dim);margin-top:12px;margin-bottom:22px}
+  #home .acts{display:flex;flex-direction:column}
+  #home button{min-height:58px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font-size:18px;padding:0;display:flex;justify-content:space-between;align-items:center;text-align:left}
+  #home .acts button:last-child{border:0}
+  #home button.go{min-height:64px;font-size:22px;justify-content:center;margin-bottom:8px}
+  #home button small{font-size:16px;color:var(--dim)} #home button[hidden]{display:none}
+  .ver{font-size:13px;color:#f3f1ec80;margin-top:10px}
+  #homePC h2{font:400 44px/1 var(--show);margin:0 0 14px} #homePC{font-size:18px}
+  #homePC ol{margin:0 0 18px;padding-left:22px;line-height:1.5}
+  #homePC input{width:100%;box-sizing:border-box;height:62px;font-size:32px;letter-spacing:.3em;text-transform:uppercase;border:0;border-bottom:1px solid var(--dim);border-radius:0;background:none;color:var(--ink);margin-bottom:20px;padding:0}
+  #homePC button{width:100%} #homePC #hBack{border:0}
+  #home.pc h1,#home.pc .sub,#home.pc>.ver{display:none}
+  @media (orientation:landscape){
+    #home{background:linear-gradient(90deg,#0000 32%,#05070dcc 58%,#05070d 86%),url(art/hero-wide.jpg) 0 30%/cover,var(--night);padding-block:14px;justify-content:center}
+    #home::before{display:none} #home>*{width:min(360px,44vw);margin-right:0;margin-left:auto}
+    #home h1{font-size:clamp(46px,8vw,92px)} #home h1 br{display:none} #home .sub{margin:6px 0 12px auto} #home button{min-height:46px} #home button.go{min-height:54px} #homePC h2{font-size:32px;margin-bottom:6px} #homePC ol{margin-bottom:6px} #homePC input{height:46px;margin-bottom:10px} .ver{margin-top:4px}
   }
   #touch{position:fixed;inset:0;z-index:3;display:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   body.touch #touch{display:block}
-  #touch .ring{position:absolute;transform:translate(-50%,-50%);border-radius:50%;box-sizing:border-box;border:2px solid #ffffff3d;background:radial-gradient(circle,#0a101a22 40%,#0a101a66);transition:opacity .3s;pointer-events:none;opacity:.75}
-  #touch .ring.act{opacity:1;border-color:#ffffff80}
-  #touch .knob{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:radial-gradient(circle at 38% 32%,#ffffffd0,#9fb0c490 45%,#2a3440a0);box-shadow:0 2px 8px #0008}
-  #tBlade .knob{width:34px;height:34px;margin:-17px;background:radial-gradient(circle,#fff 25%,var(--c,#6cb6ff) 60%,#0000 72%);box-shadow:0 0 22px var(--c,#6cb6ff)}
-  #touch .tip{position:absolute;left:50%;bottom:calc(100% + 7px);transform:translateX(-50%);white-space:nowrap;font:700 12.5px system-ui;color:#fff;text-shadow:0 1px 5px #000,0 0 3px #000}
-  body.nohint #touch .tip, body.tover #touch .ring{opacity:0}
-  #tView{position:absolute;top:calc(env(safe-area-inset-top) + 8px);left:calc(env(safe-area-inset-left) + 8px);width:46px;height:46px;border-radius:12px;border:1px solid #2f3d52;background:#18202caa;padding:0}
-  #tView svg{width:26px;height:26px;margin:9px;display:block}
-  body.touch #bMenu{width:46px;height:46px;background:#18202caa;border-radius:12px;top:calc(env(safe-area-inset-top) + 8px);right:calc(env(safe-area-inset-right) + 8px)}
+  #touch .ring{position:absolute;transform:translate(-50%,-50%);transition:opacity .3s;pointer-events:none;opacity:.6;filter:drop-shadow(0 0 3px #0008)}
+  #touch .ring.act{opacity:1}
+  #touch .ring svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;fill:none;stroke:var(--ink);stroke-linecap:round}
+  #tBlade svg{stroke:color-mix(in srgb,var(--c,#6cb6ff) 55%,#fff)}
+  #touch .knob{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px;border-radius:50%;background:#fff}
+  #tBlade .knob{width:20px;height:20px;margin:-10px;box-shadow:0 0 0 9px #ffffff2e,0 0 26px 6px var(--c,#6cb6ff)}
+  #touch .tip{position:absolute;left:50%;top:calc(100% + 14px);transform:translateX(-50%);white-space:nowrap;font-size:16px;text-shadow:0 1px 5px #000,0 0 3px #000}
+  body.nohint #touch .tip,body.tover #touch .ring,body.touch.menu #touch{opacity:0}
   body.touch #bAI,body.touch #bSplit,body.touch #bTut,body.touch #lShowIn,body:not(.touch) .tonly,body.replaying #tView,body.replaying #touch .ring{display:none!important}
-  body.touch #ui{top:calc(env(safe-area-inset-top) + 62px);width:min(290px,calc(100vw - 40px));max-height:calc(100dvh - 90px);overflow-y:auto;touch-action:pan-y;gap:9px;z-index:7;box-sizing:border-box}
-  body.touch #ui button{min-height:46px;font-size:15px} body.touch #ui label{font-size:14px} body.touch #ui input[type=range]{height:30px} body.touch #ui input[type=checkbox]{width:22px;height:22px}
+  body.touch #ui{width:100vw;padding:calc(env(safe-area-inset-top) + 64px) 34px calc(env(safe-area-inset-bottom) + 26px);background:#05070de6}
   body.touch #wm{display:none}
-  @media (orientation:landscape){ body.touch #ui:not([hidden]){width:min(620px,calc(100vw - 150px));grid-template-columns:1fr 1fr;align-items:center} body.touch.menu #ui{display:grid} }
-  @media (pointer:coarse){ #modal .box{max-width:min(460px,94vw);max-height:92dvh;overflow-y:auto;touch-action:pan-y;box-sizing:border-box} #modal button{min-height:44px;font-size:16px} }
-  #pcal{position:absolute;inset:0;z-index:5;background:#0b0f16f2;overflow-y:auto;padding:12px 16px 40px;font-size:14px}
-  #pcal[hidden], #pmicnote[hidden]{display:none}
-  #pdualq[hidden]{display:none !important}
-  #pcal .row{margin:10px 0}
-  #pcal .row label{display:flex;justify-content:space-between;font-size:13px;color:#b9c6d8}
-  #pcal input[type=range],#pcal select,#pcal textarea{width:100%;box-sizing:border-box}
-  #pcal select,#pcal textarea{background:#121822;color:#fff;border:1px solid #2f3d52;border-radius:6px;padding:6px;font:13px monospace}
-  #pcal .help{font-size:11px;color:#7f8ea3;margin-top:2px}
+  @media (orientation:landscape){ body.touch.menu #ui{display:grid;grid-template-columns:1fr 1fr;column-gap:44px;align-content:start;padding:18px max(76px,env(safe-area-inset-right)) 18px max(34px,env(safe-area-inset-left))} body.touch #ui h2{margin:0;align-self:center} body.touch #ui #bResume{min-height:50px} }
+  #pcal{position:absolute;inset:0;z-index:15;background:var(--night);overflow-y:auto;touch-action:pan-y;padding:24px 28px 40px;font-size:16px}
+  #pcal .row{margin:14px 0} #pcal .row label{display:flex;justify-content:space-between;align-items:center;gap:12px}
+  #pcal select,#pcal textarea{width:100%;box-sizing:border-box;background:#11151d;color:var(--ink);border:1px solid var(--line);padding:10px;font-size:16px}
+  #pcal .help{font-size:14px;color:var(--dim);margin-top:2px} #phone #pcal button{border:1px solid var(--line);border-radius:24px;padding:10px 18px}
 </style>
 <script src="https://unpkg.com/three@0.149.0/build/three.min.js"></script>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
@@ -155,8 +164,9 @@
 <canvas id="gl"></canvas>
 <canvas id="hud"></canvas>
 <div id="status"></div>
-<button id="bMenu" aria-label="Menu" title="Menu">☰</button>
+<button id="bMenu" aria-label="Menu" title="Menu"><svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 9h22M9 18h15"/></svg></button>
 <div id="ui">
+  <h2 id="uiT">Menu</h2>
   <button class="tonly" id="bResume">Resume</button>
   <button class="tonly" onclick="restart()">Restart round</button>
   <button id="bAI">Join public lobby</button>
@@ -170,12 +180,12 @@
   <button id="bCalib" style="display:none">Calibration room</button>
   <button id="bReset" style="display:none">Restart round (R)</button>
   <button id="bView" style="display:none">Toggle view (V)</button>
-  <label>Game speed vs AI (lower = slow-mo; real players are always 1×) <input type="range" autocomplete="off" id="ts" min="0.1" max="1" step="0.05" value="1"><span id="tsv">1.00×</span></label>
+  <label>Game speed <input type="range" autocomplete="off" id="ts" min="0.1" max="1" step="0.05" value="1"><span id="tsv">1.00×</span></label>
   <label style="display:none">First-person field of view <input type="range" autocomplete="off" id="fov" min="60" max="125" step="5"><span id="fovv"></span></label>
   <label id="lLefty" style="display:none"><input type="checkbox" autocomplete="off" id="lefty"> Left-handed</label>
-  <label id="lShowIn" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="showIn" checked> Show phone inputs</label>
+  <label id="lShowIn"><input type="checkbox" autocomplete="off" id="showIn" checked> Show phone inputs</label>
   <label>AI difficulty <input type="range" autocomplete="off" id="aiSkill" min="0" max="1" step="0.05" value="0.4"><span id="aiSkillV"></span></label>
-  <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="aiAuto" checked> AI adapts to how well you fight</label>
+  <label><input type="checkbox" autocomplete="off" id="aiAuto" checked> AI adapts to you</label>
   <label id="lVol" style="display:none">Sound volume <input type="range" autocomplete="off" id="vol" min="0" max="1" step="0.05"><span id="volv"></span></label>
   <button class="tonly" id="bUsePC">Back to the title screen</button>
 </div>
@@ -183,49 +193,47 @@
 <div id="modal" hidden><div class="box" id="mbox"></div></div>
 
 <div id="touch">
-  <div class="ring" id="tWalk"><div class="tip">Walk</div><div class="knob"></div></div>
-  <div class="ring" id="tBlade"><div class="tip">Drag to swing · tap to stab</div><div class="knob"></div></div>
+  <div class="ring" id="tWalk"><svg viewBox="0 0 100 100" stroke-width="3.2"><path d="M50 0v9M50 100v-9M0 50h9M100 50h-9"/></svg><div class="tip">Walk</div><div class="knob"></div></div>
+  <div class="ring" id="tBlade"><svg viewBox="0 0 100 100" stroke-width="1.6"><path d="M100 50A50 50 0 0 1 18 88.4"/><circle cx="50" cy="50" r="50" stroke-width=".7" opacity=".35"/></svg><div class="tip">Drag to swing, tap to stab</div><div class="knob"></div></div>
   <button id="tView" aria-label="Change camera"><svg viewBox="0 0 24 24" fill="none" stroke="#dfe7f2" stroke-width="2" stroke-linejoin="round"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.6"/></svg></button>
 </div>
 <div id="home" hidden>
-  <h1>SABER DUEL</h1><div class="sub" id="homeSub">First-person saber fighting</div>
+  <h1>Saber<br> Duel</h1><div class="sub" id="homeSub"></div>
   <div class="acts" id="homeActs">
-    <button id="hPlay" class="go">Play on this phone<small>Touch controls, against the AI</small></button>
-    <button id="hLast" hidden>Reconnect to my PC<small>This phone is the saber</small></button>
-    <button id="hPC">Use as a saber for a PC<small>The PC shows the game, you swing the phone</small></button>
+    <button id="hPlay" class="go">Fight</button>
+    <button id="hLast" hidden>Reconnect to my PC</button>
+    <button id="hPC">Use phone as saber<small>for PC</small></button>
+  </div>
+  <div id="homePC" hidden>
+    <h2>Your phone is the saber</h2>
+    <ol><li>Open this page on your PC.</li><li>Scan its code with your phone's camera, or type the 5 letters here.</li></ol>
+    <input id="hCode" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE" aria-label="Code from your PC">
+    <button id="hCodeGo" class="go">Connect</button><button id="hBack">Back</button>
   </div>
   <div class="ver"></div>
-  <div id="homePC" hidden>
-    <b style="font-size:18px">This phone becomes the saber</b>
-    <ol><li>Open this same page on your PC.</li><li>Scan the code it shows with your phone's camera.</li></ol>
-    <div style="margin-bottom:6px;color:#b9c6d6">Or type the PC's 5-letter code:</div>
-    <input id="hCode" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE">
-    <button id="hCodeGo" class="go" style="font-size:19px;min-height:58px">Connect</button><button id="hBack">Back</button>
-  </div>
 </div>
 
 <div id="phone">
-  <div class="hilt"><i class="body"></i><i class="grip"></i><i class="band"></i><i class="emit"></i><i class="neck"></i><i class="glow"></i><i class="win"></i></div>
+  <div class="hilt"><i class="air"></i><i class="halo"></i><i class="blade"></i></div>
   <canvas id="pad"></canvas>
-  <button id="pIgn" aria-label="Ignite or retract the blade">⏻</button>
-  <div id="ptop"><button id="pReady" style="display:none">READY UP</button><button id="pRestart">Restart</button><button id="pCancel">✕ Cancel calibration</button><button id="pGear" aria-label="Options">⚙︎</button></div>
-  <div id="pCols"><label><button data-c="yellow" style="background:#ffd23a"></button><i>Recall</i></label><label><button data-c="purple" style="background:#b05cff"></button><i>Clash</i></label><label><button data-c="red" style="background:#ff3a3a"></button><i>Power</i></label><label><button data-c="blue" style="background:#3aa0ff"></button><i>Guard</i></label><label><button data-c="green" style="background:#3dff7a"></button><i>Endure</i></label></div>
-  <button id="pSkip" hidden>Skip ⏭<br><small>next player</small></button>
-  <div id="prc" hidden><div style="font-size:17px;font-weight:700">Hold it upright like a hilt,<br>side-on to your screen</div><div style="font-size:14px;opacity:.8;margin-top:6px">Recentering in</div><div id="prcN" style="font-size:64px;font-weight:800;color:#ffd24a;line-height:1.1">3</div></div>
+  <div id="ptop"><button id="pReady" class="big" style="display:none">Ready</button><button id="pRestart" class="big">Fight again</button><button id="pCancel" class="big">Cancel calibration</button></div>
+  <div id="pCols"><button data-c="yellow" style="--k:#ffd23a"><i></i><span><b>Recall</b><small>Saber flies back fast</small></span></button><button data-c="purple" style="--k:#b05cff"><i></i><span><b>Clash</b><small>Hits blades harder</small></span></button><button data-c="red" style="--k:#ff3a3a"><i></i><span><b>Power</b><small>Cuts deeper</small></span></button><button data-c="blue" style="--k:#3aa0ff"><i></i><span><b>Guard</b><small>Holds its ground</small></span></button><button data-c="green" style="--k:#3dff7a"><i></i><span><b>Endure</b><small>Takes more hits</small></span></button></div>
+  <button id="pIgn">Blade off</button><button id="pSkip" hidden>Skip player</button><button id="pGear">Options</button>
+  <div id="prc" hidden><div>Hold it upright like a hilt,<br>side-on to your screen</div><div id="prcN">3</div></div>
   <div id="pdraw" hidden>
-    <h3>OPTIONS</h3><p>Against the AI, the fight waits while this is open.</p>
+    <h3>Options</h3><p>The fight waits while you're here, unless it's a real player.</p>
     <div id="pmicnote" hidden></div>
-    <div class="grid"><button id="pLefty">Left-handed</button><button id="pThumb" style="display:none">Thumb: moves hand</button><button id="pDbl" style="display:none">Double blade</button><button id="pDual" style="display:none">Dual wield</button><button id="pMic" style="display:none">🎤 Mic</button><button id="pCalRoom" style="display:none">Calibrate</button><button id="pCal">Recenter</button><button id="pRestart2">Restart round</button></div>
+    <div class="grid"><button id="pLefty">Left-handed</button><button id="pThumb" style="display:none">Thumb: moves hand</button><button id="pDbl" style="display:none">Double blade</button><button id="pDual" style="display:none">Dual wield</button><button id="pMic" style="display:none">Microphone</button><button id="pCalRoom" style="display:none">Calibrate</button><button id="pCal">Recenter</button><button id="pRestart2">Restart round</button></div>
     <button id="pDrawX">Back to the fight</button>
     <button id="pSet" style="display:none"></button><button id="pMove" style="display:none"></button>
   </div>
-  <div id="pask" hidden><div id="paskQ">Calibrate movement?</div><div style="font-size:14px;opacity:.8;margin:6px 0 18px">Walking = a finger on the back camera</div><button id="paskYes">YES</button><button id="paskNo">NO</button></div>
-  <div id="pconnect"><h1>SABER DUEL</h1>
+  <div id="pask" hidden><div id="paskQ">Calibrate movement?</div><div style="font-size:18px;margin:12px 0 18px">You walk by putting a finger on the back camera.</div><button id="paskYes">Yes</button><button id="paskNo">No</button></div>
+  <div id="pconnect"><h1>Saber<br> Duel</h1>
     <div id="pdiag"></div>
     <input id="pName" maxlength="16" autocomplete="off" placeholder="Your name">
     <button id="pconnectBtn">Connect</button>
     <div id="pst">Hold the phone upright like a hilt, side-on to your screen, thumb on the pad.</div>
-    <div id="ptip">📶 Wi‑Fi works best: a weak signal makes the saber lag.</div>
+    <div id="ptip">Wi‑Fi works best. A weak signal makes the saber lag.</div>
     <details><summary>Your stats</summary><div id="pstats"></div></details>
     <a id="pSolo">Play on this phone instead</a><div class="ver"></div>
     <button id="pGo" style="display:none"></button><div id="pretry" hidden style="display:none"><button id="pRetry"></button></div>
@@ -1896,14 +1904,14 @@ function localCtrl(){
 // Playing on the phone (or tablet) itself: one thumb walks, the other one is the blade. Where the thumb is on the
 // blade pad is where the blade points, so a swipe is a swing; a quick tap stabs; letting go returns to guard.
 // =====================================================================================
-const TOUCH = {on:false, mv:{f:0, s:0}, walk:null, blade:null, x:0, y:0.9, e:0, hold:0, pw:0, st:0, sx:0, sy:0, G:null, uses:0, quick:18, force:0.9, top:6};
+const TOUCH = {on:false, mv:{f:0, s:0}, walk:null, blade:null, x:0, y:0.9, e:0, hold:0, pw:0, st:0, sx:0, sy:0, G:null, uses:0, quick:18, force:0.9, top:6, wind:0.9, snap:0.5, flick:1.6};
 const menuPause = () => (TOUCH.on && document.body.classList.contains('menu')) || !!withSlot(1, () => usingPhone() && phone.mu);
 function touchLayout(){
   const W = innerWidth, H = innerHeight, land = W > H, m = Math.min(W, H), R = clamp(land ? H*0.30 : W*0.27, 74, 150), r = clamp(m*0.15, 46, 74), lh = lefty;
-  const bx = W - R - (land ? 44 : 16), wx = r + (land ? 54 : 24), by = H - R - (land ? 26 : 74), wy = H - r - (land ? 40 : 96);
+  const bx = W - R - (land ? 26 : 5), wx = r + (land ? 40 : 22), by = land ? H*0.56 : H*0.64, wy = land ? H*0.66 : H*0.72;
   TOUCH.G = {R, r, bx:lh ? W - bx : bx, by, wx:lh ? W - wx : wx, wy, split:lh ? 1 - (land ? 0.42 : 0.40) : (land ? 0.42 : 0.40)};
   const put = (id, x, y, q) => { const e = document.getElementById(id); e.style.left = x + 'px'; e.style.top = y + 'px'; e.style.width = e.style.height = 2*q + 'px'; };
-  put('tWalk', TOUCH.G.wx, wy, r); put('tBlade', TOUCH.G.bx, by, R);
+  TOUCH.put = put; if (!TOUCH.walk) put('tWalk', TOUCH.G.wx, wy, r); if (!TOUCH.blade) put('tBlade', TOUCH.G.bx, by, R);
 }
 function touchCtrl(){
   const T = TOUCH, s = lefty ? -1 : 1, e = T.e*T.e*(3 - 2*T.e), st = T.st > 0 ? Math.sin(Math.min(1, (0.30 - T.st)/0.30)*Math.PI) : 0;
@@ -1916,19 +1924,23 @@ function touchCtrl(){
 function touchTick(dt){
   const T = TOUCH; if (!T.on) return; const b = T.blade, now = performance.now();
   if (b){
-    const x = clamp((b.x - T.G.bx)/T.G.R, -1.15, 1.15), y = clamp(-(b.y - T.G.by)/T.G.R, -1.15, 1.15), k = 1 - Math.exp(-dt*T.quick), v = Math.hypot(x - T.x, y - T.y)*k/Math.max(dt, 0.008);
+    if (!b.far && Math.hypot(b.x - b.x0, b.y - b.y0) < 4) b.ts = now;
+    { const dx = b.x - b.cx, dy = b.y - b.cy, m = Math.hypot(dx, dy), M = T.G.R*1.08/b.g; if (m > M){ b.cx += dx*(1 - M/m); b.cy += dy*(1 - M/m); } }      // past the edge the ring comes along, so turning back answers at once
+    const x = (b.x - b.cx)*b.g/T.G.R, y = -(b.y - b.cy)*b.g/T.G.R, k = 1 - Math.exp(-dt*T.quick), v = Math.hypot(x - T.x, y - T.y)*k/Math.max(dt, 0.008);
     if (now - b.t > 70 || b.far){ let mx = (x - T.x)*k, my = (y - T.y)*k; const m = Math.hypot(mx, my), top = T.top*dt; if (m > top){ mx *= top/m; my *= top/m; } T.x += mx; T.y += my;      // the saber has some weight: it can't outrun a real arm
       T.e = Math.min(1, T.e + dt*14); T.pw = Math.max(T.pw*Math.exp(-dt*9), clamp((v - 2.5)/8, 0, 1)*T.force); }
     T.hold = 0.16;
   } else { T.pw *= Math.exp(-dt*9); T.hold -= dt; if (T.hold < 0) T.e = Math.max(0, T.e - dt*4.5); if (T.e <= 0){ T.x = 0; T.y = 0.9; } }
   T.st = Math.max(0, T.st - dt);
   const w = T.walk; if (w){ const x = (w.x - w.cx)/T.G.r, y = -(w.y - w.cy)/T.G.r, m = Math.hypot(x, y), k = m < 0.14 ? 0 : Math.min(1, (m - 0.14)/0.62)/m; T.mv = {f:Math.round(y*k*100)/100, s:Math.round(x*k*100)/100}; } else T.mv = {f:0, s:0};
+  { const G = T.G, q = document.getElementById('tBlade'), hx = b ? b.cx : G.bx, hy = b ? b.cy : G.by; if (T.rx === undefined || T.rG !== G){ T.rx = hx; T.ry = hy; T.rG = G; } const g = b ? 1 - Math.exp(-dt*40) : now - (T.back || 0) > 350 ? 1 - Math.exp(-dt*9) : 0; T.rx += (hx - T.rx)*g; T.ry += (hy - T.ry)*g; q.style.left = T.rx.toFixed(1) + 'px'; q.style.top = T.ry.toFixed(1) + 'px';
+    q.firstElementChild.style.transform = `rotate(${(Math.atan2(-(b || T.e > 0 ? T.y : 0.7), b || T.e > 0 ? T.x : 0.7)*180/Math.PI).toFixed(1)}deg)`; }
   const el = (id, act, x, y) => { const q = document.getElementById(id); q.classList.toggle('act', act); q.lastElementChild.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; };
-  el('tWalk', !!w, T.mv.s*T.G.r*0.8, -T.mv.f*T.G.r*0.8); el('tBlade', !!b || T.st > 0, (b ? T.x : T.st > 0 ? T.sx : 0)*T.G.R, -(b ? T.y : T.st > 0 ? T.sy : 0)*T.G.R);
+  el('tWalk', !!w, T.mv.s*T.G.r*0.8, -T.mv.f*T.G.r*0.8); { const x = b || T.e > 0 ? T.x : 0.7, y = b || T.e > 0 ? T.y : 0.7, m = Math.hypot(x, y), k = m > 1 ? 1/m : 1; el('tBlade', !!b || T.st > 0, x*k*T.G.R, -y*k*T.G.R); }
   const o = !!over; if (o !== T.over){ T.over = o; document.body.classList.toggle('tover', o); }
 }
 function touchStart(){
-  if (TOUCH.on) return; TOUCH.on = true; document.body.classList.add('touch'); document.getElementById('lLefty').style.cssText = 'flex-direction:row;align-items:center;gap:8px'; document.getElementById('lVol').style.display = ''; touchLayout(); addEventListener('resize', touchLayout);
+  if (TOUCH.on) return; TOUCH.on = true; document.body.classList.add('touch'); document.getElementById('lLefty').style.display = ''; document.getElementById('uiT').textContent = 'Paused'; document.getElementById('lVol').style.display = ''; touchLayout(); addEventListener('resize', touchLayout);
   TOUCH.uses = +(store.get('saber.tuses') || 0); if (TOUCH.uses > 40) document.body.classList.add('nohint');
   const c = colOf(1); if (c) document.getElementById('tBlade').style.setProperty('--c', c);
   const L = document.getElementById('touch');
@@ -1936,12 +1948,15 @@ function touchStart(){
     if (e.target.closest('button')) return; e.preventDefault(); if (REPLAY){ stopReplay(); return; }
     try { L.setPointerCapture(e.pointerId); } catch(_){}
     const G = TOUCH.G, bladeSide = lefty ? e.clientX < innerWidth*G.split : e.clientX > innerWidth*G.split;
-    if (bladeSide){ if (!TOUCH.blade) TOUCH.blade = {id:e.pointerId, x:e.clientX, y:e.clientY, x0:e.clientX, y0:e.clientY, t:performance.now()}; }
+    if (bladeSide){ if (!TOUCH.blade) { const T = TOUCH; if (T.e < 0.05){ T.x = 0; T.y = 0.35; }      // wherever the thumb lands, the blade carries on from where it is
+      T.blade = {id:e.pointerId, x:e.clientX, y:e.clientY, x0:e.clientX, y0:e.clientY, ts:performance.now(), g:1, cx:e.clientX - T.x*G.R, cy:e.clientY + T.y*G.R, t:performance.now()}; } }
     else if (!TOUCH.walk){ TOUCH.walk = {id:e.pointerId, x:e.clientX, y:e.clientY, cx:e.clientX, cy:e.clientY}; const q = document.getElementById('tWalk'); q.style.left = e.clientX + 'px'; q.style.top = e.clientY + 'px'; }
   });
-  L.addEventListener('pointermove', e => { for (const k of ['blade', 'walk']){ const q = TOUCH[k]; if (q && q.id === e.pointerId){ q.x = e.clientX; q.y = e.clientY; if (k === 'blade' && Math.hypot(q.x - q.x0, q.y - q.y0) > 10) q.far = true; } } });
+  L.addEventListener('pointermove', e => { for (const k of ['blade', 'walk']){ const q = TOUCH[k]; if (q && q.id === e.pointerId){ q.x = e.clientX; q.y = e.clientY; if (k === 'blade' && !q.far){ const dx = q.x - q.x0, dy = q.y - q.y0, m = Math.hypot(dx, dy); if (m > 10){ q.far = true;
+      // a fast swipe is a cut: wind up on the far side, so it goes all the way across. A slow drag just steers the blade.
+      const ux = dx/m, uy = -dy/m, R = TOUCH.G.R; if (performance.now() - q.ts < 45 && TOUCH.x*ux + TOUCH.y*uy > -TOUCH.wind){ q.g = TOUCH.flick; q.cx = q.x + ux*R*TOUCH.wind/q.g; q.cy = q.y - uy*R*TOUCH.wind/q.g; TOUCH.x += (-ux*TOUCH.wind - TOUCH.x)*TOUCH.snap; TOUCH.y += (-uy*TOUCH.wind - TOUCH.y)*TOUCH.snap; } } } } } });
   const up = e => {
-    const b = TOUCH.blade; if (b && b.id === e.pointerId){ TOUCH.blade = null; if (++TOUCH.uses === 40) document.body.classList.add('nohint'); if (TOUCH.uses % 10 === 0) store.set('saber.tuses', TOUCH.uses);
+    const b = TOUCH.blade; if (b && b.id === e.pointerId){ TOUCH.blade = null; TOUCH.back = performance.now(); if (++TOUCH.uses === 40) document.body.classList.add('nohint'); if (TOUCH.uses % 10 === 0) store.set('saber.tuses', TOUCH.uses);
       if (e.type === 'pointerup' && !b.far && performance.now() - b.t < 230 && TOUCH.st <= 0){ TOUCH.st = 0.30; TOUCH.sx = clamp((b.x - TOUCH.G.bx)/TOUCH.G.R, -1, 1); TOUCH.sy = clamp(-(b.y - TOUCH.G.by)/TOUCH.G.R, -1, 1); } }
     if (TOUCH.walk && TOUCH.walk.id === e.pointerId){ TOUCH.walk = null; touchLayout(); }
   };
@@ -2805,7 +2820,7 @@ function drawPhoneInputs(c, Hd){
   c.save(); c.translate(x0, y0);
   c.fillStyle = 'rgba(8,12,20,.72)'; c.strokeStyle = 'rgba(120,150,190,.35)'; c.lineWidth = 1;
   c.beginPath(); c.roundRect ? c.roundRect(0, 0, W, H, 10) : c.rect(0, 0, W, H); c.fill(); c.stroke();
-  c.font = '11px system-ui,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+  c.font = '11px Jost, system-ui'; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
   // --- 3D phone: its tilt relative to where you last pressed Recenter
   const R = phone.R, R0 = phone.R0 || phone.R, cx = 52, cy = 62;
   const N = [lefty ? V(0,0,-1) : V(0,0,1), V(0,1,0), lefty ? V(1,0,0) : V(-1,0,0)];   // phone x, y, z at rest: upright, screen toward the monitor's side
@@ -2868,7 +2883,7 @@ function drawPhoneInputs(c, Hd){
     // levels measured on each player's own phone (works without the PC ever playing or clicking anything)
     const them = role === 'host' ? (remote.ml === undefined ? -1 : remote.ml) : role === 'guest' ? (latestSnap && latestSnap.vl !== undefined ? latestSnap.vl : -1) : -1;
     drawMicMeter(c, 312, 26, 70, myMicLvl(), 'you', '#2fe07a');
-    if (phone.mx && phone.mx !== 'running' && myMicLvl() >= 0){ c.save(); c.fillStyle = '#ffb35c'; c.font = '10px system-ui,sans-serif'; c.textAlign = 'left'; c.fillText('phone mic: ' + phone.mx, 250, 12); c.restore(); }
+    if (phone.mx && phone.mx !== 'running' && myMicLvl() >= 0){ c.save(); c.fillStyle = '#ffb35c'; c.font = '10px Jost, system-ui'; c.textAlign = 'left'; c.fillText('phone mic: ' + phone.mx, 250, 12); c.restore(); }
     drawMicMeter(c, 346, 26, 70, them, role === 'solo' ? 'them' : (remoteName || 'them').slice(0, 7), '#ff8a5a');
   }
   c.restore();
@@ -2879,19 +2894,20 @@ function hudBody(c, S, me, Wd, Hd, part){
   { const h = hurtA*Math.exp(-(performance.now() - hurtT)/380);              // you were hit: the edge of the picture goes red
     if (h > 0.02 && S && !part && !S.over){ const g = c.createRadialGradient(Wd/2, Hd/2, Hd*0.35, Wd/2, Hd/2, Math.hypot(Wd, Hd)*0.55); g.addColorStop(0, 'rgba(150,0,0,0)'); g.addColorStop(1, `rgba(150,6,0,${0.75*h})`); c.fillStyle = g; c.fillRect(0, 0, Wd, Hd); } }
   c.textAlign = 'center';
-  if (!S){ c.fillStyle = '#cfd6e0'; c.font = '20px system-ui'; fitText(c, 'Waiting for host...', Wd/2, Hd/2, Wd); return; }
-  if (part){ c.font = 'bold 18px system-ui'; c.fillStyle = me === 0 ? '#6cb6ff' : '#ff7a7a'; fitText(c, `${S.f[me].n}`, Wd/2, 44, Wd); }
-  if (!withSlot(part === 2 ? 2 : 1, usingPhone) && !CR.active && !TOUCH.on){ c.fillStyle = '#ffd24a'; c.font = 'bold 16px system-ui'; fitText(c, part ? 'Connect this player\'s phone (Split screen window)' : 'Scan the QR code with your phone to play', Wd/2, part ? 66 : 44, Wd); }
-  c.fillStyle = '#8fb6ff'; c.font = '13px system-ui';
+  if (!S){ c.fillStyle = '#cfd6e0'; c.font = '20px Jost, system-ui'; fitText(c, 'Waiting for host...', Wd/2, Hd/2, Wd); return; }
+  if (part){ c.font = 'bold 18px Jost, system-ui'; c.fillStyle = me === 0 ? '#6cb6ff' : '#ff7a7a'; fitText(c, `${S.f[me].n}`, Wd/2, 44, Wd); }
+  if (!withSlot(part === 2 ? 2 : 1, usingPhone) && !CR.active && !TOUCH.on){ c.fillStyle = '#f3f1ec'; c.font = '500 18px Jost, system-ui'; fitText(c, part ? 'Connect this player\'s phone (Split screen window)' : 'Scan the QR code with your phone to play', Wd/2, part ? 66 : 44, Wd); }
+  c.fillStyle = '#8fb6ff'; c.font = '13px Jost, system-ui';
   const left = S.mode === 'practice' ? `   ·   dummies standing: ${S.f.slice(1).filter(f => f.al).length}/${S.f.length-1}` : '';
   if (document.body.classList.contains('debug')) fitText(c, `SPEED ${S.ts.toFixed(2)}×${left}`, Wd/2, 20, Wd);
   else if (left) fitText(c, left.replace(/^[\s·]+/, ''), Wd/2, 20, Wd);
   const now = performance.now();
-  c.font = '15px system-ui';
+  c.font = '15px Jost, system-ui';
   messages.forEach((m, k) => {
-    const age = (now - m.t)/1000; if (age > 6) return;
+    if (TOUCH.on && k < messages.length - 2) return;      // a phone has room for the last two
+    const age = (now - m.t)/1000; if (age > (TOUCH.on ? 3 : 6)) return;
     c.globalAlpha = clamp(1.5 - age/4, 0, 1); c.fillStyle = '#e8edf5';
-    fitText(c, m.s, Wd/2, TOUCH.on ? 62 + k*18 : Hd - 22 - (messages.length-1-k)*18, TOUCH.on ? Math.min(Wd, 560) : Wd);
+    fitText(c, m.s, Wd/2, TOUCH.on ? 84 + (k - Math.max(0, messages.length - 2))*21 : Hd - 22 - (messages.length-1-k)*18, TOUCH.on ? Math.min(Wd, 560) : Wd);
   });
   c.globalAlpha = 1;
   const them = 1 - me, mt = S.mt || (role === 'guest' && latestSnap && latestSnap.mt);
@@ -2901,38 +2917,38 @@ function hudBody(c, S, me, Wd, Hd, part){
     const hv = new THREE.Vector3(foe.p[0], foe.p[1] + 0.32, foe.p[2]).project(camera);
     if (hv.z < 1 && Math.abs(hv.x) < 1.2 && Math.abs(hv.y) < 1.2){
       const real = S.online || S.mode === 'split';
-      const x = (hv.x + 1)/2*Wd, y = (1 - hv.y)/2*Hd, txt = S.online ? `REAL PLAYER · ${foe.n}` : S.mode === 'split' ? foe.n : 'AI';
-      c.font = 'bold 15px system-ui'; const w = c.measureText(txt).width + 18;
-      c.fillStyle = real ? '#1f9d55e0' : '#4a5568d0'; c.beginPath(); c.roundRect(x - w/2, y - 20, w, 24, 12); c.fill();
-      c.fillStyle = '#fff'; c.fillText(txt, x, y - 3);
+      const x = (hv.x + 1)/2*Wd, y = Math.max((1 - hv.y)/2*Hd, part ? 98 : 0), txt = S.online ? `REAL PLAYER · ${foe.n}` : S.mode === 'split' ? foe.n : 'AI';
+      c.font = 'bold 15px Jost, system-ui'; const w = c.measureText(txt).width + 18;
+      if (real){ c.fillStyle = '#f3f1ec'; c.beginPath(); c.roundRect(x - w/2, y - 20, w, 26, 13); c.fill(); c.fillStyle = '#0b0d12'; c.fillText(txt, x, y - 2); }
+      else { c.save(); c.shadowColor = '#000'; c.shadowBlur = 6; c.fillStyle = '#f3f1ec'; c.fillText(txt, x, y - 2); c.restore(); }
     }
   }
   // online: a clear banner, the score, and the ready-up message
   if (S.online){
-    c.font = 'bold 15px system-ui'; c.fillStyle = '#5dff9b';
+    c.font = 'bold 15px Jost, system-ui'; c.fillStyle = '#5dff9b';
     fitText(c, `Ranked: ${remoteName || 'Opponent'} (${oppRating ? oppRating.r : '?'}) vs you (${Math.round(myR())}) · you are ${me === 0 ? 'BLUE' : 'RED'}`, Wd/2, 44, Wd);
   } else if (BOT.on && role === 'solo' && S.mode === 'duel'){
-    c.font = 'bold 15px system-ui'; c.fillStyle = '#5dff9b';
+    c.font = 'bold 15px Jost, system-ui'; c.fillStyle = '#5dff9b';
     fitText(c, `Ranked: ${BOT.name} (${BOT.r}) vs you (${Math.round(myR())}) · you are BLUE`, Wd/2, 44, Wd);
   } else if (role === 'solo' && S.mode !== 'practice' && S.mode !== 'split' && !CR.active && usingPhone()){
-    c.font = '15px system-ui'; c.fillStyle = '#9fb2cc';
+    c.font = '15px Jost, system-ui'; c.fillStyle = '#9fb2cc';
     fitText(c, LB.state === 'joining' ? 'Found a real player, joining…' : 'Waiting for a real player · playing the AI meanwhile', Wd/2, 44, Wd);
   }
   if (mt){
     if (mt.ph !== 'warmup'){
-      c.font = 'bold 20px system-ui'; c.fillStyle = '#fff';
-      c.font = `bold ${part ? 16 : 20}px system-ui`;
+      c.font = 'bold 20px Jost, system-ui'; c.fillStyle = '#fff';
+      c.font = `bold ${part ? 16 : 20}px Jost, system-ui`;
       fitText(c, `BEST OF 7 · Round ${clamp(mt.w[0] + mt.w[1] + (S.over ? 0 : 1), 1, 7)} · ${S.f[me].n} ${mt.w[me]} – ${mt.w[them]} ${S.f[them].n}`, Wd/2, 92, Wd);
     }
   }
-  if (menuPause() && role === 'solo' && !S.over && !TOUCH.on){ c.fillStyle = '#000a'; c.fillRect(0, Hd*0.42 - 34, Wd, 52); c.fillStyle = '#f4ead6'; c.font = '600 24px Georgia, serif'; c.fillText('PAUSED', Wd/2, Hd*0.42); }
-  if (S.rp && !S.over && TOUCH.on){ c.fillStyle = '#f4ead6'; c.font = '600 26px Georgia, serif'; c.shadowColor = '#000'; c.shadowBlur = 12; c.fillText(S.f[me].rd >= 1 ? 'READY' : 'GET READY', Wd/2, Hd*0.30); c.shadowBlur = 0; }
+  if (menuPause() && role === 'solo' && !S.over && !TOUCH.on){ c.fillStyle = '#000a'; c.fillRect(0, Hd*0.42 - 34, Wd, 52); c.fillStyle = '#f4ead6'; c.font = '400 40px Italiana, Georgia, serif'; c.fillText('Paused', Wd/2, Hd*0.42); }
+  if (S.rp && !S.over && TOUCH.on){ c.fillStyle = '#f4ead6'; c.font = '400 46px Italiana, Georgia, serif'; c.shadowColor = '#000'; c.shadowBlur = 12; c.fillText(S.f[me].rd >= 1 ? 'Ready' : 'Get ready', Wd/2, Hd*0.30); c.shadowBlur = 0; }
   else if (S.rp && !S.over){
     const fs = S.f.filter(f => f.al && f.gh);
     c.fillStyle = '#000a'; c.fillRect(0, Hd*0.70 - 30, Wd, 74);
-    c.fillStyle = '#fff'; c.font = `bold ${part ? 17 : 22}px system-ui`;
+    c.fillStyle = '#fff'; c.font = `bold ${part ? 17 : 22}px Jost, system-ui`;
     fitText(c, S.f[me].rd >= 1 ? 'Ready! Waiting for the other player…' : 'Hold your saber straight up, like the ghost, to start', Wd/2, Hd*0.70, Wd);
-    c.font = `${part ? 14 : 16}px system-ui`;
+    c.font = `${part ? 14 : 16}px Jost, system-ui`;
     fs.forEach((f, k) => {
       const x = Wd/2 + (k - (fs.length - 1)/2)*(part ? 170 : 220), i = S.f.indexOf(f), r = f.rd;
       c.fillStyle = r >= 1 ? '#5dff9b' : '#ff9a6b'; c.fillText(`${i === me ? 'You' : f.n}: ${r >= 1 ? 'READY ✓' : 'not ready'}`, x, Hd*0.70 + 30);
@@ -2941,10 +2957,9 @@ function hudBody(c, S, me, Wd, Hd, part){
   if (S.over){
     // a title card in the lower third, so the last blow stays in view
     const y = Hd*0.80, g = c.createLinearGradient(0, y - 90, 0, y + 60); g.addColorStop(0, '#0000'); g.addColorStop(0.45, '#000b'); g.addColorStop(1, '#0000'); c.fillStyle = g; c.fillRect(0, y - 90, Wd, 150);
-    c.fillStyle = '#f4ead6'; c.font = `600 ${part ? 24 : 38}px Georgia, serif`; try { c.letterSpacing = part ? '4px' : '9px'; } catch(_){}
+    c.fillStyle = '#f4ead6'; c.font = `400 ${part ? 34 : 58}px Italiana, Georgia, serif`; try { c.letterSpacing = '1px'; } catch(_){}
     fitText(c, S.over.t, Wd/2, y - 14, Wd); try { c.letterSpacing = '0px'; } catch(_){}
-    c.strokeStyle = '#e8a04a99'; c.lineWidth = 1; c.beginPath(); c.moveTo(Wd/2 - 130, y + 2); c.lineTo(Wd/2 + 130, y + 2); c.stroke();
-    c.fillStyle = '#cfd6e0'; c.font = `${part ? 13 : 16}px system-ui`; fitText(c, `${S.over.r}. Next round in ${S.over.cd}…`, Wd/2, y + 26, Wd);
+    c.fillStyle = '#cfd6e0'; c.font = `${part ? 13 : 16}px Jost, system-ui`; fitText(c, `${S.over.r}. Next round in ${S.over.cd}…`, Wd/2, y + 26, Wd);
   }
 }
 
@@ -3092,11 +3107,11 @@ function replayHud(R, c, sp){
   const g = hctx, dpr = devicePixelRatio, W = hud.width/dpr, H = hud.height/dpr, bar = Math.round(H*0.09);
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   g.fillStyle = '#000'; g.fillRect(0, 0, W, bar); g.fillRect(0, H - bar, W, bar);
-  g.font = 'bold 20px system-ui'; g.textBaseline = 'middle';
+  g.font = 'bold 20px Jost, system-ui'; g.textBaseline = 'middle';
   g.textAlign = 'left'; g.fillStyle = '#fff'; g.fillText(R.title + (R.clips.length > 1 ? `  ${R.i + 1}/${R.clips.length}` : '') + (c.label ? '  ·  ' + c.label : ''), 18, bar/2);
   if (sp < 0.2){ g.textAlign = 'right'; g.fillStyle = '#ff5050'; g.fillText('SUPER SLOW-MO', W - 18, bar/2); }
   else if (sp < 0.9){ g.textAlign = 'right'; g.fillStyle = '#ffc860'; g.fillText('SLOW-MO', W - 18, bar/2); }
-  g.textAlign = 'center'; g.font = '14px system-ui'; g.fillStyle = '#bbb'; g.fillText(TOUCH.on ? 'Tap to skip' : 'Click or press Space to skip', W/2, H - bar/2);
+  g.textAlign = 'center'; g.font = '14px Jost, system-ui'; g.fillStyle = '#bbb'; g.fillText(TOUCH.on ? 'Tap to skip' : 'Click or press Space to skip', W/2, H - bar/2);
   g.textBaseline = 'alphabetic';
 }
 addEventListener('keydown', e => {
@@ -3260,7 +3275,7 @@ document.getElementById('bPhone').onclick = () => {
   qrNoPhone = !phonePresent();   // opened because there's no phone: it closes itself when one connects
   openModal(`<h3>Scan to use your phone as the controller</h3>
     <div id="qr">${qrSvg(link)}</div>
-    <p style="font-size:15px">📶 Put your phone on <b>Wi‑Fi</b> (or a strong signal)</p>
+    <p style="font-size:15px">Put your phone on <b>Wi‑Fi</b> (or a strong signal)</p>
     ${!isHttps() ? '<p class="warn">Phones (iPhone especially) only share motion data with <b>https://</b> pages. Host this file first (see README) and open it from there.</p>' : ''}
     <details style="text-align:left;font-size:13px;margin-top:10px;opacity:.85"><summary style="cursor:pointer">More</summary>
     <p style="font-size:12px">Or open this link on the phone: <input readonly value="${link}" onclick="this.select()"></p>
@@ -3649,34 +3664,13 @@ for (const el of document.querySelectorAll('#ui button')) el.addEventListener('k
 function holdDiagram(left){
   // first person, from behind you: the screen ahead, your hand at the bottom holding the phone upright like a sword
   // handle, its screen turned to the side with your thumb on it (mirrored for left-handers)
-  const flip = left ? 'translate(300,0) scale(-1,1)' : '';
-  const tx = left ? 290 : 10, anc = left ? 'end' : 'start';
-  const T = (y, s, extra='') => `<text x="${tx}" y="${y}" text-anchor="${anc}" font-family="system-ui" ${extra}>${s}</text>`;
-  return `<svg viewBox="0 0 300 230" width="300" style="max-width:100%;display:block;margin:6px auto;border-radius:12px">
-  <defs><linearGradient id="hdTv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1a2e"/><stop offset="1" stop-color="#19b3e6"/></linearGradient></defs>
-  <rect width="300" height="230" rx="12" fill="#0d1320"/>
-  <polygon points="0,168 300,168 300,230 0,230" fill="#141c2a"/>
-  <g transform="${flip}">
-    <rect x="92" y="86" width="104" height="58" rx="3" fill="url(#hdTv)" stroke="#3a4b63" stroke-width="2"/>
-    <line x1="143" y1="140" x2="150" y2="94" stroke="#dff6ff" stroke-width="2.5" opacity=".85"/>
-    <circle cx="132" cy="116" r="3" fill="#ff5a5a"/>
-    <rect x="116" y="146" width="56" height="24" rx="2" fill="#3b2a22"/>
-    <line x1="214" y1="128" x2="196" y2="14" stroke="#9fd0ff" stroke-width="6" stroke-linecap="round" opacity=".35"/>
-    <polygon points="232,140 262,150 292,230 200,230 206,200" fill="#d4a882"/>
-    <polygon points="203,126 226,121 239,205 215,212" fill="#1b2230" stroke="#0b0e14" stroke-width="1.5"/>
-    <polygon points="206,131 222,127 233,200 217,205" fill="#2a6dff"/>
-    <circle cx="216" cy="150" r="5" fill="#ff4545"/>
-    <rect x="226" y="140" width="22" height="12" rx="6" fill="#e2b994"/>
-    <rect x="229" y="154" width="22" height="12" rx="6" fill="#ddb38d"/>
-    <rect x="231" y="168" width="22" height="12" rx="6" fill="#d8ae88"/>
-    <rect x="232" y="182" width="20" height="11" rx="5.5" fill="#d3a983"/>
-    <path d="M200 196 C196 184 200 172 212 166 C219 163 223 168 219 174 C214 181 212 190 210 200 Z" fill="#ebc39f" stroke="#c99b74" stroke-width="1"/>
+  return `<svg viewBox="0 0 240 200" width="240" role="img" aria-label="Hold the phone upright like a sword handle, its screen turned to your ${left ? 'right' : 'left'}, thumb on the screen" style="max-width:100%;display:block;margin:6px auto" fill="none" stroke="#f3f1ec" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="${left ? 'translate(240,0) scale(-1,1)' : ''}">
+    <path d="M18 62h108v66H18zM72 128v14M52 142h40" opacity=".55"/><path d="M62 112l20-38" stroke="#9fd6ff" stroke-width="3"/>
+    <path d="M181 88L171 8" stroke="#6cb6ff" stroke-width="14" opacity=".3"/><path d="M181 88L171 8" stroke="#fff" stroke-width="5"/>
+    <path d="M172 92l22-3 11 86-22 4z" fill="#05070d"/><circle cx="184" cy="112" r="8" stroke="#9fd6ff"/>
+    <path d="M196 106c14-3 22 1 22 9s-7 9-16 9c10-1 19 2 19 10s-8 9-17 9c10-1 18 2 18 10s-8 9-16 9M167 198c-4-24 0-38 10-54 5-9 9-18 7-28M222 160c3 12 6 24 13 36"/>
   </g>
-  ${T(22, 'Hold it like a sword handle', 'fill="#fff" font-size="13" font-weight="bold"')}
-  ${T(40, '• top of the phone points up', 'fill="#a9b8cc" font-size="11"')}
-  ${T(55, `• screen turned to your ${left ? 'right' : 'left'}`, 'fill="#ffb35c" font-size="11"')}
-  ${T(70, '• thumb resting on the screen', 'fill="#a9b8cc" font-size="11"')}
-  ${T(222, `${left ? 'left' : 'right'} hand`, 'fill="#7f8ea3" font-size="10"')}
 </svg>`;
 }
 
@@ -3686,7 +3680,7 @@ function holdDiagram(left){
 // Thumb-pad calibration. Lives on the phone (localStorage), is copied/pasted as JSON,
 // and is mirrored to the PC so it can be copied from there too.
 const CAL_DEFAULTS = {v:3, range:80, reachL:50, reachR:30, reachU:35, reachD:35, rot:0, invX:false, invY:false, dead:6, curve:1, smooth:30,
-  frame:'joy', center:'touch', release:'spring', auto:100, padX:72, padY:55,
+  frame:'joy', center:'touch', release:'spring', auto:100, padX:78, padY:48,
   moveMode:'off', moveGain:100, moveDead:12, steps:true, stepThresh:15, crouchGain:100, swingGate:150, camGain:100, fingerFull:'forward', fingerMin:15, fingerRot:'0', fingerFlip:false, fingerSteer:100, fingerUseMap:true, phoneSound:80};
 const CAL_FIELDS = [
   ['range',  'Thumb travel for full movement', 30, 200, 5, 'px', 'How far your thumb slides to reach the max hand movement.'],
@@ -3728,6 +3722,7 @@ const CAL_FIELDS = [
 function loadCal(){
   // the finger camera is the way to walk now (the Move button is gone from the phone)
   let c; try { c = migrateCal(JSON.parse(store.get('saber.phonecal') || '{}')); } catch(_){ c = {...CAL_DEFAULTS}; }
+  if (c.padX === 72 && c.padY === 55){ c.padX = CAL_DEFAULTS.padX; c.padY = CAL_DEFAULTS.padY; }      // the old default spot: follow the new one
   c.moveMode = 'finger'; return c;
 }
 // upgrade calibrations saved/copied by older versions
@@ -3867,7 +3862,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-23f (play on a phone by itself, new phone controller)';
+const BUILD = 'build 2026-12-23g (new look for every screen, drag anywhere)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -3905,7 +3900,8 @@ function phoneMain(code){
     const px = (left ? 100 - cal.padX : cal.padX)/100 * PV.w, py = cal.padY/100 * PV.h;
     return {x:px, y:py};
   };
-  function sizePad(){ layoutPhone(); pad.width = PV.w*devicePixelRatio; pad.height = PV.h*devicePixelRatio; }
+  const ring = {x:NaN, y:NaN}, padR = () => PV.h < 600 ? 60 : 78;      // the drawn ring: glides to wherever your thumb is, and home again
+  function sizePad(){ layoutPhone(); ring.x = NaN; pad.width = PV.w*devicePixelRatio; pad.height = PV.h*devicePixelRatio; }
   addEventListener('resize', sizePad); addEventListener('orientationchange', () => setTimeout(sizePad, 60)); sizePad();
 
   // thumb displacement (px) → hand offset in phone-screen axes (meters): x = toward phone's right edge, y = toward phone's top
@@ -4298,35 +4294,34 @@ function phoneMain(code){
   }
   // the back-camera lens: lights up when your finger is on it, with an arrow for the way you're walking
   function drawLens(c, cam){
-    const F = cam.finger, o = mover.out, x = left ? PV.w - 52 : 52, y = PV.h - (PV.h < 560 ? 30 : 48), r = PV.h < 560 ? 19 : 25;
-    const g = c.createRadialGradient(x - 7, y - 8, 2, x, y, r); g.addColorStop(0, F && F.on ? '#8dffc0' : '#4a5a70'); g.addColorStop(0.5, F && F.on ? '#1b7a48' : '#141b26'); g.addColorStop(1, '#030406');
-    c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); c.lineWidth = 3; c.strokeStyle = '#a87a3a'; c.stroke();
-    if (F){ c.fillStyle = F.on ? '#fff' : '#ffffff55'; c.beginPath(); c.arc(x + clamp(F.jx, -1, 1)*r*0.7, y - clamp(F.jy, -1, 1)*r*0.7, 4, 0, 7); c.fill(); }
-    if (o.f || o.s){ c.strokeStyle = '#8dffc0'; c.lineWidth = 4; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, y); c.lineTo(x + o.s*r*1.5, y - o.f*r*1.5); c.stroke(); }
-    c.fillStyle = cam.err || cam.front ? '#ffb35c' : '#b7c2cf'; c.font = '600 12px system-ui'; c.textAlign = left ? 'right' : 'left'; const tx = left ? x - 36 : x + 36;
-    const say = cam.err || (cam.front ? 'This is the selfie camera' : F && F.on ? 'Walking' : 'Back camera: walk'); c.fillText(say.length > 44 ? say.slice(0, 43) + '…' : say, tx, y + 4);
+    if (box.dataset.ph === 'over' || box.dataset.ph === 'cal' || document.getElementById('pReady').style.display !== 'none') return;      // the big button is there
+    const F = cam.finger, o = mover.out, r = 17, x = left ? PV.w - 28 - r : 28 + r, y = PV.h - (PV.h < 600 ? 84 : 112), on = F && F.on, col = getComputedStyle(box).getPropertyValue('--c').trim();
+    c.strokeStyle = on ? col : '#ffffff70'; c.lineWidth = on ? 3 : 1.5; c.beginPath(); c.arc(x, y, r, 0, 7); c.stroke();
+    if (F){ c.fillStyle = on ? '#fff' : '#ffffff70'; c.beginPath(); c.arc(x + clamp(F.jx, -1, 1)*r*0.6, y - clamp(F.jy, -1, 1)*r*0.6, 4, 0, 7); c.fill(); }
+    if (o.f || o.s){ c.strokeStyle = '#fff'; c.lineWidth = 3; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, y); c.lineTo(x + o.s*r*1.6, y - o.f*r*1.6); c.stroke(); }
+    c.fillStyle = cam.err || cam.front ? '#ffc58a' : '#f3f1eca8'; c.font = '400 16px Jost, system-ui'; c.textAlign = left ? 'right' : 'left';
+    const say = cam.err || (cam.front ? 'This is the selfie camera' : on ? 'Walking' : 'Finger on back camera to walk'); c.fillText(say, left ? x - 30 : x + 30, y + 5, PV.w - 100);
   }
   function drawPad(now){
     const c = pctx, dpr = devicePixelRatio, col = getComputedStyle(box).getPropertyValue('--c').trim() || '#6cb6ff';
     c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,PV.w,PV.h);
     if (!connected) return;
-    const p = padCenter(), R = Math.min(cal.range, PV.w*0.26), T2 = Math.PI*2;
-    // a machined dish set into the hilt
-    let g = c.createLinearGradient(p.x - R, p.y - R, p.x + R, p.y + R); g.addColorStop(0, '#d8dee5'); g.addColorStop(0.35, '#5b636d'); g.addColorStop(0.65, '#20252b'); g.addColorStop(1, '#8a929c');
-    c.fillStyle = g; c.beginPath(); c.arc(p.x, p.y, R + 9, 0, T2); c.fill();
-    g = c.createRadialGradient(p.x + R*0.25, p.y + R*0.3, R*0.1, p.x, p.y, R); g.addColorStop(0, '#20262e'); g.addColorStop(0.75, '#0c0f13'); g.addColorStop(1, '#010203');
-    c.fillStyle = g; c.beginPath(); c.arc(p.x, p.y, R + 3, 0, T2); c.fill();
-    c.strokeStyle = '#ffffff14'; c.lineWidth = 1; for (const k of [0.35, 0.68]){ c.beginPath(); c.arc(p.x, p.y, R*k, 0, T2); c.stroke(); }
-    c.strokeStyle = '#ffffff55'; c.lineWidth = 2; c.lineCap = 'round'; for (let i = 0; i < 4; i++){ const a = i*Math.PI/2; c.beginPath(); c.moveTo(p.x + Math.cos(a)*R*0.82, p.y + Math.sin(a)*R*0.82); c.lineTo(p.x + Math.cos(a)*R*0.92, p.y + Math.sin(a)*R*0.92); c.stroke(); }
-    // the stud: where your hand is, or which way you walk
-    let hx, hy;
-    if (thumbWalk){ hx = p.x + mover.out.s*R*0.8; hy = p.y - mover.out.f*R*0.8; }
-    else { const gx = Math.max(0.001, (cur.x < 0 ? cal.reachL : cal.reachR)/100), gy = Math.max(0.001, (cur.y > 0 ? cal.reachU : cal.reachD)/100); hx = p.x + cur.x/gx*R*0.8; hy = p.y - cur.y/gy*R*0.8; }
-    c.save(); c.shadowColor = col; c.shadowBlur = touch.id !== null ? 26 : 12; g = c.createRadialGradient(hx - 5, hy - 6, 1, hx, hy, 17); g.addColorStop(0, '#fff'); g.addColorStop(0.45, col); g.addColorStop(1, '#0a0c10'); c.fillStyle = g; c.beginPath(); c.arc(hx, hy, 17, 0, T2); c.fill(); c.restore();
-    c.fillStyle = '#aab4c0'; c.font = '600 12px system-ui'; c.textAlign = 'center'; if (PV.h >= 560) c.fillText(thumbWalk ? 'WALK' : 'HAND', p.x, p.y + R + 27);
+    const home = padCenter(), R = padR(), T2 = Math.PI*2, to = touch.id !== null ? {x:touch.cx, y:touch.cy} : home, near = touch.id !== null ? 0.45 : 0.16;
+    if (!(ring.x === ring.x)){ ring.x = home.x; ring.y = home.y; } ring.x += (to.x - ring.x)*near; ring.y += (to.y - ring.y)*near; const p = ring;
+    if (ring.sx !== Math.round(p.x) || ring.sy !== Math.round(p.y)){ ring.sx = Math.round(p.x); ring.sy = Math.round(p.y); box.style.setProperty('--px', ring.sx + 'px'); box.style.setProperty('--py', ring.sy + 'px'); }      // the blade stands on the ring
+    const act = touch.id !== null; c.lineCap = 'round';
+    c.strokeStyle = act ? '#ffffffd0' : '#ffffff80'; c.lineWidth = 1.5; c.beginPath(); c.arc(p.x, p.y, R, 0, T2); c.stroke();
+    let hx, hy;      // the dot: where your hand is, or which way you walk
+    if (thumbWalk){ hx = mover.out.s; hy = -mover.out.f; }
+    else { const gx = Math.max(0.001, (cur.x < 0 ? cal.reachL : cal.reachR)/100), gy = Math.max(0.001, (cur.y > 0 ? cal.reachU : cal.reachD)/100); hx = cur.x/gx; hy = -cur.y/gy; }
+    const m = Math.min(1, Math.hypot(hx, hy)), a0 = Math.atan2(hy, hx); hx = p.x + hx*R*0.72; hy = p.y + hy*R*0.72;
+    if (m > 0.08){ c.strokeStyle = col; c.lineWidth = 4; c.beginPath(); c.arc(p.x, p.y, R, a0 - 0.75*m, a0 + 0.75*m); c.stroke(); }
+    c.strokeStyle = col; c.lineWidth = 1.2; c.beginPath(); c.arc(hx, hy, 33, 0, T2); c.stroke();
+    c.fillStyle = '#f3f1ec'; c.beginPath(); c.arc(hx, hy, act ? 25 : 22, 0, T2); c.fill();
+    if (thumbWalk){ c.fillStyle = '#f3f1eca8'; c.font = '400 16px Jost, system-ui'; c.textAlign = 'center'; c.fillText('Walk', p.x, p.y + R + 28); }
     if (cal.moveMode !== 'off' && !thumbWalk) drawMoveDebug(c);
     { const a = 1 - (now - fx.t)/260; if (a > 0){ const s = c.createRadialGradient(PV.w/2, 0, 10, PV.w/2, 0, PV.h*0.8), k = Math.round(200*a*fx.a).toString(16).padStart(2, '0'); s.addColorStop(0, (fx.k === 'hurt' ? '#ff2010' : fx.k === 'parry' ? '#ffffff' : '#ffc070') + k); s.addColorStop(1, '#00000000'); c.fillStyle = s; c.fillRect(0, 0, PV.w, PV.h); } }
-    if (now - flashT < 1100){ c.font = '700 16px system-ui'; const w = Math.min(PV.w - 20, c.measureText(flashMsg).width + 34), y = 112; c.fillStyle = '#05070be0'; c.beginPath(); if (c.roundRect) c.roundRect(PV.w/2 - w/2, y - 21, w, 34, 17); else c.rect(PV.w/2 - w/2, y - 21, w, 34); c.fill(); c.fillStyle = '#ffd9a0'; c.fillText(flashMsg, PV.w/2, y + 2, PV.w - 40); }
+    if (now - flashT < 1100){ c.font = '500 17px Jost, system-ui'; c.textAlign = 'center'; const w = Math.min(PV.w - 20, c.measureText(flashMsg).width + 40), y = PV.h*0.72; c.fillStyle = '#f3f1ec'; c.beginPath(); if (c.roundRect) c.roundRect(PV.w/2 - w/2, y - 23, w, 38, 19); else c.rect(PV.w/2 - w/2, y - 23, w, 38); c.fill(); c.fillStyle = '#0b0d12'; c.fillText(flashMsg, PV.w/2, y + 2, PV.w - 40); }
   }
   requestAnimationFrame(loop);
 
@@ -4545,7 +4540,7 @@ function phoneMain(code){
     // voice chat: the mic streams to your PC, which passes it on to the other player
     let micStream = null, micCall = null, micOn = true;
     const micBtn = document.getElementById('pMic');
-    var showMic = () => { micBtn.style.display = ''; micBtn.textContent = !micStream ? '🎤 Mic' : micOn ? '🎤 Mic on' : '🔇 Muted'; micBtn.style.background = micStream && micOn ? '#1f9d55' : ''; };
+    var showMic = () => { micBtn.style.display = ''; micBtn.textContent = !micStream ? 'Microphone' : micOn ? 'Microphone on' : 'Microphone muted'; micBtn.style.background = ''; };
     const micHelp = e => {
       const n = e && e.name, ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
       const how = ios ? 'On iPhone: tap "aA" in the address bar > Website Settings > Microphone > Allow (or Settings > Safari > Microphone), then reload this page.'
@@ -4597,7 +4592,7 @@ function phoneMain(code){
       const lv = micOn ? clamp(Math.sqrt(sum/m.buf.length)*7, 0, 1) : 0;
       window.__micLvl = Math.max(lv, window.__micLvl*0.75);
       // fill the mic button with your level, so you can see the phone hears you
-      if (micOn){ const p = Math.round(window.__micLvl*100); micBtn.style.background = `linear-gradient(90deg, #2fe07a ${p}%, #1f6d45 ${p}%)`; }
+      if (micOn){ const p = Math.round(window.__micLvl*100); micBtn.style.background = `linear-gradient(90deg, #9fd6ff ${p}%, #0000 ${p}%) 0 100%/100% 2px no-repeat`; }
     }, 50);
     const gotMic = s => {
       micStream = s; micStream.getAudioTracks().forEach(t => t.enabled = micOn);
@@ -4674,13 +4669,13 @@ function phoneMain(code){
         }
         else if (d.t === 'mstate'){
           if (d.ph) document.getElementById('phone').dataset.ph = d.ph;
-          document.getElementById('pCalRoom').textContent = d.ph === 'cal' ? '✕ Cancel calibration' : 'Calibrate';
+          document.getElementById('pCalRoom').textContent = d.ph === 'cal' ? 'Cancel calibration' : 'Calibrate';
           document.getElementById('pSkip').hidden = !d.sk;
           { const el = document.getElementById('prc'); el.hidden = !d.rc; if (d.rc) document.getElementById('prcN').textContent = d.rc; }
           const b = document.getElementById('pReady');
           b.style.display = d.show ? '' : 'none';
-          b.textContent = d.ready ? 'READY ✓ (tap to undo)' : 'READY UP';
-          b.style.background = d.ready ? '#2a6dff' : '#1f9d55';
+          b.textContent = d.ready ? 'Waiting. Tap to undo' : 'Ready';
+          b.style.opacity = d.ready ? 0.6 : 1;
         }
         else if (d.t === 'ask'){ const box = document.getElementById('pask'); box.hidden = !d.id; box.dataset.id = d.id || ''; }
         // from the PC's calibration room
@@ -4708,9 +4703,6 @@ function phoneMain(code){
   };
   document.getElementById('pCal').onclick = () => { recenterMove(); send({t:'cal'}); flash('Recentered'); };
   document.getElementById('pRestart').onclick = document.getElementById('pRestart2').onclick = () => { draw.hidden = true; send({t:'restart'}); flash('Restart'); };
-  { const ign = document.getElementById('pIgn');
-    const place = () => { const p = padCenter(), x = PV.w*(p.x > PV.w/2 ? 0.215 : 0.785); ign.style.left = Math.round(x) + 'px'; ign.style.top = Math.round(p.y) + 'px'; };
-    place(); setInterval(place, 250); addEventListener('resize', place); }
   const draw = document.getElementById('pdraw');      // everything you only need now and then; against the AI the game waits while it's open
   document.getElementById('pGear').onclick = () => { draw.hidden = false; };
   document.getElementById('pDrawX').onclick = () => { draw.hidden = true; };
@@ -4728,7 +4720,7 @@ function phoneMain(code){
   document.getElementById('paskNo').onclick = () => answer(false);
   const skipBtn = document.getElementById('pSkip');
   skipBtn.onclick = () => { send({t:'skip'}); skipBtn.hidden = true; flash('Skipped: finding someone else'); };
-  const showLefty = () => { lBtn.classList.toggle('on', !!left); skipBtn.classList.toggle('on', !!left); lBtn.innerHTML = left ? 'Left-handed ✓' : 'Left-handed'; };
+  const showLefty = () => { lBtn.classList.toggle('on', !!left); skipBtn.classList.toggle('on', !!left); lBtn.innerHTML = `Left-handed<em>${left ? 'On' : 'Off'}</em>`; box.classList.toggle('lh', !!left); };
   showLefty(); window.__showLefty = showLefty;
   lBtn.onclick = () => { left = !left; showLefty(); diag.innerHTML = holdDiagram(left); send({t:'lefty', on:left}); flash(left ? 'Left-handed' : 'Right-handed'); };
   document.getElementById('pCalRoom').onclick = () => { const cancel = document.getElementById('phone').dataset.ph === 'cal'; draw.hidden = true; send({t:'calroom'}); flash(cancel ? 'Cancelled: previous settings kept' : 'Calibration: follow the PC screen'); };
@@ -4758,7 +4750,7 @@ function phoneMain(code){
     });
     ov.addEventListener('click', e => {
       if (ov.dataset.busy || e.target.closest('input, a, details')) return; ov.dataset.busy = '1';
-      btn.textContent = 'Connecting…'; btn.style.setProperty('background', '#1f9d55', 'important'); btn.style.boxShadow = '0 0 40px #1f9d5599';
+      btn.textContent = 'Connecting…'; 
       go.onclick();
       // connected: the screen goes (#phone.on). A problem: get out of the way so the message and Retry show
       const iv = setInterval(() => {
@@ -4772,7 +4764,7 @@ function phoneMain(code){
   // the big ignition button: blade on / off. And the double-bladed saber (two blades from one long hilt).
   var bladeOn = true, dblBlade = store.get('saber.dbl') === '1';
   const ignBtn = document.getElementById('pIgn'), dblBtn = document.getElementById('pDbl');
-  const showBlade = () => { ignBtn.classList.toggle('off', !bladeOn); box.classList.toggle('dark', !bladeOn); dblBtn.textContent = dblBlade ? 'Double blade ✓' : 'Double blade'; };
+  const showBlade = () => { ignBtn.textContent = bladeOn ? 'Blade off' : 'Blade on'; box.classList.toggle('dark', !bladeOn); dblBtn.classList.toggle('on', dblBlade); dblBtn.innerHTML = `Double blade<em>${dblBlade ? 'On' : 'Off'}</em>`; };
   showBlade();
   ignBtn.onclick = () => { bladeOn = !bladeOn; showBlade(); sfxIgnite(bladeOn); try { navigator.vibrate && navigator.vibrate(bladeOn ? [20, 30, 40] : 25); } catch(_){} };
   dblBtn.onclick = () => { dblBlade = !dblBlade; store.set('saber.dbl', dblBlade ? '1' : '0'); showBlade(); flash(dblBlade ? 'Double-bladed saber' : 'Single blade'); };
@@ -4826,7 +4818,7 @@ else {
   let last = null; try { last = JSON.parse(localStorage.getItem('saber.lastpc') || 'null'); } catch(_){}
   const link = (code, p) => { history.replaceState(null, '', location.pathname + location.search + '#phone=' + code + (p ? '&p=' + p : '')); hash.set('phone', code); if (p) hash.set('p', p); home.hidden = true; startPhone(code, p); $('pconnectBtn').click(); };      // connects straight from this tap
   if (last && /^[A-Z0-9]{5}$/.test(last.c)){ $('hLast').hidden = false; $('hLast').onclick = () => link(last.c, last.p); }
-  if (hash.get('join')){ $('homeSub').textContent = 'A friend invited you to a duel'; $('hPlay').innerHTML = 'Join the duel<small>Touch controls, on this phone</small>'; }
+  if (hash.get('join')){ $('homeSub').textContent = 'A friend invited you to a duel'; $('hPlay').textContent = 'Join the duel'; }
   $('hPlay').onclick = () => {
     $('hPlay').innerHTML = 'Loading…'; sfxInit();
     try { const r = document.documentElement.requestFullscreen; if (r && !document.fullscreenElement) r.call(document.documentElement, {navigationUI:'hide'}).catch(() => {}); } catch(_){}
@@ -4835,7 +4827,7 @@ else {
       touchStart(); startGame(); const t0 = performance.now(), iv = setInterval(() => { if ((window.DUELISTS && frameNo > 3) || performance.now() - t0 > 15000){ clearInterval(iv); home.hidden = true; resetRound(); } }, 60);
     }, 60);
   };
-  const pcs = on => { $('homeActs').hidden = on; $('homeActs').style.display = on ? 'none' : ''; $('homePC').hidden = !on; };
+  const pcs = on => { $('homeActs').hidden = on; $('homeActs').style.display = on ? 'none' : ''; $('homePC').hidden = !on; home.classList.toggle('pc', on); };
   $('hPC').onclick = () => pcs(true); $('hBack').onclick = () => pcs(false);
   $('hCodeGo').onclick = () => { const c = $('hCode').value.trim().toUpperCase(); if (/^[A-Z0-9]{5}$/.test(c)) link(c); else { $('hCode').focus(); $('hCode').placeholder = '5 LETTERS'; } };
 }
