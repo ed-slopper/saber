@@ -27,7 +27,7 @@ button.main{background:#f3f1ec;color:#0b0d12;border:0}
 'use strict';
 // ---- the same motion code as the game (imuStep / waveTrack / armOffset in index.html) ----
 const V=(x=0,y=0,z=0)=>({x,y,z}),add=(a,b)=>V(a.x+b.x,a.y+b.y,a.z+b.z),sub=(a,b)=>V(a.x-b.x,a.y-b.y,a.z-b.z),mul=(a,s)=>V(a.x*s,a.y*s,a.z*s),dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z,cross=(a,b)=>V(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x),len=a=>Math.hypot(a.x,a.y,a.z),norm=a=>mul(a,1/(len(a)||1)),lerpV=(a,b,t)=>add(a,mul(sub(b,a),t)),clamp=(v,a,b)=>v<a?a:v>b?b:v;
-const WAVE={hold:8,busy:.5,lean:.15,cap:.75,cross:1.3,out:1.1,quiet:.45,glide:.26,vmax:6};
+const WAVE={hold:8,busy:.5,lean:.15,cap:.4,quiet:.45,glide:.26,vmax:6};
 function phoneMatrix(a,b,g){const D=Math.PI/180,cA=Math.cos(a*D),sA=Math.sin(a*D),cB=Math.cos(b*D),sB=Math.sin(b*D),cG=Math.cos(g*D),sG=Math.sin(g*D);
   return{x:V(cA*cG-sA*sB*sG,cG*sA+cA*sB*sG,-cB*sG),y:V(-cB*sA,cA*cB,sB),z:V(cG*sA*sB+cA*sG,sA*sG-cA*cG*sB,cB*cG)};}
 const newImu=()=>({v:V(),I:V(),b:V(),fix:V(),sg:0,T:0,q:0});
@@ -55,10 +55,8 @@ function arm(){const p=local(toEarth(R,C.f0)),u=clamp(Math.atan2(p.x,p.z)/1.15,-
   const d=local(toEarth(R,C.u0));return V(u*(u<0?.55:.40)+WAVE.lean*d.x,v*(v>0?.45:.40),Math.min(1,Math.hypot(u,v))*.22);}
 // pushes added up on top of the arm guess; a hand that never rests is pulled back to the guess sooner, since the error has no chance to clear
 function track(dt){if(!C)return;const M=arm();let dI=local(sub(imu.I,C.I));if(len(dI)>.25)dI=V();
-  E=mul(add(E,sub(dI,sub(M,C.M))),Math.exp(-dt/(imu.T>1.6?WAVE.busy:WAVE.hold)));const o=add(M,E);if(len(o)>WAVE.cap)E=sub(mul(norm(o),WAVE.cap),M);C.I=imu.I;C.M=M;}      // the limit is on the whole reach: capping only the pushes lost part of every long move
-// across the body goes further than your real hand does, and the shoulders turn with it
-function pose(){const o=add(arm(),E);o.x*=o.x<0?WAVE.cross:WAVE.out;const w=clamp(o.x*.55,-.32,.12),SH=V(.18+w,1.42,Math.abs(w)*.5);let h=add(V(.12,1.32,.34),o);const q=sub(h,SH),l=len(q);if(l>.5)h=add(SH,mul(q,(.5+.16*(1-Math.exp(-(l-.5)/.16)))/l));      // the arm stretches out softly instead of stopping dead
-  return{h,d:norm(local(toEarth(R,C.u0)))};}
+  E=mul(add(E,sub(dI,sub(M,C.M))),Math.exp(-dt/(imu.T>1.6?WAVE.busy:WAVE.hold)));if(len(E)>WAVE.cap)E=mul(norm(E),WAVE.cap);C.I=imu.I;C.M=M;}
+function pose(){const SH=V(.18,1.42,0);let h=add(add(V(.12,1.32,.34),arm()),E);const o=sub(h,SH);if(len(o)>.62)h=add(SH,mul(norm(o),.62));return{h,d:norm(local(toEarth(R,C.u0)))};}
 
 // ---- sensors ----
 const vec=q=>q&&q.x!==null&&q.x!==undefined?V(q.x,q.y,q.z):null;let got=false,moved=false,beat=1/60;
@@ -111,12 +109,12 @@ function draw(){requestAnimationFrame(draw);const now=performance.now(),dt=Math.
   let p=R&&C?pose():{h:V(.12,1.32,.34),d:norm(V(-.15,1,.35))},trail;
   if(play){const t=play.t0+(now-play.s)*.5,k=play.a.findIndex(q=>q.t>=t);if(k<0){play=null;$('replay').textContent='Replay';}else{p=play.a[k];trail=play.a.slice(Math.max(0,k-9),k+1);}}
   if(!play){if(R&&C){rec.push({t:now,h:p.h,d:p.d});while(rec.length&&now-rec[0].t>5000)rec.shift();}trail=rec.slice(-9);}
-  cam.x+=(clamp((p.h.x-.12)*.45,-.26,.16)-cam.x)*Math.min(1,dt*9);      // lean a little with the hand so it stays in view
+  cam.x+=(clamp((p.h.x-.12)*.45,-.16,.16)-cam.x)*Math.min(1,dt*9);      // lean a little with the hand so it stays in view
   limb(V(0,0,1.02),turn(V(0,.82,1.02),ax,az),.05,.04,'#4a3323');BOX.forEach(box);
   for(let i=1;i<trail.length;i++){const A=trail[i-1],B=trail[i],q=[add(A.h,mul(A.d,.3)),add(A.h,mul(A.d,L)),add(B.h,mul(B.d,L)),add(B.h,mul(B.d,.3))];if(q.every(z=>deep(z)>.12)&&!hidden(q[2]))poly(q,'rgba(90,170,255,'+(.3*i/trail.length)+')');}
-  const tw=clamp((p.h.x-.12)*.5,-.28,.1),lh=add(p.h,mul(p.d,-.1)),g='#2b2f3a',sk='#39404f';
-  limb(V(-.34+tw,1.2,-.02),lh,.075,.042,g);limb(add(p.h,mul(p.d,-.15)),add(p.h,mul(p.d,.06)),.017,.019,'#8f949c');blade(p.h,p.d);
-  limb(V(.36+tw,1.2,-.02),p.h,.08,.044,sk);for(const[o,q]of[[lh,'#454c5c'],[p.h,'#545d70']])for(let i=-1;i<=1;i++){const a=add(o,mul(p.d,i*.024)),z=P(a);c.fillStyle=q;c.strokeStyle='#1b1f28';c.lineWidth=1.5;c.beginPath();c.ellipse(z[0],z[1],.036*z[2],.015*z[2],Math.atan2(-p.d.y,p.d.x)+Math.PI/2,0,7);c.fill();c.stroke();}
+  const lh=add(p.h,mul(p.d,-.1)),g='#2b2f3a',sk='#39404f';
+  limb(V(-.34,1.2,-.02),lh,.075,.042,g);limb(add(p.h,mul(p.d,-.15)),add(p.h,mul(p.d,.06)),.017,.019,'#8f949c');blade(p.h,p.d);
+  limb(V(.36,1.2,-.02),p.h,.08,.044,sk);for(const[o,q]of[[lh,'#454c5c'],[p.h,'#545d70']])for(let i=-1;i<=1;i++){const a=add(o,mul(p.d,i*.024)),z=P(a);c.fillStyle=q;c.strokeStyle='#1b1f28';c.lineWidth=1.5;c.beginPath();c.ellipse(z[0],z[1],.036*z[2],.015*z[2],Math.atan2(-p.d.y,p.d.x)+Math.PI/2,0,7);c.fill();c.stroke();}
   if(R&&C)$('num').textContent=(play?'Replay\n':'')+hits+(hits===1?' hit':' hits')+(best?'\nBest '+(best*3.6).toFixed(0)+' km/h':'');
 }
 requestAnimationFrame(draw);
