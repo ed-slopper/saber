@@ -233,7 +233,7 @@
     <div id="pdiag"></div>
     <input id="pName" maxlength="16" autocomplete="off" placeholder="Your name">
     <button id="pconnectBtn">Connect</button>
-    <div id="pst">Hold the phone upright like a hilt, side-on to your screen, thumb on the pad.</div>
+    <div id="pst">Hold the phone upright like a hilt, side-on to your screen.</div>
     <div id="ptip">Wi‑Fi works best. A weak signal makes the saber lag.</div>
     <details><summary>Your stats</summary><div id="pstats"></div></details>
     <a id="pSolo">Play on this phone instead</a><div class="ver"></div>
@@ -1427,7 +1427,7 @@ function initPeer(){
 // you knock and they hand you their game code; if it's empty, you wait there yourself.
 // =====================================================================================
 const LOBBY_SLOTS = 4;
-const LOBBY_PREFIX = 'lsduel-lobby-' + (new URLSearchParams(location.hash.slice(1)).get('lobby') || 'v1') + '-';
+const LOBBY_PREFIX = 'lsduel-lobby-' + (new URLSearchParams(location.hash.slice(1)).get('lobby') || 'v2') + '-';
 const LB = {state:'idle', slot:0, peer:null, probe:null, t:0, handing:0, retryAt:0};
 // Skip (phone button, public-lobby matches only): leave this opponent and don't get paired with them again for 10 minutes
 let lobbyMatch = false;
@@ -3911,7 +3911,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-23j (motion only: wave the phone, no thumb or camera needed)';
+const BUILD = 'build 2026-12-23l (motion only: wave the phone, no thumb or camera needed)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
