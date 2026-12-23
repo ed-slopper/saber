@@ -182,7 +182,7 @@
   <button id="bReset" style="display:none">Restart round (R)</button>
   <button id="bView" style="display:none">Toggle view (V)</button>
   <label>Game speed <input type="range" autocomplete="off" id="ts" min="0.1" max="1" step="0.05" value="1"><span id="tsv">1.00×</span></label>
-  <label style="display:none">First-person field of view <input type="range" autocomplete="off" id="fov" min="60" max="125" step="5"><span id="fovv"></span></label>
+  <label>Field of view <input type="range" autocomplete="off" id="fov" min="70" max="125" step="5"><span id="fovv"></span></label>
   <label id="lLefty" style="display:none"><input type="checkbox" autocomplete="off" id="lefty"> Left-handed</label>
   <label id="lShowIn"><input type="checkbox" autocomplete="off" id="showIn" checked> Show phone inputs</label>
   <label>AI difficulty <input type="range" autocomplete="off" id="aiSkill" min="0" max="1" step="0.05" value="0.4"><span id="aiSkillV"></span></label>
@@ -1795,7 +1795,7 @@ const store = {
   set(k, v){ try { localStorage.setItem(k, v); } catch(_){} },
 };
 let lefty = store.get('saber.lefty') === '1';
-let fov = 82;               // a film lens rather than a fisheye: your opponent fills the frame
+let fov = clamp(+(store.get('saber.fov') || 110), 70, 125);      // wide, so you can see both blades and what is coming; set in the menu
 const keys = {};
 const myIdx = () => role === 'guest' ? 1 : 0;
 const glc = document.getElementById('gl');
@@ -2753,7 +2753,7 @@ function placeCamera(S, me, aspect){
   const eye = new THREE.Vector3(mf.p[0], mf.p[1], mf.p[2]);
   const look = new THREE.Vector3(of.p[6], of.p[7], of.p[8]); // opponent chest
   const crTop = CR.active && CR.phase === 'walk';     // calibration room: high view from behind so you see all the boxes
-  const wantFov = (view === 'fp' && !crTop ? fov : 72) + (TOUCH.on && aspect < 0.8 ? 12 : 0);
+  const wantFov = view === 'fp' && !crTop ? fov : 72 + (TOUCH.on && aspect < 0.8 ? 12 : 0);
   if (camera.fov !== wantFov){ camera.fov = wantFov; camera.updateProjectionMatrix(); }
   if (crTop){
     const pel = new THREE.Vector3(mf.p[9], 0, mf.p[11]);
@@ -3685,7 +3685,7 @@ setInterval(() => {
 document.getElementById('bReset').onclick = restart;
 document.getElementById('bView').onclick = () => { view = view === 'fp' ? 'tp' : 'fp'; };
 const fovEl = document.getElementById('fov'), fovv = document.getElementById('fovv'), leftyEl = document.getElementById('lefty');
-fovEl.value = fov; fovv.textContent = fov + '°'; leftyEl.checked = lefty;
+fovEl.value = fov; fovv.textContent = fov + '°'; fovEl.oninput = () => { fov = +fovEl.value; fovv.textContent = fov + '°'; store.set('saber.fov', fovEl.value); }; leftyEl.checked = lefty;
 
 leftyEl.onchange = () => {
   lefty = leftyEl.checked; store.set('saber.lefty', lefty ? '1' : '0');
@@ -3911,7 +3911,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-23l (motion only: wave the phone, no thumb or camera needed)';
+const BUILD = 'build 2026-12-23m (motion only: wave the phone, no thumb or camera needed)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
