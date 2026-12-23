@@ -1581,7 +1581,7 @@ let myRating = null, oppRating = null;
 const myR = () => myRating ? myRating.r : 1000;
 // Ranked bots: if nobody real turns up soon, you get matched with a named bot whose Elo sits near yours;
 // the AI's skill follows its Elo. (The build label bottom-left ends in "ai" while you're playing one.)
-const BOT_NAMES = ['Kestrel', 'vexa_09', 'DarthNoodle', 'Rook', 'saberkid22', 'Juno', 'MaceWinnow', 'ghostline', 'TalonX', 'Orin', 'lumen', 'Bastila_fan', 'Kyber_Kat', 'Zeph', 'Nyx88', 'Ashkii', 'redshift', 'Pallas', 'DuelMaster3000', 'Quill', 'Sora_v', 'HiltHunter', 'Marrow', 'Ixtli', 'novaa', 'Brakk', 'Tessaly', 'kai.r', 'Voss', 'Ember'];
+const BOT_NAMES = ['Kestrel', 'vexa_09', 'NoodleArm', 'Rook', 'saberkid22', 'Juno', 'Winnow', 'ghostline', 'TalonX', 'Orin', 'lumen', 'basil_fan', 'Cobalt_Kat', 'Zeph', 'Nyx88', 'Ashkii', 'redshift', 'Pallas', 'DuelMaster3000', 'Quill', 'Sora_v', 'HiltHunter', 'Marrow', 'Ixtli', 'novaa', 'Brakk', 'Tessaly', 'kai.r', 'Voss', 'Ember'];
 const BOT = {on:false, name:'', r:1000, skill:0.5, wait:18000 + Math.random()*12000, crowd:3 + Math.floor(Math.random()*6), crowdT:0, last:''};
 const botSkill = r => clamp(0.5 + (r - 1100)/600, 0.02, 1);     // 800 = clumsy, 1100 = the old default AI, 1400+ = fastest reflexes
 function botStart(){
@@ -2654,7 +2654,7 @@ function walkHint(S, rdt){
   const mv = withSlot(1, () => usingPhone() && phoneMv());
   const walking = !!mv && (Math.abs(mv.f) > 0.15 || Math.abs(mv.s) > 0.15);
   const me = S && S.f[myIdx()];
-  const fighting = !!(S && me && me.al && !S.over && !S.rp && !CR.active && !REPLAY && gameMode !== 'split' && withSlot(1, usingPhone));
+  const fighting = !!(S && me && me.al && !S.over && !S.rp && !CR.active && !REPLAY && gameMode !== 'split' && withSlot(1, () => usingPhone() && !phone.wv));   // motion only walks by moving the phone, not by the camera
   walkIdle = walking ? 0 : fighting ? walkIdle + rdt : walkIdle;   // adds up across rounds; only walking resets it
   const show = fighting && walkIdle > 7, key = show ? (lefty ? 'L' : 'R') : '';
   if (key === walkHud.dataset.k) return;
@@ -3312,9 +3312,9 @@ document.getElementById('bPractice').onclick = () => { leaveOnline(); gameMode =
 document.getElementById('bHost').onclick = () => {
   if (!peerReady){ openModal('<p>Still connecting to the matchmaking broker… try again in a second.</p>'); return; }
   const link = baseUrl() + '#join=' + myCode;
-  openModal(`<h3>Invite a friend</h3><p>Your code: <b style="font-size:24px;letter-spacing:3px">${myCode}</b></p>
-    <p>Send them this link, or the code for “Join with code”:</p><input readonly value="${link}" onclick="this.select()">
-    ${location.protocol === 'file:' ? '<p class="warn">This page is a local file, so the link only works on your PC. Send your friend the HTML file plus the code above, or host the file (see README).</p>' : ''}
+  openModal(`<h3>Invite a friend</h3>
+    <p>Send them this link:</p><input readonly value="${link}" onclick="this.select()">
+    ${location.protocol === 'file:' ? '<p class="warn">This page is a local file, so the link only works on your PC. Open the game from its web page to invite a friend.</p>' : ''}
     <p style="font-size:12px;opacity:.7">You keep fighting the AI until they connect.</p>`);
 };
 document.getElementById('bJoin').onclick = () => {
@@ -3920,7 +3920,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-23n (motion only: wave the phone, no thumb or camera needed)';
+const BUILD = 'build 2026-12-23o (motion only: wave the phone, no thumb or camera needed)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;

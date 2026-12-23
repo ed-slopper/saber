@@ -1,131 +1,131 @@
-# Saber Duel — first-person prototype
+# Saber Duel
 
-The game is `index.html`; the look is `film.js` (renderer and set) and `duelists.js` (the two sculpted fighters, made by `art/sculpt.py`). Keep the three files together.
+![Two duelists in the turbine foundry](art/hero-wide.jpg)
+
+A first-person saber duel in the browser. The PC or TV shows the game, and your phone is the saber.
+
+**[Play it here](https://ed-slopper.github.io/saber/new/)**
 
 ## Play
-- **On this PC:** double-click `index.html`, or run `powershell -File serve.ps1` and open http://localhost:8123
-- **On a phone by itself:** open the page on the phone and tap **Fight**. Left thumb walks, right thumb is the blade (swapped when left-handed). Drag from anywhere on your side and the ring comes to your thumb: a quick flick winds up and cuts all the way across, a slow drag steers the blade to block, a tap stabs, letting go returns to guard. The camera button switches between first and third person, and the menu pauses the fight. Works upright or sideways, with a lighter version of the film look. **Use phone as saber** turns the phone into the controller for a PC, and **Reconnect to my PC** goes back to the last PC it joined.
-- **The phone controller:** a blade of light standing on a thumb ring. The ring rests near the edge on your saber hand's side and moves to wherever your thumb lands. Between rounds the crystals are listed on the free side. **Blade off** and **Options** (Left-handed, Thumb mode, Double blade, Dual wield, Microphone, Calibrate, Recenter, Restart round) are at the bottom; Options pauses a fight against the AI.
-- **Motion only (on by default):** no thumb and no finger on the camera. The saber hand goes where you move the phone: across, up, down, forward, back. Push the phone out to step in, pull it back to step away, move it well across to sidestep; when your opponent is out of reach you close in by yourself. A phone can't sense its position, only turning and pushes, so the game blends an arm model (which way the phone points) with the pushes added up, and zeroes the error whenever your hand rests (`imuStep` and `waveTrack` in `index.html`; the settings are in `WAVE`). If the hand ever feels off, Recenter. Dragging on the screen still nudges the hand. Turn it off under **Options** to go back to the thumb pad and the back camera.
-- **The look of the menus:** Italiana for titles and Jost for everything else (`art/fonts/`, both under the SIL Open Font License), one white button per screen, plain text rows for the rest. The title pictures are `art/hero.jpg` and `art/hero-wide.jpg`, rendered from the game.
-- **Controls:** on a PC the phone is the only controller (no mouse or keyboard play). The QR code to connect it pops up as soon as the game opens. Swing the phone as the hilt, use the thumb pad to move your hand, and put a finger on the back camera to walk. Restart and Recenter are on the phone. Without a phone connected, your fighter just holds guard. The side panel's Toggle view button switches to a third-person camera.
-- **Public lobby:** the game puts you in a public lobby and pairs you with another real player automatically, with no codes. Until someone shows up you play the AI. When you're paired, the screen says ONLINE · VS A REAL PLAYER and a green REAL PLAYER tag floats over your opponent (the AI gets a grey AI tag). If the other player leaves, you go back to the AI and the lobby finds you someone new (it notices a closed window within about 8 seconds).
-- **Starting a round:** every round starts with a see-through ghost saber held straight up (the Recenter pose). With a phone you don't have to match the ghost: just hold the phone upright (within about 30° of truly vertical, anywhere) for half a second and you're ready, so your centre is always a vertical blade even if the old centre was off. The moment you ready up, however you are holding the phone becomes your recenter point. If you haven't readied up after 2 seconds, a 3-second countdown appears (the PC shows how to hold the phone, the phone shows the count) and at zero it recenters wherever you are holding it and readies you up; once ready you stay ready. Every round's start lasts at least about 2 seconds (you can't be ready sooner), so the before-round phone buttons like **Calibrate** stay up long enough to tap. The AI readies itself. The round starts when every player is ready, and nobody can walk or cut before that.
-- **Which way the phone faces:** upright, with its screen facing **left** (right for left-handers). The tracking assumes this, so the PC shows a picture of it before every round until you're ready.
-- **Matches:** against a real player, the first round starts a best-of-7 match: the first to win 4 rounds wins, and a round where both die is replayed. The score shows at the top. After the match the next round starts a rematch. Invite a friend and Join with code still work for private matches, with the same rules.
-- **Your name:** type it on your phone before tapping Connect (the phone remembers it). It's shown over your fighter for your opponent, used in the messages and score, and sent to online opponents.
-- **Your stats (saved on your phone):** the phone keeps your record by itself: matches played, won and lost, best-of-7 rounds won and lost, rounds against the AI, kills and deaths, limbs cut off, beheadings, cut in half, stabs, cuts, heart and brain hits, which body parts you cut off most, and which you've lost. They show on the phone's connect screen, with a small "reset stats" link. Online, your stats are sent to your own phone, so each player keeps theirs; in local splitscreen each phone keeps its own player's.
-- **Join public lobby:** the PC button (it used to say Duel vs AI). You don't need to calibrate first (it's still recommended for better control); you play the AI while you wait.
-- **Phone inputs panel:** the bottom-left corner of the monitor shows what your phone is sending, live: a little 3D phone (with its saber) that turns the way your phone is tilted compared with your last Recenter, your thumb on the pad (yellow), your finger on the back camera (green when it's covering the lens) with an arrow for the way it's walking you, and a purple crouch bar. In local splitscreen each player gets their own. Turn it off with **Show phone inputs** in the side panel.
-- **Dual wield:** after your phone connects, tap **Options** and **Dual wield** on it. A QR code pops up: scan it with a second phone and tap **Connect as 2nd saber**. That phone is a second saber in your other hand. Hold it the mirror way round (screen facing the other way). Both sabers cut, stab and clash, and it works vs AI, online and in local splitscreen. Recenter on either phone recenters both. If the second phone disconnects, the second saber goes away.
-- **Walking calibration pauses:** each box waits 1.2 s before it starts, then your finger has to sit still on the camera for 1 s (counted down on screen) before it records or moves you. Lifting your finger restarts the countdown, so you can settle it where you want first.
-- **Voice chat:** after your phone connects, tap **Options** and **Microphone** on it (phones only allow the mic from a tap). If the mic is blocked, a red note on the phone says why and how to allow it (iPhone: "aA" > Website Settings > Microphone; Chrome: the icon left of the address > Permissions > Microphone), then reload the page. Your voice goes from the phone to your PC and on to the other player's PC, and theirs plays through your PC's speakers, during online matches (public lobby, Invite a friend, Join with code). Tap **🎤 Mic on** on the phone to mute or unmute. If the browser blocks sound, click anywhere on the PC page once. Headphones on the PC stop your opponent hearing themselves echo back. The status line (top left) shows "voice: mic on · hearing them".
-- **The duelists:** original characters, sculpted in code and reduced in Blender. The red saber is the **Warlord** (lapped iron and bronze plates, a split mask with a glowing seam, a swept crown, an oxblood cape). Every other colour is the **Drifter** (quilted coat, hood, verdigris mask and shoulder guard, scarf). Both wear a cloth cape that swings and drapes, and both can be cut anywhere: the body is really divided where the blade went through. To change them, edit `art/sculpt.py` and follow the commands at its top (`art/preview.py` renders them in Blender). If `duelists.js` can't load, the old simple figures are used.
-- **Mic meters:** the phone inputs panel also shows two voice meters: **you** (your phone's mic, green) and the other player (orange, with their name). Each phone measures its own mic and sends the level along with its motion, so the meter works without hearing yourself and without clicking the PC. "off" means that phone's mic isn't turned on.
-- **Ignition button:** **Blade off / Blade on** at the bottom of the phone turns your blade off and on, with the ignite/retract hum. The blade on the phone's screen goes with it. An unlit blade can't cut or block.
-- **Double-bladed saber:** tap **Options**, then **Double blade** on the phone (it remembers your choice). You get a long hilt with your hand in the middle and a slightly shorter blade out of each end. Both ends cut, both block, and a hit on the back blade twists the saber the other way round your hand.
-- **Your own blade can hurt you:** swing it hard into yourself (easy with the double blade's back end) and you get cut, lose limbs or die, just like from an enemy's blade. Only a real swing counts: holding it near you, walking, or the saber settling into your guard never cuts you, and the forearm holding it is never hit. Self-cuts don't count as hits in your stats.
-- **Pain sound:** built in but muted (set `PAIN_SOUND = true` in index.html to bring it back).
-- **Plasma, not an edge:** the blade burns on contact but needs real speed to cut cleanly: about 5 m/s where it touches a limb or the neck, 7 m/s for the torso. Slower, it sears burn marks and melts its way in while the body drags on the blade: resting it on a limb burns it off in about 3 s, the neck in about 2.6 s, the torso in about 6 s, and pushing or sawing melts a bit faster. A medium-speed hit leaves a burnt gash. The heart and brain die at once to a strike over 4 m/s, or after holding a slow push on them for about 0.6 to 0.8 s.
-- **Lodged blades:** a blade that bites in without cutting through gets lodged in the groove it has burned. It can't go deeper than the burn or slip sideways out of it; pushing harder melts deeper faster, and a hard, fast drive deeper still cuts through. Only motion across a limb cuts it; sawing along it just scorches. The push is shared, so it's dynamic: a lodged blade shoves the body (a dead one more), and if the enemy moves they drag your saber with them, or pull off it. It comes free when you pull back out the way it went in, slide it out along its length, or yank it hard.
-- **Death slow-mo:** the moment someone dies, the live game (blades included) drops into super slow-mo for about 2 seconds, so you see your swing carry on through them, then eases back to normal speed. The next round starts 3 seconds after the kill (a 3-2-1 countdown that runs during the slow-mo). Restart skips it.
-- **Match montage:** at the end of an online best-of-7 match, once the final death slow-mo is over, a replay montage of every round's kill (plus its biggest other moment) plays automatically for both players. Click, Space or Restart skips it. It's the only replay: there is no highlights button.
-- **Strike power:** when blades meet, the harder strike wins. Strike power is how fast you are really swinging: the phone sends its peak spin (gyro) and acceleration, and the game also measures how fast your control is moving the blade (a blade just pressed against a block doesn't count as fast). A fast strike into a blade that's only being held knocks it back hard (the faster, the further, and more if you hit near the tip), and for a moment its owner's grip goes loose (up to about half a second) before it springs back to where they're holding it. If both of you swing hard, both blades bounce. A slow push barely moves it. Big hits say "...'s blade is knocked aside!".
-- **Phone connection status:** while connecting, the phone shows which step it's on (1 of 2: reaching the matchmaking server; 2 of 2: linking to your computer). If a step fails, or hangs for 15 seconds, it says what's probably wrong and what to try, with a **Retry** button. Retry also appears after a disconnect.
-- **Tutorial video:** the first time a phone connects to a PC, a window plays the phone controls tutorial (https://www.youtube.com/watch?v=HBUL9geqibU), with sound if you've already clicked or pressed a key on the PC page; otherwise it starts muted (browsers require that) and your first click or key anywhere turns the sound on. The **Tutorial video** button in the side panel shows it again any time.
-- **Arena:** the turbine foundry, built in `film.js`: a wet round deck 19 m across over a glowing pit, ringed by leaning ribs, three backlit turbines and three furnace walls. Anything knocked past the deck's edge falls into the pit. The model in `arena-model/` is no longer used.
-- **Cuts:** a cut shows what's inside: charred skin at the rim, muscle, fat and bone, and glowing cracks that cool over a few seconds. It smokes and drips molten bits, the clothes and armour around it are singed, and glancing hits leave a ragged burnt gash. Dragging a blade across the floor leaves a glowing line that cools to a scorch mark.
-- **Thrust:** jab the phone forward along the blade and the saber thrusts about 26 cm further. Swinging doesn't set it off.
-- **Parry:** bring your blade up just as a hard swing arrives (within about a third of a second) and catch it on the lower two thirds of your blade: the attacker's saber is thrown aside for half a second, which is your opening.
-- **Thumb walking:** between rounds, tap **Thumb: moves hand** on the phone to switch it to **Thumb: walks** (up = forward). The back camera isn't needed then. Double-tap to recenter is off in this mode.
-- **Steadier, quicker saber:** the PC carries the phone's turn forward by the moment the signal took to arrive, and smooths the tremble of a hand held still.
-- **AI difficulty:** a slider in the menu, Novice to Merciless. Better AIs swing faster and straighter, give less warning, chain attacks, feint, and go for you when your blade is knocked away. With **AI adapts to how well you fight** ticked, it moves a little after every round.
-- **Film look:** the blades are real light sources (on bodies, floor and haze), the turbines cast shafts and shadows through drifting haze, and the picture gets bloom, a filmic curve, slight lens softness and grain. If the PC can't hold about 42 frames a second, the picture's resolution drops step by step until it can.
-- **Connection tip:** the QR window and the phone's connect screen remind you to put the phone on Wi‑Fi (or a very strong cell signal). A weak connection makes the saber lag.
-- **Defaults:** game speed starts at 1× against the AI (a match against a real player always runs at full speed, 1×), and the field of view is 82° (a film lens; change `let fov` in index.html, it used to be 125°). Everything on the PC sits behind a hamburger menu (☰, top right): Join public lobby, Invite a friend, Local splitscreen, Tutorial video, the game speed and Show phone inputs. It closes when you pick something or click outside it. Left-handed and Calibrate are on the phone. The QR window comes back by itself if no phone is connected.
-- **Local splitscreen:** two players on one PC. Click **Local splitscreen**: the window has a separate QR code for each player. Each player scans their own code with their own phone and types their name there, then click **Start split screen**. Player 1 plays on the left half of the monitor and player 2 on the right, each in first person with their own name and HUD. Same rules as online: practice rounds until both phones press hold up to start, best of 7. In split screen the side panel tucks behind a **Menu** button (top right) so it doesn't cover player 2. Both players share the PC's arm-range calibration; each phone keeps its own finger-walking calibration.
-- **Cutting:** a solid slash through the waist or chest cuts a body in half, and the halves fall apart. Limbs come off, stabs leave burnt holes (in and out the back if the blade went through), and grazing cuts leave burnt gashes. Cut ends show a charred rim, raw flesh and bone, with a glowing burn that fades. Blood sprays in the direction of the swing, cut ends and fresh holes keep dripping, and charred bits fly off. Blood and bits stay on the floor until the next round.
-- The heart still shows through as a dim ember, so you know where to aim.
-- First-person field of view and left-handed mode are in the side panel. Both are remembered.
-- Game speed defaults to 0.10× (slow-mo). Everything slows down (the AI, bodies, falling limbs, walking) except the sabers of human players, which keep moving in real time, so you get jedi reflexes. Drag the slider up to 1× for full speed.
 
-- **Sound:** swinging a saber makes a whoosh that gets louder and higher the faster you swing. Blades clashing make a hissing, flickering plasma burn, and cutting a body makes a sharp slice followed by a searing sizzle. Set the volume with the Sound volume slider. Browsers only allow sound after your first click or key press.
-- **Practice room:** a ring of dummies with their sabers frozen in different guards. You face whichever one is nearest. Their blades still block you.
-- When a round ends (or the practice room is cleared), the next one starts automatically after 3 seconds.
+**On a PC, with your phone as the saber**
+1. Open the [game page](https://ed-slopper.github.io/saber/new/) on the PC. A QR code appears.
+2. Scan it with your phone's camera. Wi‑Fi works best, because a weak signal makes the saber lag.
+3. Type your name and tap **Connect**.
+4. Hold the phone upright like a sword handle, with its **screen facing left** (right if you're left-handed).
 
-## Online with a friend (P2P, no server to run)
-Click **Invite a friend** and send them the link or the 5-letter code. They click **Join with code**.
-The public PeerJS broker is only used for the handshake. After that the two browsers talk directly.
-Your PC runs the physics and streams the result to your friend.
+**On a phone by itself:** open the page on the phone and tap **Fight**.
 
-## Phone as the saber hilt
-The PC shows a QR code when it opens: scan it with your phone camera (on Wi‑Fi). Whenever no phone is connected (you closed the pop-up, or the phone left), the QR code pops back up within about 2 seconds (even mid-round), and it closes by itself as soon as your phone is sending again. The QR link carries the game version, and a phone running an older copy reloads itself to match the PC. The phone opens on a blurred screen with one big **Press to connect** button; tap anywhere on it to connect (phones only give motion data after a tap). The button turns green and says Connecting… until it is connected. If the phone loses the connection (for example you switch apps and come back), the same screen comes back as **Tap to reconnect**: one tap reconnects without reloading the page. Hold the phone upright like a hilt, side-on to your monitor. Its screen should face left if you use your right hand, or right if you tick **Left-handed**. Then tap *Recenter* on the phone, or press C. Both the PC and the phone show a diagram of this grip.
+A phone that has joined your PC before doesn't need to scan again: tap **Reconnect to my PC** on the phone's title screen. The PC needs to have the game open.
 
-**Phone buttons:** they change with the round. **Skip (public matches):** in a match the public lobby set up, a purple **Skip** button sits in the bottom corner of the phone away from your thumb pad (bottom-left, or bottom-right when left-handed). Tap it to leave that player: you go back to the AI and the lobby looks for someone else, and you won't be paired with the player you skipped again for 10 minutes. It doesn't show in Invite a friend or Join with code matches. **Blade colour traits** (loosely after the Star Wars lore; each swatch is labelled on the phone): **Red · Power** (Sith aggression): your blade cuts through bodies 5% harder. **Blue · Guard** (Jedi Guardian): clashes knock your saber aside 5% less. **Purple · Clash** (Mace Windu's attacking style): you knock their saber aside 5% harder. **Yellow · Recall** (Jedi Sentinel): a dropped saber is force-pulled back to your other hand 5% sooner. **Green · Endure** (Jedi Consular): enemy blades cut and burn into you 5% more slowly. The AI is red unless you pick red (then it is blue). **Players online:** a green badge with a little avatar shows how many people have the game open on a PC (phones don't count). While you wait for a real player in the public lobby it sits right under the "Waiting for a real player" line; the rest of the time it sits in the top-left corner. There is no server: one open game holds a well-known "hub" id on the PeerJS broker, everyone else connects to it, and if that player leaves another game takes over within a few seconds. **How to walk:** if you fight for 7 seconds in all (it adds up across rounds) without walking, a picture strobes on the left of the PC screen showing a finger covering the phone's back camera ("Cover the back camera to move"); it goes away the moment you walk. **Blade colour:** only between rounds (before a round starts and after one ends, never while fighting or in the practice room) a column of five swatches (yellow, purple, red, blue, green) sits under the hand button, on the side away from the thumb pad; tap one to change your blade colour (remembered, and sent to your opponent online; if you pick red the AI goes blue). A hand button sits at the top of the phone (not during a fight): **Left-handed** on the left, or in left-handed mode **Right-handed** on the right; tap it to switch hands; it flips the same setting as the PC's Left-handed box, and the how-to-hold picture shows only your hand. There is no Recenter button: before each round it recenters by itself (when you ready up, or after the countdown). While you fight and after a round: the big red **Restart** at the top. Before a round (the ghost ready-up, which also recenters for you): no Restart and no Recenter; **Calibrate**, **Double blade**, **Dual wield** and the mic. After a round: the same, with **Restart** huge and red. The ignite button always sits just below the buttons. The build version shows in the bottom-left corner of the PC and the phone.
+## Controls
 
-**Game speed:** 1× by default. Lower it in the menu if you want slow-mo against the AI.
+### Phone as the saber
+**Motion only** is on by default, so you need no thumb and no camera:
 
-**Death camera:** when you die, the camera rises out of your body and looks down at it. When your opponent dies, the view eases toward their body instead of following every flop.
+- **Swing:** the saber follows the phone, and your hand goes where you move it.
+- **Thrust:** jab the phone forward.
+- **Walk:** push the phone out to step in, pull it back to step away, or move it well across to sidestep. If your opponent is out of reach, you close in by yourself.
+- **If the hand feels off:** tap **Recenter** in Options. Every round start also recenters you.
 
-**PC screen:** one line at the top says what's happening (scan the QR code, waiting for a real player while you play the AI, or playing a real player). The old status and help text only shows with `?debug` added to the address. The mouse cursor stays visible.
+A phone can only sense turns and pushes, not its position. The game works out where your hand is from those, and corrects itself whenever your hand rests.
 
-**Thumb pad:** once connected, the phone shows a pad at middle-right (middle-left when left-handed). Rest your thumb on it and slide to move your hand, which is the saber's pivot. It works like a joystick: left/right moves your hand left/right and up/down moves it up/down, whichever way the phone is held. Two other direction modes are in Calibrate. Double-tap the pad to recenter. Tap **Calibrate** on the phone to tune thumb travel, how far the hand reaches in each direction (left reaches farthest by default, and the body twists to reach across), direction, deadzone, curve, smoothing and more. **Copy calibration** (on the phone, or in the PC's phone window) gives you text you can paste back in, or send to Claude to set better defaults.
+**Blade off / Blade on** is always on the phone's screen. An unlit blade can't cut or block. **Options** is there between rounds:
 
-**Sound on the phone:** when sabers touch or cut, the phone plays the same hit sound. On iPhone it plays even with the silent switch on. Set the volume under Calibrate, in "Sound".
+| Option | What it does |
+|---|---|
+| Left-handed | Swaps hands. |
+| Motion only | Turn it off to move your hand with your thumb and walk with a finger on the back camera. |
+| Thumb | With Motion only off, your thumb can walk instead of moving your hand. |
+| Double blade | A long hilt with a blade at each end. Both cut and block. |
+| Dual wield | Shows a code for a second phone, which becomes the saber in your other hand. Hold it with its screen facing the other way. |
+| Microphone | Voice chat with an online opponent. |
+| Calibrate | Fits the swing range to your arm. |
+| Recenter | Makes the way you're holding the phone the new centre. |
+| Restart round | Restarts at once against the AI. Online, both players have to ask for it. |
 
+### Playing on the phone itself
+- One thumb walks and the other is the blade.
+- A quick flick cuts all the way across. A slow drag steers the blade to block. A tap stabs. Letting go returns to guard.
+- The camera button switches between first and third person.
+- The menu pauses the fight.
 
+## Rounds and matches
+- **Start of a round:** hold the phone upright for half a second. If you don't, a countdown starts and readies you anyway.
+- **Match:** the first to win 4 rounds. A round where both die is replayed.
+- **Public lobby:** the game looks for a real player by itself. You fight the AI while you wait.
+- **Ranked bots:** if nobody close to your level turns up within about 18 to 30 seconds, you play a named bot. That match counts for your rating.
+- **Skip player:** leaves a lobby opponent. You won't be paired with that person again for 10 minutes.
+- **Invite a friend:** in the PC menu. Send them the link it shows.
+- **Local splitscreen:** two players on one PC, each with their own phone and QR code.
+- **Montage:** a match against a real player ends with a replay of the kills. Click or press Space to skip it.
 
-**Calibration (easiest):** press **Calibrate** on your phone (or **Calibration room** in the PC menu). A see-through ghost saber shows where to point, five times: straight up (hold still, which also recenters), then as far left and right as feels comfortable (turn the phone), up (lift your hand and lean the blade back toward you) and down (drop your hand and tip the blade forward). Match it and hold for half a second each. The ghost shimmers brighter the better your saber lines up, sparkles where your blade passes through it, and faint lines join your hilt and tip to the ghost's so you can see which way to move; the whole thing takes about 10 seconds. A green "✓ Calibration done" shows for about a second and closes by itself. It saves your swing range, so your hand follows where you point the phone. Right after, the PC asks **"Do you want to calibrate movement?"** and the phone shows a big green **YES** and a big red **NO** (you can also click them on the PC). YES starts the finger joystick calibration straight away; NO (or closing the pop-up) skips it.
+**Rating and stats:** you start at 1000 Elo. Your rating and stats are kept on your phone, with no account. **Your stats** on the connect screen can move your rating to another phone. Ratings are reported by each player's own phone, so a determined cheater could fake one.
 
-**Reconnecting without the QR code:** each PC keeps the same game code from visit to visit (saved in the browser; a second tab on the same PC gets a fresh one), so the phone link stays valid after the PC reloads: on the phone just tap Tap to reconnect, or reopen the same tab. A phone also remembers the last PC it joined, so opening the plain site on a phone (for example from a home-screen icon) goes straight to that PC's phone page. Add #pc to the address to open the PC version on a touch device.
+The players-online count includes a few bots.
 
-**Elo and ranked matchmaking (no accounts):** the first time the phone page opens it makes a random secret profile key and keeps it, with your Elo (you start at 1000), on the phone. Browsers can't read a phone's MAC address, so this key is what identifies you. On the phone's stats panel, "move to another phone" shows a QR code that copies the key, Elo and name to another phone (scan it with that phone's camera). The PC shows your Elo under the players-online count, swaps it with your opponent's, and shows both in the "Ranked: …" line during a match. After each best of 7 your phone works out your new Elo (standard Elo, K 40 for your first 10 ranked matches, then 24). The public lobby is ranked: two players are paired only if their Elos are close enough; the allowed gap starts at 150 and widens by 25 a second while you look. Elo is reported by each player's own phone, so it can be faked by someone determined.
+## Fighting
+- **Speed cuts.** A fast swing takes off a limb or the head, or cuts a body in half. A slow one only burns, though holding the blade there melts its way through.
+- **Instant kills:** a fast strike to the brain or heart. The heart glows faintly so you know where to aim.
+- **Stuck blades:** a blade that bites in without cutting through gets lodged. Pull it back out the way it went in, or yank it hard.
+- **Blades meeting:** the harder swing knocks the other blade away.
+- **Parry:** bring your blade up just as a hard swing arrives, and catch it on the lower two thirds. Your opponent's saber is thrown aside for a moment.
+- **Injuries:** if you lose your saber hand, your other hand pulls the saber back. If you lose a leg, you keep fighting on the ground.
+- **Your own blade can hurt you** if you swing it hard into yourself.
 
-**Ranked bots:** if no real player close to your Elo turns up within about 18–30 seconds, you're matched with a named bot whose Elo is within about 90 of yours; the AI's skill follows its Elo (800 = clumsy, 1100 = the old default AI, 1400+ = fastest reflexes). It plays one best of 7 (which counts for Elo), then leaves and you look again; Skip on the phone skips it too. The players-online count also includes a few bots that come and go. For testing, the build label bottom-left ends in "ai" while you're playing a bot.
+Pick a blade colour on the phone between rounds. Each one has a small 5% bonus:
 
-**Screen stays on:** the phone page holds a screen wake lock while it is open and takes it back whenever the browser drops it (coming back to the page, any tap, or every 5 s). Browsers without the Wake Lock API play a tiny silent looping video instead.
+| Colour | Bonus |
+|---|---|
+| Red, Power | You cut harder. |
+| Blue, Guard | Your saber is knocked aside less. |
+| Purple, Clash | You knock their saber aside harder. |
+| Yellow, Recall | A dropped saber comes back sooner. |
+| Green, Endure | Enemy blades cut and burn you more slowly. |
 
-**Default movement calibration:** a PC that has never calibrated movement sends a built-in movement calibration (recorded by the developer) to the phone, so walking works straight away. A phone that already has its own movement calibration keeps it, and calibrating movement replaces the default.
+## PC menu
+Open it with the button at the top right.
 
-**Cancelling a calibration:** while you calibrate, the phone's Calibrate button becomes a big red **Cancel calibration** (there is no stop button on the PC). Cancelling stops it and puts back your previous saber calibration, centre and movement calibration, as if you had never started.
+- **Game speed:** 1× by default. Lower it for slow motion against the AI. Online and ranked matches always run at full speed.
+- **Field of view:** 110° by default, from 70° to 125°.
+- **AI difficulty**, and **AI adapts to you**, which adjusts it a little after every round.
+- **Show phone inputs:** a small live picture of what your phone is sending.
+- **Tutorial video:** also plays the first time a phone connects.
 
-**Movement (finger joystick) calibration:** after the saber calibration the PC asks "Do you want to calibrate movement?" (YES on the phone). It takes about 15 seconds: five quick holds of 1.5 s each, your finger on the back camera: **rest** in the middle, push **FORWARD**, push **BACK** (right after forward, so make it clearly different), **LEFT**, **RIGHT**. Each step starts once your finger has been still for half a second. Besides where the dark spot sits, it records the whole darkness picture the camera sees for each direction (8x6 cells). While you play, the phone compares what it sees with those pictures, counting most the cells where your directions differ, so forward and back can be told apart even when they sit in the same spot and only differ in how much of the lens you cover or how hard you press. Finger on = walking that way at full speed; lift it to stop; when it looks like your resting finger you keep the last direction. It is saved on the PC and sent to your phone.
+If the PC can't keep up, the picture gets less sharp to keep the game smooth.
 
-**Restart button on the phone:** against the AI it restarts the round straight away. In an online duel both players have to press it (or R) within 15 seconds; the first press shows a message asking the other player to agree.
-**Arm range calibration:** in **Use phone as saber**, click **Calibrate arm range**. Follow the steps on the PC screen. The phone buzzes at each new step.
-1. Hold your guard.
-2. With your arm straight out, draw the biggest comfortable circle.
-3. Sweep left and right.
-4. Sweep up and down.
+## Calibration (optional)
+Tap **Calibrate** in Options. A ghost saber shows where to point, five times: straight up, left, right, up and down. Match each one and hold for half a second. It takes about 10 seconds, and **Cancel calibration** puts your old settings back.
 
-Move from the shoulder and keep your wrist locked. After that, your character's hand follows where you point the phone: your full swing is the character's full reach, and big swings stretch the arm out. The thumb pad still adds on top. In the same window you can set the strength or turn it off. The calibration is included in **Copy calibration**.
+Afterwards it asks about calibrating movement. That is only for walking with a finger on the back camera, so answer **No** if you use Motion only.
 
+## If something goes wrong
+- **The phone won't connect:** the phone says which step failed and what to try. Put it on Wi‑Fi and tap to retry.
+- **The saber doesn't move:** phones only share motion with https pages. A page opened from a file or from localhost won't work with a phone.
+- **The microphone is blocked:** a note in Options explains how to allow it. Then reload the page.
+- **You can't hear the other player:** click anywhere on the PC page once. Headphones on the PC stop them hearing an echo.
+- **Checking the version:** the build is in the bottom left corner of the PC screen. Add `?debug` to the address for connection details.
 
-**Phone screen:** once connected the phone shows only Recenter, Restart, the thumb pad, the finger-camera grid (bottom-left: red = where your finger covers the lens, dot = where you are walking) and the hilt picture behind it. Walking always uses the finger on the back camera; set it up with the PC's **Calibrate** button. The sections below describe older options that are no longer on the phone screen.
-**Moving around with the phone (experimental):** tap **Move** on the phone to cycle the movement source. The phone cannot track its position exactly, so each mode guesses:
-- **finger:** a joystick on the back camera. Press a finger on the lens: the darker part of the image is where your finger presses, and you walk toward that side. Press evenly to walk forward, and lift your finger to stop. On phones with several back lenses, use the main one. The phone shows the camera's name and a darkness map with a dot for the joystick. Pick this mode with the lens uncovered, so it can learn what "uncovered" looks like. If the directions come out turned, fix them under Calibrate, in "Finger joystick".
-  - **Guided finger calibration:** tap Calibrate on the phone, then *Guided finger calibration*. With your finger off, it learns what the uncovered camera looks like. Then it asks you to walk forward, walk backward, step left and step right, 4 seconds each. Only lifting your finger off makes you stand still: with your finger on the camera you always walk. Do whatever feels natural with your finger on the camera. It records how the camera looks for each one, and from then on your finger moves are matched to those recordings, blending between them. Redo it any time. It is included in Copy calibration.
-- **motion:** the motion sensors. A quick shift of your body forward, back or sideways makes your character dash that way. Stepping in place walks forward. A quick dip of your knees ducks for a moment. Fast saber swings are ignored so they do not move you.
-- **camera:** the rear camera watches the room slide past and walks your character at a matching speed. This needs camera permission, a lit room and walls with some detail.
-- **both:** the camera sets the direction and the motion sensors count steps.
+## For developers
+There is no build step. Keep these together:
 
-A live readout at the bottom of the phone screen shows what it detects. Tune it under Calibrate, in the "Moving around" section. WASD still works and overrides the phone. X crouches from the keyboard.
+| File | What it is |
+|---|---|
+| `index.html` | The game, the phone controller and online play |
+| `film.js` | The renderer and the arena |
+| `duelists.js` | The two fighters, made by `art/sculpt.py` |
+| `art/` | Title pictures, fonts, and the scripts that make the fighters and hands |
+| `swing.html` | A small test page for hand tracking |
+| `tools/` | Screenshot tool and test scripts |
+| `marketing/` | The promo video and its source |
 
-**Phones only share motion data with https pages**, so the file has to be hosted somewhere first. Free options:
-- **GitHub Pages:** make a repo, upload `index.html`, then Settings → Pages → deploy from main. You get `https://<you>.github.io/<repo>/`
-- **Netlify Drop:** drag this folder onto https://app.netlify.com/drop
+- **Look at it locally:** run `powershell -File serve.ps1` and open http://localhost:8123. To test with a phone, use an https page such as GitHub Pages.
+- **Libraries:** three.js, PeerJS and qrcode-generator load from the web, so the game needs an internet connection.
+- **Online play:** the public PeerJS server introduces the two browsers, which then talk directly. One player's PC runs the fight and streams it to the other.
+- **Hand tracking:** `imuStep`, `waveTrack` and the `WAVE` settings in `index.html`. The way the hand moves is settled, so please leave it as it is.
 
-Using the hosted https link also means your friend just clicks the invite link.
-
-## How cutting works
-- Every limb is a capsule. The blade is checked against each limb's position and its sweep since the last physics step.
-- **Sweeping all the way through** severs the limb. The piece becomes a ragdoll with a glowing cauterized end.
-- **Only the tip going in** (a partial cut) leaves the limb hinged and dangling. It no longer obeys the fighter.
-- **A thrust** (blade moving along its own axis) is a stab wound.
-- **Death:** a blade through the brain or heart, a cut through the neck, or cutting the torso in half.
-- **Losing the saber hand** drops the saber. If the other arm still works, the fighter force-pulls it into that hand.
-- **Losing a leg** makes the fighter drop and hobble. Losing both means fighting from the stumps.
+`CLAUDE.md` has the publishing steps and past decisions.
 
 ## Credits
-
-The hands are built from the WebXR generic hand model (`art/hand/`, from the `@webxr-input-profiles/assets` package, MIT license, Copyright (c) 2019 Amazon), reposed and restyled by `art/hand.py`.
+- Hands: built from the WebXR generic hand model (`art/hand/`, from the `@webxr-input-profiles/assets` package, MIT license, Copyright (c) 2019 Amazon), reposed and restyled by `art/hand.py`.
+- Fonts: Italiana and Jost (`art/fonts/`), both under the SIL Open Font License.
