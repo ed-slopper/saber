@@ -101,7 +101,7 @@
 <script src="https://unpkg.com/three@0.149.0/build/three.min.js"></script>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-<script src="film.js?v=8"></script>
+<script src="film.js?v=9"></script>
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -3717,7 +3717,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-23d (new fighters, real cut surfaces, parries, thrusts, smarter AI)';
+const BUILD = 'build 2026-12-23e (new fighters, real cut surfaces, parries, thrusts, smarter AI)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -4652,7 +4652,7 @@ if (hash.get('import')){
 if (hash.get('phone')){ try { localStorage.setItem('saber.lastpc', JSON.stringify({c:hash.get('phone').toUpperCase(), p:hash.get('p') || ''})); } catch(_){} phoneMain(hash.get('phone').toUpperCase()); }
 else {
   film = FILM.create(renderer, scene, camera);
-  { const d = document.createElement('script'); d.src = 'duelists.js?v=4'; d.onerror = () => console.warn('duelists.js failed to load, keeping the simple figures'); document.head.appendChild(d); }
+  { const d = document.createElement('script'); d.src = 'duelists.js?v=5'; d.onerror = () => console.warn('duelists.js failed to load, keeping the simple figures'); document.head.appendChild(d); }
   resize(); resetRound(); initPeer();
   if (hash.get('join')) joinGame(hash.get('join'));
   requestAnimationFrame(frame);

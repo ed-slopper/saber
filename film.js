@@ -113,6 +113,7 @@ const SKIN_SURF = `
 
 // ---- skinned duelists that can be cut anywhere ----
 const PARTS = [[3,2],[2,1],[1,0],[1,4],[4,5],[5,6],[1,7],[7,8],[8,9],[3,10],[10,11],[11,12],[3,13],[13,14],[14,15]];
+const WRIST = 0.045, WRISTZ = 0.0902, WRISTX = 0.036, WRISTY = 0.004;                // from art/hand.py: wrist before the forearm's end, and behind the grip
 const EXTRA = {15:5, 16:8, 17:11, 18:14, 19:2};      // hands, feet, head hang off these parts
 const PARENT = [-1, 0, 1, 1, 1, 4, 1, 1, 7, 0, 0, 10, 0, 0, 13], NSLOT = 64;
 let REST = null; const MODELS = {};
@@ -123,7 +124,9 @@ function decode(){
     let o = 0; const n = d.n, take = b => { const r = u.slice(o, o + b); o += b; return r; };
     const q = new Int16Array(take(n*6).buffer), pos = new Float32Array(n*3); for (let i = 0; i < n*3; i++) pos[i] = q[i]/32767*1.1 + (i%3 === 1 ? 0.9 : 0);
     const nb = new Int8Array(take(n*3).buffer), nor = new Float32Array(n*3); for (let i = 0; i < n*3; i++) nor[i] = nb[i]/127;
-    MODELS[k] = {n, pos, nor, col:take(n*4), mat:take(n*4), idx:take(n*4), w:take(n*4), home:take(n), ht:take(n), tri:new Uint16Array(take(d.tris*6).buffer), body:d.body};
+    MODELS[k] = {n, pos, nor, col:take(n*4), mat:take(n*4), idx:take(n*4), w:take(n*4), home:take(n), ht:take(n), tri:new Uint16Array(take(d.tris*6).buffer), body:d.body, fist:d.fist};
+    // the hands' other pose (relaxed)
+    const m = MODELS[k], h = n - d.fist, oq = new Int16Array(take(h*6).buffer), on = new Int8Array(take(h*3).buffer); m.opos = Float32Array.from(oq, (v, i) => v/32767*1.1 + (i%3 === 1 ? 0.9 : 0)); m.onor = Float32Array.from(on, v => v/127);
   }
   REST = DUELISTS.rest.map(p => v3(...p)); return true;
 }
@@ -160,7 +163,7 @@ function buildGeometry(B, subs){
   const memo = {}, inComp = (q, comp) => memo[q + '_' + comp] || (memo[q + '_' + comp] = byPart[q].filter(e => e.c === comp));
   const vert = (v, comp) => {                          // vertex v as part of the piece comp; returns [index, on the cut?]
     const ci = compOf.get(comp), row = seen[ci] || (seen[ci] = new Array(M.n)); let r = row[v]; if (r) return r;
-    const part = M.home[v], t = M.ht[v]/255, s = subAt(part, t); let x = M.pos[3*v], y = M.pos[3*v+1], z = M.pos[3*v+2], cut = null;
+    const part = M.home[v], t = M.ht[v]/255, s = subAt(part, t); const op = v >= M.fist && B.open[part === 5 ? 0 : 1], w3 = op ? 3*(v - M.fist) : 3*v, PS = op ? M.opos : M.pos, NS = op ? M.onor : M.nor; let x = PS[w3], y = PS[w3+1], z = PS[w3+2], cut = null;
     const bi = [0, 0, 0, 0], bw = [0, 0, 0, 0]; let sum = 0;
     if (s && s.c === comp) for (let k = 0; k < 4; k++){
       const w = M.w[4*v+k]; if (!w) continue; const b = M.idx[4*v+k], q = b >= 15 ? EXTRA[b] : b;
@@ -175,7 +178,7 @@ function buildGeometry(B, subs){
       else return row[v] = [-1, {}];                 // nothing of this part nearby on that piece: leave the triangle out
       bw[0] = sum = 1;
     }
-    r = [P.length/3, cut]; P.push(x, y, z); N.push(M.nor[3*v], M.nor[3*v+1], M.nor[3*v+2]);
+    r = [P.length/3, cut]; P.push(x, y, z); N.push(NS[w3], NS[w3+1], NS[w3+2]);
     for (let k = 0; k < 4; k++){ C.push(M.col[4*v+k]); A.push(M.mat[4*v+k]); I.push(bi[k]); W.push(bw[k]/sum); }
     let cd = 9, cb = 0; for (const [tc, c, b] of ends[part]) if (c === comp){ const d = cut ? 0 : Math.abs(t - tc)*plen[part]; if (d < cd){ cd = d; cb = b; } } X.push(cb, cd);
     row[v] = r; return r;
@@ -215,11 +218,25 @@ function buildGeometry(B, subs){
 const qa = new THREE.Quaternion(), va = v3(), vb = v3(), vc = v3(), m0 = new THREE.Matrix4(), m1 = new THREE.Matrix4(), one = v3(1, 1, 1);
 const quatFrom = (y, x) => { va.copy(y).normalize(); vb.copy(x).addScaledVector(va, -x.dot(va)); if (vb.lengthSq() < 1e-6) vb.set(va.y, -va.x, 0.01).addScaledVector(va, -0.01*va.z); vb.normalize(); vc.crossVectors(vb, va); m0.makeBasis(vb, va, vc.crossVectors(vb, va)); return new THREE.Quaternion().setFromRotationMatrix(m0); };
 function poseBody(B, f, fwd, isFp){
-  const pt = i => v3(f.p[3*i], f.p[3*i+1], f.p[3*i+2]);
-  const key = f.st.join() + '|' + f.cu.join(); if (key !== B.key){ B.key = key; B.subs = topology(f); buildGeometry(B, B.subs); }
+  const moved = {}, raw = i => v3(f.p[3*i], f.p[3*i+1], f.p[3*i+2]), pt = i => moved[i] ? moved[i].clone() : raw(i);
+  // which hand is round which hilt; the other one hangs relaxed
+  const grip = {}; for (const sb of [f.sb, f.sb2]) if (sb && sb.held){ const hp = v3(...sb.h), a = raw(6).distanceTo(hp), b = raw(9).distanceTo(hp), h = grip[6] || (!grip[9] && b < a) ? 9 : 6; if (Math.min(a, b) < 0.25) grip[h] = sb; }
+  B.open = [!grip[6], !grip[9]];
+  const key = f.st.join() + '|' + f.cu.join() + '|' + B.open; if (key !== B.key){ B.key = key; B.subs = topology(f); buildGeometry(B, B.subs); }
   const right = v3(-fwd.z, 0, fwd.x), subs = B.subs, qp = [];            // qp: how each part is turned, by part
   const first = part => { for (const s of subs) if (s.part === part) return s; return null; };
   const X = v3(1, 0, 0);
+  // the hilt sits in the fist, not in the wrist: bring the arm to where the wrist really is and bend the elbow to suit
+  const hands = {};
+  for (const [sh, el, h, up, fo] of [[4, 5, 6, 4, 5], [7, 8, 9, 7, 8]]){
+    if (!grip[h]) continue; const y = v3(...grip[h].d).normalize(), G = raw(h), arm = raw(el).sub(G).normalize(), z = arm.clone().addScaledVector(y, -arm.dot(y));
+    if (z.lengthSq() < 0.03) z.copy(fwd).negate().addScaledVector(y, fwd.dot(y)); z.normalize();
+    const t = Math.max(-0.22, Math.min(0.22, 0.5*Math.asin(Math.max(-1, Math.min(1, arm.dot(y)))))), z2 = z.clone().multiplyScalar(Math.cos(t)).addScaledVector(y, Math.sin(t)), y2 = y.clone().multiplyScalar(Math.cos(t)).addScaledVector(z, -Math.sin(t)); hands[h] = {G, y:y2, z:z2};
+    const whole = p => subs.some(s => s.part === p && s.t0 < 1e-3 && s.t1 > 0.999); if (!whole(up) || !whole(fo)) continue;
+    const S = raw(sh), W = G.clone().addScaledVector(z2, WRISTZ).addScaledVector(y2, WRISTY).addScaledVector(y2.clone().cross(z2), h === 6 ? WRISTX : -WRISTX), l1 = REST[sh].distanceTo(REST[el]), l2 = REST[el].distanceTo(REST[h]) - WRIST, D = W.clone().sub(S), d = Math.min(Math.max(D.length(), 0.05), l1 + l2 - 0.002); D.normalize();
+    const a = Math.max(-l1, Math.min(l1, (d*d + l1*l1 - l2*l2)/(2*d))), pole = raw(el).sub(S); pole.addScaledVector(D, -pole.dot(D)); if (pole.lengthSq() < 1e-6) pole.set(0, -1, 0).addScaledVector(D, D.y); pole.normalize();
+    const E = S.clone().addScaledVector(D, a).addScaledVector(pole, Math.sqrt(Math.max(0, l1*l1 - a*a))), fd = W.clone().sub(E).normalize(); moved[el] = W.clone().addScaledVector(fd, -l2); moved[h] = W.clone().addScaledVector(fd, WRIST);
+  }
   for (let part = 0; part < 15; part++){
     const s = first(part), [a, b] = PARTS[part], rd = vb.clone().subVectors(REST[b], REST[a]).normalize(); if (!s){ qp[part] = qp[PARENT[part]] || new THREE.Quaternion(); continue; }
     for (const e of subs) if (e.part === part){
@@ -227,18 +244,23 @@ function poseBody(B, f, fwd, isFp){
       let q;
       if (part < 2){ const whole = part ? [3, 6] : [9, 12], h = part ? pt(4).sub(pt(7)) : pt(10).sub(pt(13)); if (h.lengthSq() < 0.003 || !whole.every(w => subs.some(e => e.part === w && e.t0 < 1e-3 && e.t1 > 0.999))) h.copy(right); q = quatFrom(dir, h).multiply(quatFrom(rd, X).invert()); }
       else { const par = qp[PARENT[part]]; q = new THREE.Quaternion().setFromUnitVectors(rd.clone().applyQuaternion(par), dir).multiply(par); }
+      if ((part === 5 && hands[6]) || (part === 8 && hands[9])){          // the forearm turns with the hand
+        const y = v3(0, 0, -1).addScaledVector(rd, rd.z).normalize().applyQuaternion(q), hy = hands[part + 1].y.clone(); hy.addScaledVector(dir, -hy.dot(dir));
+        if (hy.lengthSq() > 0.02){ hy.normalize(); q = new THREE.Quaternion().setFromAxisAngle(dir, 0.7*Math.atan2(y.clone().cross(hy).dot(dir), y.dot(hy))).multiply(q); } }
       e.q = q; if (e === s || !qp[part]) qp[part] = q;
       const r0 = REST[a].clone().lerp(REST[b], e.t0);
       B.mats[e.i].compose(pt(e.a), q, one).multiply(m1.makeTranslation(-r0.x, -r0.y, -r0.z));
     }
   }
+  // burns on an arm move with it
+  const shiftArm = c => { let best = 0.1, sh = null; for (const [a, b] of [[4, 5], [5, 6], [7, 8], [8, 9]]){ if (!moved[b]) continue; const A = raw(a), AB = raw(b).sub(A), t = Math.max(0, Math.min(1, c.clone().sub(A).dot(AB)/AB.lengthSq())), d = A.clone().addScaledVector(AB, t).distanceTo(c);
+      if (d < best){ best = d; sh = pt(a).sub(raw(a)).lerp(pt(b).sub(raw(b)), t); } } if (sh) c.add(sh); };
   const last = part => { let r = null; for (const s of subs) if (s.part === part && Math.abs(s.t1 - 1) < 1e-3) r = s; return r; };
-  // hands: closed around the hilt they hold; otherwise relaxed along the forearm
-  const hold = (h, sb) => sb && sb.held && Math.hypot(sb.h[0] - f.p[3*h], sb.h[1] - f.p[3*h+1], sb.h[2] - f.p[3*h+2]) < 0.09 ? sb : null;
+  // hands: round the hilt they hold, or simply carrying on from the forearm
   for (const [slot, part, h] of [[0, 5, 6], [1, 8, 9]]){
-    const s = last(part); if (!s) continue; const arm = pt(s.a).sub(pt(s.b)).normalize(), sb = hold(h, f.sb) || hold(h, f.sb2);
-    const y = sb ? v3(...sb.d) : v3(0, 0.25, 0).add(fwd).normalize(); let z = arm.clone().addScaledVector(y, -arm.dot(y)); if (z.lengthSq() < 0.02) z = fwd.clone().negate().addScaledVector(y, fwd.dot(y)); z.normalize();
-    m0.makeBasis(vb.crossVectors(y, z), y, z); B.mats[NSLOT - 5 + slot].copy(m0).setPosition(pt(h));
+    const s = last(part); if (!s) continue; const H = hands[h], out = B.mats[NSLOT - 5 + slot]; if (!H){ out.copy(B.mats[s.i]); continue; }
+    const rz = REST[h - 1].clone().sub(REST[h]).normalize(), ry = v3(0, 0, -1).addScaledVector(rz, rz.z).normalize(), o = REST[h].clone().addScaledVector(rz, WRIST - WRISTZ).addScaledVector(ry, -WRISTY).addScaledVector(ry.clone().cross(rz), h === 6 ? -WRISTX : WRISTX);      // how the hand stands in the model
+    m0.makeBasis(vb.crossVectors(ry, rz), ry, rz).setPosition(o).invert(); m1.makeBasis(vb.crossVectors(H.y, H.z), H.y, H.z).setPosition(H.G); out.multiplyMatrices(m1, m0);
   }
   // feet stay flat on the deck while you stand
   for (const [slot, part, k] of [[2, 11, 12], [3, 14, 15]]){
@@ -250,7 +272,7 @@ function poseBody(B, f, fwd, isFp){
       const r = REST[0]; B.mats[NSLOT - 1].compose(pt(0), q, one).multiply(m1.makeTranslation(-r.x, -r.y, -r.z)); } }
   B.mats.forEach((m, i) => m.toArray(B.sk.boneMatrices, i*16)); B.sk.boneTexture.needsUpdate = true;
   { const w = f.wd, n = Math.min(NW, w.length/9), o = w.length/9 - n; B.un.uWC.value = n;      // the newest burns
-    for (let i = 0; i < n; i++){ const k = (o + i)*9; B.un.uWP.value[i].set(w[k], w[k+1], w[k+2], w[k+7] ? -w[k+8] : w[k+8]); B.un.uWN.value[i].set(w[k+3], w[k+4], w[k+5], w[k+6]); } }
+    for (let i = 0; i < n; i++){ const k = (o + i)*9; const c = va.set(w[k], w[k+1], w[k+2]); shiftArm(c); B.un.uWP.value[i].set(c.x, c.y, c.z, w[k+7] ? -w[k+8] : w[k+8]); B.un.uWN.value[i].set(w[k+3], w[k+4], w[k+5], w[k+6]); } }
   B.body.visible = true; B.head.visible = !isFp;
 }
 function removeBody(scene, B){ for (const m of [B.body, B.head]){ scene.remove(m); m.geometry.dispose(); m.material.dispose(); } B.sk.dispose(); }

@@ -120,3 +120,7 @@ Using the hosted https link also means your friend just clicks the invite link.
 - **Death:** a blade through the brain or heart, a cut through the neck, or cutting the torso in half.
 - **Losing the saber hand** drops the saber. If the other arm still works, the fighter force-pulls it into that hand.
 - **Losing a leg** makes the fighter drop and hobble. Losing both means fighting from the stumps.
+
+## Credits
+
+The hands are built from the WebXR generic hand model (`art/hand/`, from the `@webxr-input-profiles/assets` package, MIT license, Copyright (c) 2019 Amazon), reposed and restyled by `art/hand.py`.

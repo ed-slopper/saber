@@ -106,7 +106,7 @@ def warlord_body():
     def arm(g):
         sh,el,ha=j(4,g),j(5,g),j(6,g); d=mir(D,g); b=0 if g>0 else 3; R=frame(d,A([0,0,1.]))
         ell(s,sh+A([-g*.01,0,0]),(.082,.08,.082),BLACKC,.04)
-        limb(s,sh,el,.073,.060,BLACKC,.03,.004,55,g); limb(s,el,ha-d*.03,.054,.036,BLACKC,.02,.003,60,g)
+        limb(s,sh,el,.073,.060,BLACKC,.03,.004,55,g); limb(s,el,ha-d*.078,.054,.036,BLACKC,.02,.003,60,g)
         # stacked pauldron, larger on the left (asymmetric)
         for n in range(4 if g<0 else 3):
             c=sh+d*(.004+.05*n)+A([g*.012,.022,0]); r=(.120 if g<0 else .106)-.005*n
@@ -193,10 +193,10 @@ def drifter_body():
     def arm(g):
         sh,el,ha=j(4,g),j(5,g),j(6,g); d=mir(D,g); b=0 if g>0 else 3
         ell(s,sh+A([-g*.012,-.003,0]),(.078,.078,.076),COAT,.05,.003)
-        limb(s,sh,el,.066,.057,COAT,.04,.006,60,g*2); limb(s,el,ha-d*.03,.058,.036,COAT,.03,.007,70,g)
-        cone(s,el+d*.085,ha-d*.040,.056,.040,TAN,.004)
-        for n in range(6): c=el+d*(.095+.022*n); cone(s,c,c+d*.012+A([0,.002,0]),.0575-.0026*n,.0565-.0026*n,WRAP if n%2 else TAN,.001)
-        cone(s,ha-d*.056,ha-d*.036,.043,.046,STEEL,0)
+        limb(s,sh,el,.066,.057,COAT,.04,.006,60,g*2); limb(s,el,el+d*.12,.058,.047,COAT,.03,.007,70,g)
+        cone(s,el+d*.085,ha-d*.036,.058,.041,TAN,.004)
+        for n in range(6): c=el+d*(.095+.022*n); cone(s,c,c+d*.012,.0605-.0019*n,.0595-.0019*n,WRAP,.001)
+        cone(s,ha-d*.052,ha-d*.036,.045,.047,LEATH,0)
         if g>0:                                                      # one ceramic shoulder guard
             for n in range(3):
                 c=sh+d*(.006+.045*n)+A([.012,.018,0]); ell(s,c,(.094-.005*n,.088,.096),CERAM if n!=1 else STEEL,0,shell=.005,clip=lambda p,c=c,d=d:np.maximum(((p-c)@d)-.026,-(((p-c)@A([.8,.6,0]))-.02)),bone=4 if n else 3)
@@ -229,19 +229,6 @@ def drifter_head():
         return np.maximum(np.sqrt(d**2+(p[...,2]-c[2]+.046-.34*np.clip(yy,-.02,.2))**2)-.0085,-yy-.15)*.8
     s.put(c-A([.14,.15,.14]),c+A([.14,.18,.02]),rim,COATD,.008,**kw)
     return s, 12000
-def fist(g, main, cuff):
-    """hand closed round a hilt running along y; the forearm comes in from +z; g=+1 right hand (fingers wrap toward the thumb side)"""
-    s = Sculpt((-.075,-.075,-.075),(.075,.075,.135),.0022); b=HAND_R if g>0 else HAND_L; kw=dict(bone=b)
-    ell(s,(g*.022,0,.030),(.021,.041,.036),main,0,**kw)
-    limb(s,A([g*.016,0,.045]),A([g*.004,0,.075]),.029,.030,main,.03,**kw)
-    limb(s,A([g*.005,0,.058]),A([g*.003,0,.066]),.031,.031,cuff,.004,**kw)
-    for n in range(4):
-        y=.0335-n*.0215; r=.0115-.0008*(n==3)
-        pts=[A([g*.036,y,.012]),A([g*.034,y,-.022]),A([g*.004,y-.001,-.036]),A([-g*.026,y-.001,-.016]),A([-g*.022,y,.010])]
-        for a,q in zip(pts,pts[1:]): limb(s,a,q,r,r*.95,main,.004,**kw)
-        ell(s,pts[1]+A([g*.006,0,.002]),(.010,.0095,.012),cuff,.003,**kw)
-    limb(s,A([g*.012,.034,.036]),A([-g*.022,.046,.012]),.0135,.012,main,.008,**kw); limb(s,A([-g*.022,.046,.012]),A([-g*.020,.043,-.020]),.012,.010,main,.004,**kw)
-    return s, 3600
 PARTS={'w_body':warlord_body,'w_head':warlord_head,'d_body':drifter_body,'d_head':drifter_head,'w_fist':None,'d_fist':None}
 
 def mesh(s, tris):
@@ -284,10 +271,14 @@ def weights(P, mats):
     return idx,w,home,ht
 def run(name):
     if name.endswith('fist'):
-        out=[]
-        for g in (1,-1):
-            s,t=fist(g,*((LEATH,IRON) if name[0]=='w' else (GLOVE,TAN))); out.append(mesh(s,t))
-        P=np.concatenate([o[0] for o in out]); N=np.concatenate([o[1] for o in out]); T=np.concatenate([out[0][2],out[1][2]+len(out[0][0])]); ao=np.concatenate([o[3] for o in out]); mats=out[0][4]+out[1][4]
+        import hand
+        w=name[0]=='w'; GP,GN,RP,RN,T0,ao0,ms,fw=hand.build(name[0],dict(main=LEATH if w else GLOVE,plate=IRON if w else TAN,lame=BRONZE)); out=[]
+        for g in (1,-1):                                             # stand each hand on the end of its forearm, thumb forward
+            d=mir(D,g); z=-d; y=A([0,0,-1.]); y=y-z*(y@z); y/=np.linalg.norm(y); R=np.stack([np.cross(y,z),y,z],1); o=j(6,g)-d*hand.WRIST+d*.0902-R@A([g*hand.WX,hand.WY,0]); f=A([g,1,1])
+            out.append([(q*f)@R.T+(o if k%2==0 else 0) for k,q in enumerate((GP,GN,RP,RN))]+[T0 if g>0 else T0[:,::-1]])
+        P,N,PO,NO=(np.concatenate([o[k] for o in out]) for k in range(4)); T=np.concatenate([out[0][4],out[1][4]+len(GP)]); n=len(GP); ao=np.tile(ao0,2); m=A([list(x) for x in ms]*2,float)
+        idx=np.zeros((2*n,4),np.uint8); w4=np.zeros((2*n,4)); home=np.repeat([5,8],n).astype(np.uint8); idx[:,0]=np.repeat([HAND_R,HAND_L],n); idx[:,1]=home; w4[:,1]=np.tile(fw,2); w4[:,0]=1-w4[:,1]
+        np.savez(f'{TMP}/{name}.npz',P=P,N=N,T=T,ao=ao,m=m,idx=idx,w=w4,home=home,ht=np.ones(2*n),fp=np.zeros(2*n,int),PO=PO,NO=NO); print(name,len(P),len(T)); return
     else: P,N,T,ao,mats=mesh(*PARTS[name]())
     idx,w,home,ht=weights(P,mats); m=A([x[0] for x in mats],float); fp=A([x[2] for x in mats])
     np.savez(f'{TMP}/{name}.npz',P=P,N=N,T=T,ao=ao,m=m,idx=idx,w=w,home=home,ht=ht,fp=fp); print(name,len(P),len(T))
@@ -301,7 +292,8 @@ def pack():
         ww=u8(cat('w')); ww[np.arange(n),ww.argmax(1)]+=(255-ww.sum(1,dtype=int)).astype(np.uint8)
         q=np.rint((P-A([0,.9,0]))/1.1*32767).astype('<i2')
         blobs=[q.tobytes(),np.rint(cat('N')*127).astype(np.int8).tobytes(),u8(np.column_stack([np.sqrt(m[:,:3]),m[:,3]])).tobytes(),
-               np.column_stack([u8(m[:,4]),(m[:,5]*40).astype(np.uint8),u8(cat('ao')),u8(m[:,6])]).tobytes(),cat('idx').tobytes(),ww.tobytes(),cat('home').tobytes(),u8(cat('ht')).tobytes(),T.astype('<u2').tobytes()]
-        out[nm]={'n':n,'tris':len(T),'body':int((~hide).sum()),'b64':base64.b64encode(b''.join(blobs)).decode()}; print(nm,n,len(T))
+               np.column_stack([u8(m[:,4]),(m[:,5]*40).astype(np.uint8),u8(cat('ao')),u8(m[:,6])]).tobytes(),cat('idx').tobytes(),ww.tobytes(),cat('home').tobytes(),u8(cat('ht')).tobytes(),T.astype('<u2').tobytes(),
+               np.rint((z[2]['PO']-A([0,.9,0]))/1.1*32767).astype('<i2').tobytes(),np.rint(z[2]['NO']*127).astype(np.int8).tobytes()]      # the hands again, relaxed
+        out[nm]={'n':n,'tris':len(T),'body':int((~hide).sum()),'fist':int(off[2]),'b64':base64.b64encode(b''.join(blobs)).decode()}; print(nm,n,len(T))
     open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','duelists.js'),'w').write('// Generated by art/sculpt.py: the two duelists\nwindow.DUELISTS = '+json.dumps(out)+';\n')
 if __name__=='__main__': run(sys.argv[2]) if sys.argv[1]=='part' else pack()
