@@ -1899,7 +1899,8 @@ function waveTrack(d, now){
   w.spin = u > 0.3 ? 0 : w.spin + dt;      // time since the last swing: right after one, trust the arm
   const hold = w.spin < 0.35 ? WAVE.settle : WAVE.hold;
   let E = add(w.E, sub(dI, sub(M, w.M))); E = mul(E, Math.exp(-dt/(hold*Math.pow(WAVE.swing/hold, u))));
-  w.W = w.spin < 0.2 ? mul(w.W, Math.exp(-dt/0.05)) : mul(add(w.W, dI), Math.exp(-dt/WAVE.step));      // for footwork: only what you pushed on purpose, not swings if (len(E) > WAVE.cap) E = mul(norm(E), WAVE.cap);
+  w.W = w.spin < 0.2 ? mul(w.W, Math.exp(-dt/0.05)) : mul(add(w.W, dI), Math.exp(-dt/WAVE.step));      // for footwork: only what you pushed on purpose, not swings
+  if (len(E) > WAVE.cap) E = mul(norm(E), WAVE.cap);
   w.I = I; w.M = M; w.E = E; w.t = now;
 }
 // footwork: push the phone out to step in, pull it back to step away, move it across to sidestep. Out of reach, you close in by yourself.
@@ -3911,7 +3912,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-23h (motion only: wave the phone, no thumb or camera needed)';
+const BUILD = 'build 2026-12-23i (motion only: wave the phone, no thumb or camera needed)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
