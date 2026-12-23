@@ -53,6 +53,9 @@
   #modal #mClose,#modal details button{background:none!important;color:var(--ink)!important;border:1px solid var(--line)!important}
   #qr svg{background:#fff;padding:8px;margin:4px}
   .warn{color:#ffc58a;font-size:14px}
+  .hold{text-align:center;font-size:24px;line-height:1.2} .hold svg{display:block;width:min(220px,56vw);margin:0 auto 6px} .hold b{color:#9fd6ff;font-weight:500;text-transform:uppercase}
+  #holdHud{position:fixed;left:4vw;bottom:calc(30vh + 44px);z-index:6;display:none;text-align:center;color:var(--ink);font-family:Jost,system-ui;font-size:18px;background:#05070de0;border-radius:24px;padding:18px 26px;pointer-events:none}
+  #holdHud.lh{left:auto;right:4vw} #holdHud .hold{font-size:28px;margin:8px 0 4px} #holdHud svg{width:min(300px,34vh)} #holdHud i{font-style:normal;font-weight:500;color:#9fd6ff}
   /* ---- the phone as a saber: a blade of light standing on your thumb ---- */
   #phone{--c:#6cb6ff;--px:78%;--py:48%;--r:78px;position:fixed;left:0;top:0;width:100%;height:100%;display:none;overflow:hidden;background:var(--night);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   #pad{position:absolute;inset:0;width:100%;height:100%;z-index:2}
@@ -220,7 +223,7 @@
   <div id="ptop"><button id="pReady" class="big" style="display:none">Ready</button><button id="pRestart" class="big">Fight again</button><button id="pCancel" class="big">Cancel calibration</button></div>
   <div id="pCols"><button data-c="yellow" style="--k:#ffd23a"><i></i><span><b>Recall</b><small>Saber flies back fast</small></span></button><button data-c="purple" style="--k:#b05cff"><i></i><span><b>Clash</b><small>Hits blades harder</small></span></button><button data-c="red" style="--k:#ff3a3a"><i></i><span><b>Power</b><small>Cuts deeper</small></span></button><button data-c="blue" style="--k:#3aa0ff"><i></i><span><b>Guard</b><small>Holds its ground</small></span></button><button data-c="green" style="--k:#3dff7a"><i></i><span><b>Endure</b><small>Takes more hits</small></span></button></div>
   <button id="pIgn">Blade off</button><button id="pSkip" hidden>Skip player</button><button id="pGear">Options</button>
-  <div id="prc" hidden><div>Hold it upright like a hilt,<br>side-on to your screen</div><div id="prcN">3</div></div>
+  <div id="prc" hidden><div>Hold it upright, screen<br>facing <b id="prcS">left</b></div><div id="prcN">3</div></div>
   <div id="pdraw" hidden>
     <h3>Options</h3><p>The fight waits while you're here, unless it's a real player.</p>
     <div id="pmicnote" hidden></div>
@@ -233,7 +236,7 @@
     <div id="pdiag"></div>
     <input id="pName" maxlength="16" autocomplete="off" placeholder="Your name">
     <button id="pconnectBtn">Connect</button>
-    <div id="pst">Hold the phone upright like a hilt, side-on to your screen.</div>
+    <div id="pst">Hold the phone upright, like a sword handle.</div>
     <div id="ptip">Wi‑Fi works best. A weak signal makes the saber lag.</div>
     <details><summary>Your stats</summary><div id="pstats"></div></details>
     <a id="pSolo">Play on this phone instead</a><div class="ver"></div>
@@ -1609,6 +1612,7 @@ function readyStep(ctrls, dt, sabScale){
     const c = ctrls[F.idx], B = basisOf(F);
     F.gh = {h:toWorld(B, F.anchor || F.pose[1], guardH(c ? c.lh : lefty)), d:norm(toWorld(B, V(), GUARD_D))};
     if (!F.rdy){
+      if (role === 'solo' && !isAI(F.idx) && !document.getElementById('modal').hidden && withSlot(F.idx === 1 ? 2 : 1, usingPhone)) { all = false; continue; }      // something is covering the picture: wait
       const rdt = dt*((sabScale && sabScale[F.idx]) || 1);
       let ok;
       if (isAI(F.idx)) ok = true;
@@ -1706,6 +1710,7 @@ function joinGame(code){
   c.on('data', d => { if (conn === c) netLast = performance.now(); if (d.t === 'name'){ remoteName = cleanName(d.n) || 'Opponent'; return; } if (d.t === 'rating'){ oppRating = {r:clamp(+d.r || 1000, 100, 4000), n:+d.n || 0}; return; } if (d.t === 's'){ latestSnap = d.s; d.s.ev.forEach(handleEvent); } });
   c.on('close', () => { if (conn === c) peerLeft(); });
 }
+const HOLD_SEEN = {};
 function setupPhone(c){
   phoneConn = c; c.t0 = performance.now(); phone.R0 = null; phone.mstate = null;
   c.on('open', () => {
@@ -1715,7 +1720,9 @@ function setupPhone(c){
     else if (curSlot === 1) c.send({t:'fingerJoy', joy:DEFAULT_FINGER.joy, min:DEFAULT_FINGER.min, quiet:true, dflt:true});   // not calibrated on this PC: the default (the phone keeps its own if it has one)
     if (document.getElementById('qr')) closeModal();          // the QR window isn't needed once the phone is in
     if (curSlot === 1 && !localStorage.getItem('saber.tutSeen')){ localStorage.setItem('saber.tutSeen', '1'); showTutorial(true); }   // first phone on this PC: show the tutorial video
-    pushMsg('Phone saber connected. Hold it as shown on the phone, then tap Recenter.');
+    pushMsg(`Phone connected. Hold it upright, screen facing ${holdSide(curSlot > 2 ? !lefty : lefty)}.`);
+    // first time in: start the round over, and leave the picture up long enough to read
+    if (curSlot <= 2 && !HOLD_SEEN[curSlot] && role === 'solo' && MATCH.ph !== 'match' && gameMode === (curSlot === 2 ? 'split' : gameMode === 'split' ? 'split' : 'duel')){ HOLD_SEEN[curSlot] = true; const k = curSlot - 1; resetRound(); if (fighters[k]) fighters[k].rwait = -2.5; }
   });
   c.on('data', d => {
     if (d.t === 'o'){
@@ -2617,7 +2624,7 @@ function swingSounds(S, me){
 }
 let drawPass = 0;     // split screen draws the fighters twice per frame; trails only advance on the first
 const rcHud = document.createElement('div');
-rcHud.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-58%);z-index:6;display:none;text-align:center;color:#fff;font-family:system-ui;background:#0b0f16e6;border:1px solid #2f3d52;border-radius:16px;padding:14px 22px;max-width:360px;pointer-events:none';
+rcHud.id = 'holdHud';
 document.body.appendChild(rcHud);
 // "how to walk": strobes on the left of the screen when you've fought a while without walking
 const walkHud = document.createElement('div');
@@ -2656,11 +2663,11 @@ function walkHint(S, rdt){
     <div style="font-size:13px;opacity:.85">Rest a finger on the camera lens, then push it the way you want to walk</div>`;
 }
 function drawRecenterCount(S, me){
-  const f = S && S.f[me], rc = f && f.al && !S.over ? f.rc || 0 : 0, key = rc ? rc + (lefty ? 'L' : 'R') : '';
-  if (key === rcHud.dataset.k) return;
-  rcHud.dataset.k = key; rcHud.style.display = rc ? '' : 'none';
-  if (rc) rcHud.innerHTML = `<div style="font-size:15px;opacity:.85">Hold your phone like this</div>${holdDiagram(lefty)}
-    <div style="font-size:14px;opacity:.85">It recenters itself in</div><div style="font-size:56px;font-weight:800;color:#ffd24a;line-height:1.1">${rc}</div>`;
+  // before every round, until you're ready: how to hold the phone, and which way its screen faces
+  const f = S && S.f[me], on = !!(f && f.al && S.rp && f.rd < 1 && !S.over && !TOUCH.on && !CR.active && withSlot(1, usingPhone)), rc = on ? f.rc || 0 : 0, key = on ? rc + (lefty ? 'L' : 'R') : '';
+  if (key === (rcHud.dataset.k || '')) return;
+  rcHud.dataset.k = key; rcHud.style.display = on ? 'block' : 'none'; rcHud.classList.toggle('lh', lefty);
+  if (on) rcHud.innerHTML = `Hold your phone upright${holdDiagram(lefty)}${rc ? `Starts in <i>${rc}</i>` : ''}`;
 }
 let ghost = null;
 function drawGhost(S, me){
@@ -2995,7 +3002,7 @@ function hudBody(c, S, me, Wd, Hd, part){
     const fs = S.f.filter(f => f.al && f.gh);
     c.fillStyle = '#000a'; c.fillRect(0, Hd*0.70 - 30, Wd, 74);
     c.fillStyle = '#fff'; c.font = `bold ${part ? 17 : 22}px Jost, system-ui`;
-    fitText(c, S.f[me].rd >= 1 ? 'Ready! Waiting for the other player…' : 'Hold your saber straight up, like the ghost, to start', Wd/2, Hd*0.70, Wd);
+    fitText(c, S.f[me].rd >= 1 ? 'Ready! Waiting for the other player…' : withSlot(part === 2 ? 2 : 1, () => usingPhone() ? `Hold your phone upright, screen facing ${holdSide(lefty)}` : 'Hold your saber straight up, like the ghost, to start'), Wd/2, Hd*0.70, Wd);
     c.font = `${part ? 14 : 16}px Jost, system-ui`;
     fs.forEach((f, k) => {
       const x = Wd/2 + (k - (fs.length - 1)/2)*(part ? 170 : 220), i = S.f.indexOf(f), r = f.rd;
@@ -3239,7 +3246,7 @@ function showTutorial(first){
   // Browsers only allow sound once you've clicked or pressed a key on the page. If you have, it plays with sound;
   // if not, it starts muted and your first click or key anywhere on the page turns the sound on.
   const canSound = !!(navigator.userActivation ? navigator.userActivation.hasBeenActive : true);
-  openModal(`<b>${first ? 'Phone connected! ' : ''}How the phone controls work</b>
+  openModal(`<b>${first ? 'Phone connected! ' : ''}How the phone controls work</b><p style="margin:4px 0 10px">Hold the phone upright, screen facing <b>${holdSide(lefty)}</b></p>
     <iframe id="tutVid" src="https://www.youtube-nocookie.com/embed/${TUTORIAL_YT}?autoplay=1&mute=${canSound ? 0 : 1}&rel=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="Phone controls tutorial"></iframe>
     <div id="tutNote" style="font-size:12px;opacity:.75;margin-top:6px">${canSound ? '' : '<b style="color:#ffd24a">Click anywhere for sound.</b> '}You can watch it again any time with <b>Tutorial video</b> in the side panel.</div>`);
   mbox.classList.add('tut');
@@ -3323,11 +3330,11 @@ document.getElementById('bPhone').onclick = () => {
   qrNoPhone = !phonePresent();   // opened because there's no phone: it closes itself when one connects
   openModal(`<h3>Scan to use your phone as the controller</h3>
     <div id="qr">${qrSvg(link)}</div>
+    ${holdDiagram(lefty)}
     <p style="font-size:15px">Put your phone on <b>Wi‑Fi</b> (or a strong signal)</p>
     ${!isHttps() ? '<p class="warn">Phones (iPhone especially) only share motion data with <b>https://</b> pages. Host this file first (see README) and open it from there.</p>' : ''}
     <details style="text-align:left;font-size:13px;margin-top:10px;opacity:.85"><summary style="cursor:pointer">More</summary>
     <p style="font-size:12px">Or open this link on the phone: <input readonly value="${link}" onclick="this.select()"></p>
-    ${holdDiagram(lefty)}
     <div style="border-top:1px solid #2f3d52;margin-top:12px;padding-top:8px;text-align:left;font-size:13px">
       <button id="mCalib" style="margin:0 0 8px">Open the calibration room</button> <span style="opacity:.75">match a ghost saber five times (or press Calibrate on your phone)</span><br>
       <b>Arm range</b> <span style="opacity:.75">${armCal ? `calibrated (left ${deg(armCal.left)}°, right ${deg(armCal.right)}°, up ${deg(armCal.up)}°, down ${deg(armCal.down)}°)` : 'not calibrated yet'}</span><br>
@@ -3710,17 +3717,19 @@ addEventListener('pointerdown', sfxInit); addEventListener('keydown', sfxInit);
 for (const el of document.querySelectorAll('#ui button')) el.addEventListener('keydown', e => e.preventDefault());
 
 // How to hold the phone: top view + view from behind the player. Mirrored for left-handers.
+// The side matters: the tracking takes the screen to be facing left (right for left-handers).
+const holdSide = left => left ? 'right' : 'left';
 function holdDiagram(left){
-  // first person, from behind you: the screen ahead, your hand at the bottom holding the phone upright like a sword
-  // handle, its screen turned to the side with your thumb on it (mirrored for left-handers)
-  return `<svg viewBox="0 0 240 200" width="240" role="img" aria-label="Hold the phone upright like a sword handle, its screen turned to your ${left ? 'right' : 'left'}, thumb on the screen" style="max-width:100%;display:block;margin:6px auto" fill="none" stroke="#f3f1ec" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  return `<div class="hold"><svg viewBox="0 0 240 176" role="img" aria-label="Hold the phone upright like a sword handle, its screen facing ${holdSide(left)}" fill="none" stroke="#f3f1ec" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
   <g transform="${left ? 'translate(240,0) scale(-1,1)' : ''}">
-    <path d="M18 62h108v66H18zM72 128v14M52 142h40" opacity=".55"/><path d="M62 112l20-38" stroke="#9fd6ff" stroke-width="3"/>
-    <path d="M181 88L171 8" stroke="#6cb6ff" stroke-width="14" opacity=".3"/><path d="M181 88L171 8" stroke="#fff" stroke-width="5"/>
-    <path d="M172 92l22-3 11 86-22 4z" fill="#05070d"/><circle cx="184" cy="112" r="8" stroke="#9fd6ff"/>
-    <path d="M196 106c14-3 22 1 22 9s-7 9-16 9c10-1 19 2 19 10s-8 9-17 9c10-1 18 2 18 10s-8 9-16 9M167 198c-4-24 0-38 10-54 5-9 9-18 7-28M222 160c3 12 6 24 13 36"/>
+    <path d="M150 42L20 14V164L150 132Z" fill="#6cb6ff" stroke="none" opacity=".16"/>
+    <path d="M118 88H34M56 66L34 88l22 22" stroke="#9fd6ff" stroke-width="7"/>
+    <path d="M206 176c-2-16-6-26-8-36 8-14 8-36-2-48l-22-4-22 6" fill="#05070d"/>
+    <path d="M150 42l30-12v116l-30-14z" fill="#9fd6ff"/><path d="M180 30l9 4v110l-9 2z" fill="#05070d"/>
+    <path d="M189 78c14 4 20 14 20 28 0 16-4 24-8 32l8 38M160 176c0-14 2-22 8-35" />
+    <path d="M150 84h13a6 6 0 0 1 0 12h-13M150 98h14a6 6 0 0 1 0 12h-14M150 112h12a6 6 0 0 1 0 12h-12" fill="#05070d"/>
   </g>
-</svg>`;
+</svg><div>Screen faces <b>${holdSide(left)}</b></div></div>`;
 }
 
 // =====================================================================================
@@ -3911,7 +3920,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-23m (motion only: wave the phone, no thumb or camera needed)';
+const BUILD = 'build 2026-12-23n (motion only: wave the phone, no thumb or camera needed)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -4686,7 +4695,7 @@ function phoneMain(code){
       }, 500);
       pc.on('open', () => {
         connected = true; retryBox.hidden = true; sendCal(); sendElo(); send({t:'pname', n:(document.getElementById('pName').value || '').trim().slice(0, 16)}); if (window.__sendCol) window.__sendCol(); document.getElementById('phone').classList.add('on'); document.body.classList.add('pon'); sizePad();
-        st.textContent = store.get('saber.wave') !== '0' ? 'Connected! Hold it like the picture and just move it.' : 'Connected! Hold it like the picture, rest your thumb on the pad, then tap Recenter (or double-tap the pad).';
+        st.textContent = store.get('saber.wave') !== '0' ? `Connected! Hold it upright, screen facing ${holdSide(left)}.` : 'Connected! Hold it like the picture, rest your thumb on the pad, then tap Recenter (or double-tap the pad).';
         document.getElementById('pGo').style.display = 'none';
         if (mySlot <= 2) document.getElementById('pDual').style.display = '';
         document.getElementById('pDbl').style.display = '';
@@ -4723,7 +4732,7 @@ function phoneMain(code){
           if (d.ph) document.getElementById('phone').dataset.ph = d.ph;
           document.getElementById('pCalRoom').textContent = d.ph === 'cal' ? 'Cancel calibration' : 'Calibrate';
           document.getElementById('pSkip').hidden = !d.sk;
-          { const el = document.getElementById('prc'); el.hidden = !d.rc; if (d.rc) document.getElementById('prcN').textContent = d.rc; }
+          { const el = document.getElementById('prc'); el.hidden = !d.rc; if (d.rc){ document.getElementById('prcN').textContent = d.rc; document.getElementById('prcS').textContent = holdSide(left); } }
           const b = document.getElementById('pReady');
           b.style.display = d.show ? '' : 'none';
           b.textContent = d.ready ? 'Waiting. Tap to undo' : 'Ready';
@@ -4774,7 +4783,7 @@ function phoneMain(code){
   skipBtn.onclick = () => { send({t:'skip'}); skipBtn.hidden = true; flash('Skipped: finding someone else'); };
   const showLefty = () => { lBtn.classList.toggle('on', !!left); skipBtn.classList.toggle('on', !!left); lBtn.innerHTML = `Left-handed<em>${left ? 'On' : 'Off'}</em>`; box.classList.toggle('lh', !!left); };
   showLefty(); window.__showLefty = showLefty;
-  lBtn.onclick = () => { left = !left; showLefty(); diag.innerHTML = holdDiagram(left); send({t:'lefty', on:left}); flash(left ? 'Left-handed' : 'Right-handed'); };
+  lBtn.onclick = () => { left = !left; showLefty(); diag.innerHTML = holdDiagram(left); send({t:'lefty', on:left}); flash(`${left ? 'Left' : 'Right'}-handed: screen faces ${holdSide(left)}`); };
   document.getElementById('pCalRoom').onclick = () => { const cancel = document.getElementById('phone').dataset.ph === 'cal'; draw.hidden = true; send({t:'calroom'}); flash(cancel ? 'Cancelled: previous settings kept' : 'Calibration: follow the PC screen'); };
   // one big "Press to connect" over a blurred screen: a tap anywhere on it connects
   // (phones only give motion data and sound after a tap)
