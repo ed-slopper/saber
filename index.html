@@ -1870,9 +1870,9 @@ function phoneNow(){
 }
 // ---- motion only: the hand goes where you wave the phone, no thumb and no camera ------------------------------
 // A phone can't feel where it is, only how it turns and how it is being pushed. So two guesses are blended: the arm
-// (which way the phone points says roughly where the hand is) and the pushes added up. Pushes are good for about a
-// second and get zeroed whenever the hand rests; in a fast swing they are useless and the arm takes over.
-const WAVE = {reach:1, hold:8, settle:0.2, step:2.5, swing:0.08, slow:110, fast:260, cap:0.45, quiet:0.45, glide:0.26, fwd:[0.13, 0.27], back:[0.11, 0.24], side:[0.24, 0.40], far:1.85, near:1.55};
+// (which way the phone points says roughly where the hand is) and the pushes added up. The pushes drift, so
+// they are zeroed whenever the hand rests, and a hand that never rests is pulled back toward the arm guess.
+const WAVE = {reach:1, hold:8, busy:0.5, lean:0.15, vmax:6, step:2.5, slow:110, fast:260, cap:0.4, quiet:0.45, glide:0.26, fwd:[0.13, 0.27], back:[0.11, 0.24], side:[0.24, 0.40], far:1.85, near:1.55};
 const newImu = () => ({v:V(), I:V(), b:V(), fix:V(), sg:0, T:0, q:0});
 // one motion reading (phone axes) → m.I, how far the phone has been moved in all (metres, earth axes)
 function imuStep(m, acc, inc, R, gyro, dt){
@@ -1886,19 +1886,18 @@ function imuStep(m, acc, inc, R, gyro, dt){
     else if (l > 0.004) m.fix = add(m.fix, mul(m.v, -0.5*Math.min(m.T, 0.9)));
     if (l > 0.1) m.v0 = m.v; else if (m.T > 0.15 || (m.rest = (m.rest || 0) + dt) > 0.7) m.v0 = null; if (l > 0.004) m.rest = 0;
     m.v = V(); m.T = 0; m.b = lerpV(m.b, e, Math.min(1, dt/0.6)); if (len(m.b) > 0.6) m.b = mul(norm(m.b), 0.6);
-  } else { const k = clamp(1 - (gyro - WAVE.slow)/(WAVE.fast - WAVE.slow), 0, 1); m.v = mul(add(m.v, mul(c, dt*k)), Math.exp(-dt*(k < 1 ? (1 - k)*20 : m.T > 0.9 ? 1.5 : 0))); if (len(m.v) > 3) m.v = mul(norm(m.v), 3); }
+  } else { m.v = mul(add(m.v, mul(c, dt)), Math.exp(-dt*(m.T > 0.9 ? 1.5 : 0))); if (len(m.v) > WAVE.vmax) m.v = mul(norm(m.v), WAVE.vmax); }      // trusted all the way through a swing: skipping part of one leaves its speed-up without its braking
   const q = 1 - Math.exp(-dt/0.06), f = mul(m.fix, q); m.fix = sub(m.fix, f); m.I = add(m.I, add(mul(m.v, dt), f)); return a;
 }
-const waveModel = () => mul(armOffset(armCal && armOn ? armCal : {left:1.15, right:1.15, up:1.0, down:0.9}), WAVE.reach);
+const waveModel = () => add(V(WAVE.lean*(phone.R && phone.R0 ? phoneLocal(phone.R.y).x : 0), 0, 0), mul(armOffset(armCal && armOn ? armCal : {left:1.15, right:1.15, up:1.0, down:0.9}), WAVE.reach));
 // every packet from the phone: E is how far the real hand is from where the arm guess puts it
 function waveTrack(d, now){
   const p = phone, I = V(+d.ip[0] || 0, +d.ip[1] || 0, +d.ip[2] || 0), M = waveModel(), w = p.w;
   if (!w || w.R0 !== p.R0 || w.left !== lefty || now - w.t > 300){ p.w = {I, M, E:V(), W:V(), spin:9, R0:p.R0, left:lefty, t:now}; return; }
   const dt = (now - w.t)/1000, u = clamp(((+d.gy || 0) - WAVE.slow)/(WAVE.fast - WAVE.slow), 0, 1), dI = phoneLocal(sub(I, w.I));
   if (len(dI) > 0.25) dI.x = dI.y = dI.z = 0;
-  w.spin = u > 0.3 ? 0 : w.spin + dt;      // time since the last swing: right after one, trust the arm
-  const hold = w.spin < 0.35 ? WAVE.settle : WAVE.hold;
-  let E = add(w.E, sub(dI, sub(M, w.M))); E = mul(E, Math.exp(-dt/(hold*Math.pow(WAVE.swing/hold, u))));
+  w.spin = u > 0.3 ? 0 : w.spin + dt;      // time since the last swing
+  let E = add(w.E, sub(dI, sub(M, w.M))); E = mul(E, Math.exp(-dt/(d.mt > 1.6 ? WAVE.busy : WAVE.hold)));      // a hand that never rests goes back to the arm guess sooner
   w.W = w.spin < 0.2 ? mul(w.W, Math.exp(-dt/0.05)) : mul(add(w.W, dI), Math.exp(-dt/WAVE.step));      // for footwork: only what you pushed on purpose, not swings
   if (len(E) > WAVE.cap) E = mul(norm(E), WAVE.cap);
   w.I = I; w.M = M; w.E = E; w.t = now;
@@ -3912,7 +3911,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-23i (motion only: wave the phone, no thumb or camera needed)';
+const BUILD = 'build 2026-12-23j (motion only: wave the phone, no thumb or camera needed)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -4334,7 +4333,7 @@ function phoneMain(code){
       const o = mover.out;
       const FF = cal.moveMode === 'finger' && mover.cam.finger, q = v => Math.round(v*1000)/1000;
       const sw = [Math.round((mover.swPk || 0)*Math.PI/180*10)/10, Math.round((mover.acPk || 0)*10)/10]; mover.swPk = (mover.swPk || 0)*0.5; mover.acPk = (mover.acPk || 0)*0.5;
-      send({t:'o', wv:wave ? 1 : 0, ip:wave ? [q(mover.imu.I.x), q(mover.imu.I.y), q(mover.imu.I.z)] : undefined, gy:Math.round(mover.gyro), th:now < (mover.jabEnd || 0) ? 1 : 0, sw, ig:bladeOn ? 1 : 0, db:dblBlade ? 1 : 0, mu:draw.hidden ? 0 : 1, ml:!window.__micActive ? -1 : Math.round((window.__micLvl || 0)*100)/100, mx:window.__micActive ? (window.__micState || '') : '', a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100, mf:o.f, ms:o.s, cr:o.cr,
+      send({t:'o', wv:wave ? 1 : 0, ip:wave ? [q(mover.imu.I.x), q(mover.imu.I.y), q(mover.imu.I.z)] : undefined, gy:Math.round(mover.gyro), mt:wave ? q(mover.imu.T) : undefined, th:now < (mover.jabEnd || 0) ? 1 : 0, sw, ig:bladeOn ? 1 : 0, db:dblBlade ? 1 : 0, mu:draw.hidden ? 0 : 1, ml:!window.__micActive ? -1 : Math.round((window.__micLvl || 0)*100)/100, mx:window.__micActive ? (window.__micState || '') : '', a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100, mf:o.f, ms:o.s, cr:o.cr,
         fj: FF ? [q(FF.jx), q(FF.jy), q(FF.frac), q(FF.mdark), FF.on ? 1 : 0] : null,
         fg: FF && mover.sendGrid && FF.dark ? Array.from(FF.dark, v => Math.round(clamp(v, 0, 1)*35).toString(36)).join('') : undefined});
     }
