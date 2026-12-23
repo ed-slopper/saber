@@ -139,9 +139,9 @@ function buildGeometry(B, subs){
       bw[k] = w; sum += w;
     }
     if (!sum){                                         // belongs to another piece: pull it back onto the cut
-      let best = null, bd = 9; for (const e of byPart[part]) if (e.c === comp){ const d = Math.max(e.t0 - t, t - e.t1, 0); if (d < bd){ bd = d; best = e; } }
+      let best = null, bd = 0.3; for (const e of byPart[part]) if (e.c === comp){ const d = Math.max(e.t0 - t, t - e.t1, 0); if (d < bd){ bd = d; best = e; } }
       if (best){ const [a, b] = PARTS[part], tc = Math.min(Math.max(t, best.t0), best.t1) - t; x += (REST[b].x - REST[a].x)*tc; y += (REST[b].y - REST[a].y)*tc; z += (REST[b].z - REST[a].z)*tc; bi[0] = best.i; }
-      else { const e = subs.find(e => e.c === comp); bi[0] = e.i; const c = REST[PARTS[part][0]]; x = c.x; y = c.y; z = c.z; }
+      else return row[v] = [-1, true];                 // nothing of this part nearby on that piece: leave the triangle out
       bw[0] = sum = 1; cut = true;
     }
     r = [P.length/3, cut]; P.push(x, y, z); N.push(M.nor[3*v], M.nor[3*v+1], M.nor[3*v+2]);
@@ -150,7 +150,7 @@ function buildGeometry(B, subs){
   };
   for (let t = 0; t < M.tri.length; t += 3){
     const vs = [M.tri[t], M.tri[t+1], M.tri[t+2]], cs = [home[vs[0]], home[vs[1]], home[vs[2]]];
-    for (const c of cs[0] === cs[1] && cs[1] === cs[2] ? [cs[0]] : new Set(cs)){ if (c < 0) continue; const q = vs.map(v => vert(v, c)); if (q[0][1] && q[1][1] && q[2][1]) continue; (t < M.body*3 ? out[0] : out[1]).push(q[0][0], q[1][0], q[2][0]); }
+    for (const c of cs[0] === cs[1] && cs[1] === cs[2] ? [cs[0]] : new Set(cs)){ if (c < 0) continue; const q = vs.map(v => vert(v, c)); if (q[0][1] && q[1][1] && q[2][1] || q[0][0] < 0 || q[1][0] < 0 || q[2][0] < 0) continue; (t < M.body*3 ? out[0] : out[1]).push(q[0][0], q[1][0], q[2][0]); }
   }
   const at = {position:new THREE.Float32BufferAttribute(P, 3), normal:new THREE.Float32BufferAttribute(N, 3), aCol:new THREE.Uint8BufferAttribute(C, 4, true), aMat:new THREE.Uint8BufferAttribute(A, 4, true), skinIndex:new THREE.Uint16BufferAttribute(I, 4), skinWeight:new THREE.Float32BufferAttribute(W, 4)};
   [B.body, B.head].forEach((m, k) => { m.geometry.dispose(); const g = m.geometry = new THREE.BufferGeometry(); for (const n in at) g.setAttribute(n, at[n]); g.setIndex(new THREE.Uint32BufferAttribute(out[k], 1)); });
@@ -168,7 +168,7 @@ function poseBody(B, f, fwd, isFp){
     for (const e of subs) if (e.part === part){
       const dir = pt(e.b).sub(pt(e.a)); if (dir.lengthSq() < 1e-8) dir.copy(rd); dir.normalize();
       let q;
-      if (part < 2){ const h = part ? pt(4).sub(pt(7)) : pt(10).sub(pt(13)); if (h.lengthSq() < 0.003) h.copy(right); q = quatFrom(dir, h).multiply(quatFrom(rd, X).invert()); }
+      if (part < 2){ const whole = part ? [3, 6] : [9, 12], h = part ? pt(4).sub(pt(7)) : pt(10).sub(pt(13)); if (h.lengthSq() < 0.003 || !whole.every(w => subs.some(e => e.part === w && e.t0 < 1e-3 && e.t1 > 0.999))) h.copy(right); q = quatFrom(dir, h).multiply(quatFrom(rd, X).invert()); }
       else { const par = qp[PARENT[part]]; q = new THREE.Quaternion().setFromUnitVectors(rd.clone().applyQuaternion(par), dir).multiply(par); }
       e.q = q; if (e === s || !qp[part]) qp[part] = q;
       const r0 = REST[a].clone().lerp(REST[b], e.t0);

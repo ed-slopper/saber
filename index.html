@@ -101,7 +101,7 @@
 <script src="https://unpkg.com/three@0.149.0/build/three.min.js"></script>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-<script src="film.js?v=1"></script>
+<script src="film.js?v=3"></script>
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -1768,7 +1768,7 @@ function capeMat(col){
   m.shadowSide = THREE.DoubleSide; return m;
 }
 const robeMats = {
-  light: capeMat(0x15171c), dark: capeMat(0x4a0a0e), dead: capeMat(0x15120f),
+  light: capeMat(0x15171c), dark: capeMat(0x4a0a0e),
 };
 // a hood: part of a sphere, open at the front
 const hoodGeo = (() => {
@@ -2060,7 +2060,10 @@ function drawFighter(f, i, isMe){
   const nPts = f.p.length/3, real = FILM.decode();      // real: the sculpted duelists are loaded (else: simple shapes)
   // which way the body faces, from the shoulders (works for ragdolls and cut-off pieces too)
   const shR = sub(Pv(4), Pv(7)), hipR = sub(Pv(10), Pv(13));
-  const right = len(shR) > 0.05 ? norm(shR) : V(1,0,0), fwd = norm(V(right.z, 0, -right.x));
+  // a severed shoulder or hip says nothing about where the body faces: use the pair that is still whole
+  const has = (a, b) => { for (let k = 0; k < f.st.length; k += 4) if (f.st[k] === a && f.st[k+1] === b) return true; return false; };
+  const shOk = has(1, 4) && has(1, 7) && len(shR) > 0.05, hipOk = has(3, 10) && has(3, 13) && len(hipR) > 0.05;
+  const right = fv.right = shOk ? norm(shR) : hipOk ? norm(hipR) : fv.right || V(1,0,0), fwd = norm(V(right.z, 0, -right.x));
   const rr = new Float32Array(nPts), cnt = new Uint8Array(nPts), torsoOnly = new Uint8Array(nPts).fill(1), other = new Int32Array(nPts).fill(-1);
   fv.limbs.begin(); fv.dots.begin(); fv.discs.begin();
   for (let k = 0; k < f.st.length; k += 4){
@@ -2110,7 +2113,7 @@ function drawFighter(f, i, isMe){
     }
   }
   // hooded robe: a hood around the head and a cape that flows from the shoulders
-  const robe = !f.al ? robeMats.dead : dark ? robeMats.dark : robeMats.light;
+  const robe = dark ? robeMats.dark : robeMats.light;
   if (!fv.hood){ fv.hood = new THREE.Mesh(hoodGeo, robe); scene.add(fv.hood); fv.cape = makeCape(robe); }
   fv.hood.material = robe; fv.cape.m.material = robe;
   if (!real && showHead && other[0] >= 0 && !cut.has(0)){
@@ -2193,16 +2196,24 @@ function drawBlade(fv, b0, t0, on, key, colr){
   if (!on){ hist.length = 0; return; }
   placeCyl(fv.core, b0, t0, 0.0125);
   placeCyl(fv.glow, b0, t0, 0.042);
-  // motion trail ribbon
-  if (drawPass === 0){ hist.unshift([b0, t0]); if (hist.length > 13) hist.pop(); }
+  // motion blur: the blade's sweep over the last TRAIL_MS, as a smooth curve that fades fast and is faint near the hilt
+  const now = performance.now(), TRAIL_MS = 85;
+  if (drawPass === 0){ hist.unshift([b0, t0, now]); while (hist.length > 2 && now - hist[hist.length - 2][2] > TRAIL_MS) hist.pop(); }
   const pos = fv.trail.geometry.attributes.position.array, col = fv.trail.geometry.attributes.color.array;
   pos.fill(0); col.fill(0);
-  const c = bladeHue(f.col).clone().multiplyScalar(1.6);
-  for (let k = 0; k < hist.length-1 && k < 12; k++){
-    const [a0,a1] = hist[k], [b0_,b1] = hist[k+1];
-    const fa = 0.35*(1-k/12), fb = 0.35*(1-(k+1)/12);
-    const verts = [a0,a1,b1, a0,b1,b0_], fs = [fa,fa,fb, fa,fb,fb];
-    verts.forEach((v, j) => { const o = (k*6+j)*3; pos[o]=v[0]; pos[o+1]=v[1]; pos[o+2]=v[2]; col[o]=c.r*fs[j]; col[o+1]=c.g*fs[j]; col[o+2]=c.b*fs[j]; });
+  const c = bladeHue(f.col), at = age => {          // where the blade was `age` ms ago (Catmull-Rom through the recorded frames)
+    let k = 0; while (k < hist.length - 2 && now - hist[k + 1][2] < age) k++;
+    const A = hist[k], B = hist[k + 1], P = hist[k - 1] || A, Q = hist[k + 2] || B, u = clamp((now - age - A[2])/((B[2] - A[2]) || 1), 0, 1);
+    return [0, 1].map(e => A[e].map((a, q) => { const p = P[e][q], b = B[e][q], d = Q[e][q]; return 0.5*(2*a + (b - p)*u + (2*p - 5*a + 4*b - d)*u*u + (3*a - p - 3*b + d)*u*u*u); }));
+  };
+  if (hist.length > 1){
+    const span = Math.min(TRAIL_MS, now - hist[hist.length - 1][2]);
+    let A = at(0);
+    for (let k = 0; k < 12; k++){
+      const B = at(span*(k + 1)/12), fa = 0.34*(1 - k/12)**2.2, fb = 0.34*(1 - (k + 1)/12)**2.2;
+      [[A[0], fa*0.12], [A[1], fa], [B[1], fb], [A[0], fa*0.12], [B[1], fb], [B[0], fb*0.12]].forEach(([v, w], j) => { const o = (k*6 + j)*3; for (let q = 0; q < 3; q++) pos[o + q] = v[q]; col[o] = c.r*w; col[o+1] = c.g*w; col[o+2] = c.b*w; });
+      A = B;
+    }
   }
   fv.trail.geometry.attributes.position.needsUpdate = true;
   fv.trail.geometry.attributes.color.needsUpdate = true;
@@ -3531,7 +3542,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-23a (film look: new duelists, the foundry, haze and blade light)';
+const BUILD = 'build 2026-12-23c (film look: new duelists, the foundry, haze and blade light)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
