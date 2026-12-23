@@ -91,6 +91,7 @@
   #pdraw .grid button{display:flex;justify-content:space-between;align-items:center;min-height:54px;border-bottom:1px solid var(--line);text-align:left}
   #pdraw .grid button:last-child{border:0} #pdraw em{font-style:normal;color:var(--dim)} #pdraw .on em{color:#9fd6ff}
   #phone #pDrawX{margin-top:18px;min-height:62px;font-size:21px}
+  #pdraw .grid .gone{display:none!important}
   /* connect */
   #pconnect{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;overflow-y:auto;touch-action:pan-y;padding:calc(env(safe-area-inset-top) + 36px) 34px 34px;box-sizing:border-box;background:linear-gradient(#05070d99,#05070df0 46%,#05070d 70%),url(art/hero.jpg) 50% 12%/cover,var(--night)}
   #pconnect>*{flex:none;box-sizing:border-box}
@@ -223,7 +224,7 @@
   <div id="pdraw" hidden>
     <h3>Options</h3><p>The fight waits while you're here, unless it's a real player.</p>
     <div id="pmicnote" hidden></div>
-    <div class="grid"><button id="pLefty">Left-handed</button><button id="pThumb" style="display:none">Thumb: moves hand</button><button id="pDbl" style="display:none">Double blade</button><button id="pDual" style="display:none">Dual wield</button><button id="pMic" style="display:none">Microphone</button><button id="pCalRoom" style="display:none">Calibrate</button><button id="pCal">Recenter</button><button id="pRestart2">Restart round</button></div>
+    <div class="grid"><button id="pLefty">Left-handed</button><button id="pWave">Motion only</button><button id="pThumb" style="display:none">Thumb: moves hand</button><button id="pDbl" style="display:none">Double blade</button><button id="pDual" style="display:none">Dual wield</button><button id="pMic" style="display:none">Microphone</button><button id="pCalRoom" style="display:none">Calibrate</button><button id="pCal">Recenter</button><button id="pRestart2">Restart round</button></div>
     <button id="pDrawX">Back to the fight</button>
     <button id="pSet" style="display:none"></button><button id="pMove" style="display:none"></button>
   </div>
@@ -1719,6 +1720,7 @@ function setupPhone(c){
   c.on('data', d => {
     if (d.t === 'o'){
       { const R = phoneMatrix(d.a, d.b, d.g), t = performance.now(); phoneTrack(R, t); phone.R = R; phone.last = t; }
+      phone.wv = d.wv === 1 && Array.isArray(d.ip) ? 1 : 0;
       phone.th = clamp(+d.th || 0, 0, 1);                          // a jab along the blade
       phone.t = {x:+d.tx || 0, y:+d.ty || 0, fr:d.fr || 'joy', au:d.au === undefined ? 1 : +d.au};
       phone.ml = d.ml === undefined ? -1 : clamp(+d.ml, -1, 1);   // your phone's mic level (-1 = mic off)
@@ -1730,6 +1732,7 @@ function setupPhone(c){
       phone.mu = d.mu ? 1 : 0; phone.ig = d.ig === 0 ? 0 : 1; phone.db = d.db ? 1 : 0;      // blade on/off, double-bladed
       phone.sw = Array.isArray(d.sw) ? {g:clamp(+d.sw[0] || 0, 0, 60), a:clamp(+d.sw[1] || 0, 0, 200)} : null;   // swing speed: spin (rad/s), acceleration (m/s²)
       if (!phone.R0) phone.R0 = phone.R;
+      if (phone.wv) waveTrack(d, phone.last); else phone.w = null;
     }
     else if (d.t === 'cal') recenterPhone(true);
     else if (d.t === 'restart'){ if (CR.active) crStop(); else restart(); }
@@ -1840,8 +1843,8 @@ function armAim(){
   const p = phoneLocal(mul(phone.R.x, lefty ? 1 : -1));   // the phone edge that points at the monitor in the guard grip
   return {yaw: Math.atan2(p.x, p.z), pitch: Math.atan2(p.y, Math.hypot(p.x, p.z))};
 }
-function armOffset(){
-  const a = armAim(), c = armCal, s = lefty ? -1 : 1, k = armStr/100;
+function armOffset(c = armCal){
+  const a = armAim(), s = lefty ? -1 : 1, k = armStr/100;
   const u = clamp(a.yaw/(a.yaw >= 0 ? c.right : c.left), -1.2, 1.2);   // -1 = your leftmost swing, +1 = rightmost
   const v = clamp(a.pitch/(a.pitch >= 0 ? c.up : c.down), -1.2, 1.2);
   const x = u*(u*s < 0 ? ARM_REACH.across : ARM_REACH.out), y = v*(v > 0 ? ARM_REACH.up : ARM_REACH.down);
@@ -1865,6 +1868,50 @@ function phoneNow(){
   const n = mul(p.av, 1/sp), c = Math.cos(a), s = Math.sin(a), rot = v => add(add(mul(v, c), mul(cross(n, v), s)), mul(n, dot(n, v)*(1 - c)));
   return {x:rot(p.Rs.x), y:rot(p.Rs.y), z:rot(p.Rs.z)};
 }
+// ---- motion only: the hand goes where you wave the phone, no thumb and no camera ------------------------------
+// A phone can't feel where it is, only how it turns and how it is being pushed. So two guesses are blended: the arm
+// (which way the phone points says roughly where the hand is) and the pushes added up. Pushes are good for about a
+// second and get zeroed whenever the hand rests; in a fast swing they are useless and the arm takes over.
+const WAVE = {reach:1, hold:8, settle:0.2, step:2.5, swing:0.08, slow:110, fast:260, cap:0.45, quiet:0.45, glide:0.26, fwd:[0.13, 0.27], back:[0.11, 0.24], side:[0.24, 0.40], far:1.85, near:1.55};
+const newImu = () => ({v:V(), I:V(), b:V(), fix:V(), sg:0, T:0, q:0});
+// one motion reading (phone axes) → m.I, how far the phone has been moved in all (metres, earth axes)
+function imuStep(m, acc, inc, R, gyro, dt){
+  const up = V(R.x.z, R.y.z, R.z.z);
+  if (inc){ const g = dot(acc ? sub(inc, acc) : inc, up); m.sg += (clamp(g/9.81, -1.5, 1.5) - m.sg)*0.1; }      // iPhones report it upside down: gravity tells which way round
+  const s = m.sg < 0 ? -1 : 1, a = acc ? mul(acc, s) : sub(mul(inc, s), mul(up, 9.81)), e = add(add(mul(R.x, a.x), mul(R.y, a.y)), mul(R.z, a.z)), c = sub(e, m.b);
+  m.T += dt; m.q = len(c) < WAVE.quiet && gyro < 30 ? m.q + dt : 0;
+  if (m.q > (len(m.v) > 0.1 ? WAVE.glide : 0.08)){      // resting (an even glide feels the same for a moment, so wait longer if it was moving): whatever speed is left over is error, and half of what it added up to comes off again
+    const l = len(m.v);
+    if (m.v0 && l > 0.1 && dot(m.v, m.v0) < -0.4*dot(m.v0, m.v0)) m.fix = add(m.fix, mul(m.v, -Math.min(m.T, 1.2)));      // it wasn't resting last time after all, just gliding: put the glide back
+    else if (l > 0.004) m.fix = add(m.fix, mul(m.v, -0.5*Math.min(m.T, 0.9)));
+    if (l > 0.1) m.v0 = m.v; else if (m.T > 0.15 || (m.rest = (m.rest || 0) + dt) > 0.7) m.v0 = null; if (l > 0.004) m.rest = 0;
+    m.v = V(); m.T = 0; m.b = lerpV(m.b, e, Math.min(1, dt/0.6)); if (len(m.b) > 0.6) m.b = mul(norm(m.b), 0.6);
+  } else { const k = clamp(1 - (gyro - WAVE.slow)/(WAVE.fast - WAVE.slow), 0, 1); m.v = mul(add(m.v, mul(c, dt*k)), Math.exp(-dt*(k < 1 ? (1 - k)*20 : m.T > 0.9 ? 1.5 : 0))); if (len(m.v) > 3) m.v = mul(norm(m.v), 3); }
+  const q = 1 - Math.exp(-dt/0.06), f = mul(m.fix, q); m.fix = sub(m.fix, f); m.I = add(m.I, add(mul(m.v, dt), f)); return a;
+}
+const waveModel = () => mul(armOffset(armCal && armOn ? armCal : {left:1.15, right:1.15, up:1.0, down:0.9}), WAVE.reach);
+// every packet from the phone: E is how far the real hand is from where the arm guess puts it
+function waveTrack(d, now){
+  const p = phone, I = V(+d.ip[0] || 0, +d.ip[1] || 0, +d.ip[2] || 0), M = waveModel(), w = p.w;
+  if (!w || w.R0 !== p.R0 || w.left !== lefty || now - w.t > 300){ p.w = {I, M, E:V(), W:V(), spin:9, R0:p.R0, left:lefty, t:now}; return; }
+  const dt = (now - w.t)/1000, u = clamp(((+d.gy || 0) - WAVE.slow)/(WAVE.fast - WAVE.slow), 0, 1), dI = phoneLocal(sub(I, w.I));
+  if (len(dI) > 0.25) dI.x = dI.y = dI.z = 0;
+  w.spin = u > 0.3 ? 0 : w.spin + dt;      // time since the last swing: right after one, trust the arm
+  const hold = w.spin < 0.35 ? WAVE.settle : WAVE.hold;
+  let E = add(w.E, sub(dI, sub(M, w.M))); E = mul(E, Math.exp(-dt/(hold*Math.pow(WAVE.swing/hold, u))));
+  w.W = w.spin < 0.2 ? mul(w.W, Math.exp(-dt/0.05)) : mul(add(w.W, dI), Math.exp(-dt/WAVE.step));      // for footwork: only what you pushed on purpose, not swings if (len(E) > WAVE.cap) E = mul(norm(E), WAVE.cap);
+  w.I = I; w.M = M; w.E = E; w.t = now;
+}
+// footwork: push the phone out to step in, pull it back to step away, move it across to sidestep. Out of reach, you close in by yourself.
+function waveWalk(){
+  const w = phone.w; if (!w) return {f:0, s:0};
+  const me = curSlot === 2 ? 1 : myIdx(), S = role === 'guest' ? latestSnap && latestSnap.f : null, at = i => S ? S[i] && V(S[i].p[9], 0, S[i].p[11]) : fighters[i] && fighters[i].pos, ramp = (v, [a, b]) => clamp((v - a)/(b - a), 0, 1);
+  const F = S ? S[me] : fighters[me], foe = F && (S ? F.fo : F.foe), O = S ? S[foe] : fighters[foe], A = at(me), Bp = at(foe);
+  let f = ramp(w.W.z, WAVE.fwd) - ramp(-w.W.z, WAVE.back), s = ramp(w.W.x, WAVE.side) - ramp(-w.W.x, WAVE.side);
+  if (A && Bp && O && (S ? O.al : O.alive)){ const d = Math.hypot(A.x - Bp.x, A.z - Bp.z); w.go = d > WAVE.far || (w.go && d > WAVE.near); if (w.go && w.W.z > -0.07) f = Math.max(f, 0.9); if (d < 0.8) f = Math.min(f, 0); } else w.go = false;
+  return {f:Math.round(f*100)/100, s:Math.round(s*100)/100};
+}
+const phoneMv = () => phone.wv ? waveWalk() : phone.mv;
 function phoneCtrl(){ const raw = phone.R, o = phone; phone.R = phoneNow(); try { return phoneCtrlAt(); } finally { o.R = raw; } }
 function phoneCtrlAt(){
   const R = phone.R, s = lefty ? -1 : 1;
@@ -1873,7 +1920,8 @@ function phoneCtrlAt(){
   const t = phone.t || {x:0, y:0, fr:'joy', au:1};
   const au = t.au;
   let h;
-  if (armOn && armCal) h = add(V(s*0.12, 0.15, 0.22), armOffset());   // calibrated: the arm follows the phone's aim
+  if (phone.wv && phone.w) h = add(add(V(s*0.12, 0.10, 0.24), waveModel()), phone.w.E);
+  else if (armOn && armCal) h = add(V(s*0.12, 0.15, 0.22), armOffset());   // calibrated: the arm follows the phone's aim
   else h = V(s*0.12 + dir.x*0.25*au, -0.1 + dir.y*0.25*au, 0.22 + Math.max(0, dir.z)*0.22*au);
   // thumb pad: moves the hand (the saber's pivot). x = toward the phone's right edge, y = toward its top.
   if (t.x || t.y){
@@ -2596,7 +2644,7 @@ function walkDiagram(left){
 }
 let walkIdle = 0;
 function walkHint(S, rdt){
-  const mv = withSlot(1, () => usingPhone() && phone.mv);
+  const mv = withSlot(1, () => usingPhone() && phoneMv());
   const walking = !!mv && (Math.abs(mv.f) > 0.15 || Math.abs(mv.s) > 0.15);
   const me = S && S.f[myIdx()];
   const fighting = !!(S && me && me.al && !S.over && !S.rp && !CR.active && !REPLAY && gameMode !== 'split' && withSlot(1, usingPhone));
@@ -3128,7 +3176,7 @@ const stEl = document.getElementById('status');
 function frame(now){
   const rdt = Math.min(0.05, (now - lastT)/1000); lastT = now; frameNo++;
   touchTick(rdt);
-  let mv = usingPhone() && phone.mv ? phone.mv : TOUCH.on ? TOUCH.mv : {f:0, s:0};          // walking: finger on the phone's back camera
+  let mv = usingPhone() && phone.mv ? phoneMv() : TOUCH.on ? TOUCH.mv : {f:0, s:0};          // walking: finger on the phone's back camera
   if (CR.active) mv = crUpdate(now, rdt, mv);                         // calibration room drives things
   thrust += ((mouse.down ? 1 : 0) - thrust) * Math.min(1, rdt*12);
   const myC = localCtrl(); { const o = offCtrl(3); if (o) myC.c2 = o; }
@@ -3142,7 +3190,7 @@ function frame(now){
     const spd = gameSpeed()*deathSlow(), gdt = rdt * spd, n = Math.max(1, Math.ceil(Math.max(gdt, rdt)/MAX_SUB)), sdt = gdt/n;
     const humanSab = 1/gameSpeed(), sabScale = role === 'host' || gameMode === 'split' ? [humanSab, humanSab] : [humanSab, gameMode === 'duel' ? aiArm(AI.skill) : 1];
     // split screen: player 2 plays with the second phone
-    const p2C = gameMode === 'split' ? (() => { const c = withSlot(2, localCtrl), o = offCtrl(4); if (o) c.c2 = o; return c; })() : null, p2M = gameMode === 'split' ? withSlot(2, () => usingPhone() && phone.mv ? phone.mv : {f:0, s:0}) : null;
+    const p2C = gameMode === 'split' ? (() => { const c = withSlot(2, localCtrl), o = offCtrl(4); if (o) c.c2 = o; return c; })() : null, p2M = gameMode === 'split' ? withSlot(2, () => usingPhone() && phone.mv ? phoneMv() : {f:0, s:0}) : null;
     if (!((REPLAY || menuPause()) && role === 'solo')) for (let k = 0; k < n; k++){
       let c1, m1;
       if (role === 'host'){ c1 = remote.c; m1 = remote.mv; }
@@ -3585,6 +3633,7 @@ function crFinish(){
 let walkAskOn = false;
 function walkAskSend(on){ withSlot(1, () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'ask', id:on ? 'walkcal' : null}); }); }
 function walkAsk(){
+  if (withSlot(1, () => phone.wv)) return;      // motion only: no camera to set up
   openModal(`<h3 style="font-size:24px;margin:6px 0">Do you want to calibrate movement?</h3>
     <p style="opacity:.85">Walking = a finger on your phone's back camera, pushed the way you want to go. It takes about 15 seconds.</p>
     <p style="opacity:.7;font-size:13px">Answer on your phone, or here:</p>
@@ -3862,7 +3911,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-23g (new look for every screen, drag anywhere)';
+const BUILD = 'build 2026-12-23h (motion only: wave the phone, no thumb or camera needed)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -3953,7 +4002,7 @@ function phoneMain(code){
     fwd:V(0,1,0), right:V(1,0,0), haveBasis:false,
     vf:0, vr:0, vu:0, pu:0,             // motion-sensor velocity (m/s) and vertical offset (m), leaky
     gyro:0, swinging:false,
-    armed:true, steps:[], lastStep:-1e9,
+    armed:true, steps:[], lastStep:-1e9, imu:newImu(),
     cam:{on:false, stream:null, video:null, cv:null, cx:null, prev:null, lastT:0, vf:0, vr:0, vu:0, pu:0, fx:0, fy:0, ok:false, err:''},
     out:{f:0, s:0, cr:0}, walking:false, lastMotion:0,
   };
@@ -3975,14 +4024,8 @@ function phoneMain(code){
     const now = e.timeStamp || performance.now();
     const dt = clamp((e.interval > 1 ? e.interval/1000 : e.interval) || 1/60, 0.004, 0.05);
     const R = phoneMatrix(ori.a, ori.b, ori.g);
-    let a = e.acceleration;
-    let ad;
-    if (a && a.x !== null) ad = V(a.x, a.y, a.z);
-    else if (e.accelerationIncludingGravity && e.accelerationIncludingGravity.x !== null){
-      // remove gravity ourselves: at rest the sensor reads +9.81 "up" in device coordinates
-      const g = e.accelerationIncludingGravity, up = V(R.x.z, R.y.z, R.z.z);
-      ad = sub(V(g.x, g.y, g.z), mul(up, 9.81));
-    } else return;
+    const ok = q => q && q.x !== null && q.x !== undefined ? V(q.x, q.y, q.z) : null, acc = ok(e.acceleration), inc = ok(e.accelerationIncludingGravity); if (!acc && !inc) return;
+    const r0 = e.rotationRate || {}, ad = imuStep(mover.imu, acc, inc, R, Math.hypot(r0.alpha || 0, r0.beta || 0, r0.gamma || 0), dt);
     const ae = add(add(mul(R.x, ad.x), mul(R.y, ad.y)), mul(R.z, ad.z));   // device → earth
     const p = toPlayer(ae);
     const rr = e.rotationRate || {};
@@ -4194,7 +4237,12 @@ function phoneMain(code){
   let thumbWalk = store.get('saber.thumbwalk') === '1';       // the pad walks you instead of moving the hand
   { const b = document.getElementById('pThumb'), show = () => b.textContent = thumbWalk ? 'Thumb: walks' : 'Thumb: moves hand';
     show(); b.onclick = () => { thumbWalk = !thumbWalk; store.set('saber.thumbwalk', thumbWalk ? '1' : '0'); show(); flash(thumbWalk ? 'Thumb pad walks: up = forward' : 'Thumb pad moves your hand'); }; }
+  // Motion only: no thumb, no camera
+  let wave = store.get('saber.wave') !== '0';
+  { const b = document.getElementById('pWave'), show = () => { b.classList.toggle('on', wave); b.innerHTML = `Motion only<em>${wave ? 'On' : 'Off'}</em>`; document.getElementById('pThumb').classList.toggle('gone', wave); };
+    show(); b.onclick = () => { wave = !wave; store.set('saber.wave', wave ? '1' : '0'); show(); flash(wave ? 'Just move the phone' : 'Thumb and back camera'); }; }
   function updateMove(now){
+    if (wave){ if (mover.cam.on) stopCamera(); mover.out = {f:0, s:0, cr:0}; mover.walking = false; return; }      // the PC works it out from the motion
     if (thumbWalk){
       if (mover.cam.on) stopCamera();
       let f = 0, s = 0; if (touch.id !== null){ const x = (touch.x - touch.cx)/cal.range, y = -(touch.y - touch.cy)/cal.range, m = Math.hypot(x, y), k = m < 0.12 ? 0 : Math.min(1, (m - 0.12)/0.6)/m; f = y*k; s = x*k; }
@@ -4275,8 +4323,8 @@ function phoneMain(code){
   function loop(now){
     let t = thumbTarget();
     if (touch.id !== null && touch.base) t = {x:touch.base.x + t.x, y:touch.base.y + t.y};
-    if (thumbWalk) t = {x:0, y:0};
-    if (thumbWalk || touch.id !== null || cal.release !== 'hold') tgt = t;
+    if (thumbWalk && !wave) t = {x:0, y:0};
+    if ((thumbWalk && !wave) || touch.id !== null || cal.release !== 'hold') tgt = t;
     const k = 1 - cal.smooth/100*0.95;
     cur.x += (tgt.x - cur.x)*k; cur.y += (tgt.y - cur.y)*k;
     updateMove(now);
@@ -4285,7 +4333,7 @@ function phoneMain(code){
       const o = mover.out;
       const FF = cal.moveMode === 'finger' && mover.cam.finger, q = v => Math.round(v*1000)/1000;
       const sw = [Math.round((mover.swPk || 0)*Math.PI/180*10)/10, Math.round((mover.acPk || 0)*10)/10]; mover.swPk = (mover.swPk || 0)*0.5; mover.acPk = (mover.acPk || 0)*0.5;
-      send({t:'o', th:now < (mover.jabEnd || 0) ? 1 : 0, sw, ig:bladeOn ? 1 : 0, db:dblBlade ? 1 : 0, mu:draw.hidden ? 0 : 1, ml:!window.__micActive ? -1 : Math.round((window.__micLvl || 0)*100)/100, mx:window.__micActive ? (window.__micState || '') : '', a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100, mf:o.f, ms:o.s, cr:o.cr,
+      send({t:'o', wv:wave ? 1 : 0, ip:wave ? [q(mover.imu.I.x), q(mover.imu.I.y), q(mover.imu.I.z)] : undefined, gy:Math.round(mover.gyro), th:now < (mover.jabEnd || 0) ? 1 : 0, sw, ig:bladeOn ? 1 : 0, db:dblBlade ? 1 : 0, mu:draw.hidden ? 0 : 1, ml:!window.__micActive ? -1 : Math.round((window.__micLvl || 0)*100)/100, mx:window.__micActive ? (window.__micState || '') : '', a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100, mf:o.f, ms:o.s, cr:o.cr,
         fj: FF ? [q(FF.jx), q(FF.jy), q(FF.frac), q(FF.mdark), FF.on ? 1 : 0] : null,
         fg: FF && mover.sendGrid && FF.dark ? Array.from(FF.dark, v => Math.round(clamp(v, 0, 1)*35).toString(36)).join('') : undefined});
     }
@@ -4302,6 +4350,10 @@ function phoneMain(code){
     c.fillStyle = cam.err || cam.front ? '#ffc58a' : '#f3f1eca8'; c.font = '400 16px Jost, system-ui'; c.textAlign = left ? 'right' : 'left';
     const say = cam.err || (cam.front ? 'This is the selfie camera' : on ? 'Walking' : 'Finger on back camera to walk'); c.fillText(say, left ? x - 30 : x + 30, y + 5, PV.w - 100);
   }
+  function waveHint(c){
+    if (box.dataset.ph === 'over' || box.dataset.ph === 'cal' || document.getElementById('pReady').style.display !== 'none') return;
+    c.fillStyle = '#f3f1eca8'; c.font = '400 16px Jost, system-ui'; c.textAlign = left ? 'right' : 'left'; c.fillText('Push in to attack, pull back to retreat', left ? PV.w - 28 : 28, PV.h - (PV.h < 600 ? 79 : 107), PV.w - 56);
+  }
   function drawPad(now){
     const c = pctx, dpr = devicePixelRatio, col = getComputedStyle(box).getPropertyValue('--c').trim() || '#6cb6ff';
     c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,PV.w,PV.h);
@@ -4312,14 +4364,14 @@ function phoneMain(code){
     const act = touch.id !== null; c.lineCap = 'round';
     c.strokeStyle = act ? '#ffffffd0' : '#ffffff80'; c.lineWidth = 1.5; c.beginPath(); c.arc(p.x, p.y, R, 0, T2); c.stroke();
     let hx, hy;      // the dot: where your hand is, or which way you walk
-    if (thumbWalk){ hx = mover.out.s; hy = -mover.out.f; }
+    if (thumbWalk && !wave){ hx = mover.out.s; hy = -mover.out.f; }
     else { const gx = Math.max(0.001, (cur.x < 0 ? cal.reachL : cal.reachR)/100), gy = Math.max(0.001, (cur.y > 0 ? cal.reachU : cal.reachD)/100); hx = cur.x/gx; hy = -cur.y/gy; }
     const m = Math.min(1, Math.hypot(hx, hy)), a0 = Math.atan2(hy, hx); hx = p.x + hx*R*0.72; hy = p.y + hy*R*0.72;
     if (m > 0.08){ c.strokeStyle = col; c.lineWidth = 4; c.beginPath(); c.arc(p.x, p.y, R, a0 - 0.75*m, a0 + 0.75*m); c.stroke(); }
     c.strokeStyle = col; c.lineWidth = 1.2; c.beginPath(); c.arc(hx, hy, 33, 0, T2); c.stroke();
     c.fillStyle = '#f3f1ec'; c.beginPath(); c.arc(hx, hy, act ? 25 : 22, 0, T2); c.fill();
-    if (thumbWalk){ c.fillStyle = '#f3f1eca8'; c.font = '400 16px Jost, system-ui'; c.textAlign = 'center'; c.fillText('Walk', p.x, p.y + R + 28); }
-    if (cal.moveMode !== 'off' && !thumbWalk) drawMoveDebug(c);
+    if (thumbWalk && !wave){ c.fillStyle = '#f3f1eca8'; c.font = '400 16px Jost, system-ui'; c.textAlign = 'center'; c.fillText('Walk', p.x, p.y + R + 28); }
+    if (wave) waveHint(c); else if (cal.moveMode !== 'off' && !thumbWalk) drawMoveDebug(c);
     { const a = 1 - (now - fx.t)/260; if (a > 0){ const s = c.createRadialGradient(PV.w/2, 0, 10, PV.w/2, 0, PV.h*0.8), k = Math.round(200*a*fx.a).toString(16).padStart(2, '0'); s.addColorStop(0, (fx.k === 'hurt' ? '#ff2010' : fx.k === 'parry' ? '#ffffff' : '#ffc070') + k); s.addColorStop(1, '#00000000'); c.fillStyle = s; c.fillRect(0, 0, PV.w, PV.h); } }
     if (now - flashT < 1100){ c.font = '500 17px Jost, system-ui'; c.textAlign = 'center'; const w = Math.min(PV.w - 20, c.measureText(flashMsg).width + 40), y = PV.h*0.72; c.fillStyle = '#f3f1ec'; c.beginPath(); if (c.roundRect) c.roundRect(PV.w/2 - w/2, y - 23, w, 38, 19); else c.rect(PV.w/2 - w/2, y - 23, w, 38); c.fill(); c.fillStyle = '#0b0d12'; c.fillText(flashMsg, PV.w/2, y + 2, PV.w - 40); }
   }
@@ -4634,7 +4686,7 @@ function phoneMain(code){
       }, 500);
       pc.on('open', () => {
         connected = true; retryBox.hidden = true; sendCal(); sendElo(); send({t:'pname', n:(document.getElementById('pName').value || '').trim().slice(0, 16)}); if (window.__sendCol) window.__sendCol(); document.getElementById('phone').classList.add('on'); document.body.classList.add('pon'); sizePad();
-        st.textContent = 'Connected! Hold it like the picture, rest your thumb on the pad, then tap Recenter (or double-tap the pad).';
+        st.textContent = store.get('saber.wave') !== '0' ? 'Connected! Hold it like the picture and just move it.' : 'Connected! Hold it like the picture, rest your thumb on the pad, then tap Recenter (or double-tap the pad).';
         document.getElementById('pGo').style.display = 'none';
         if (mySlot <= 2) document.getElementById('pDual').style.display = '';
         document.getElementById('pDbl').style.display = '';
