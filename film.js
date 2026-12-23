@@ -40,16 +40,18 @@ const BLADE_LIGHT = `
   }
   vec3 fl = uFlashP - wP; float fd = dot(fl, fl) + .05; reflectedLight.directDiffuse += uFlash/fd*saturate(dot(normalize(fl), wN))*BRDF_Lambert(material.diffuseColor);
 }`;
+const NW = 24;                            // burns drawn on each body
+const WOUND_GLSL = `varying vec2 vCut; uniform vec4 uWP[${NW}]; uniform vec4 uWN[${NW}]; uniform int uWC;`;
 // surf: optional GLSL run after the colour is known; it may change diffuseColor, and set fRough, fMetal, fGlow, fBump (a height, for bump mapping)
-function filmMat(params, surf, attr){
+function filmMat(params, surf, attr, own){     // own: uniforms for this material alone; also turns on the cut and burn code
   const m = new THREE.MeshStandardMaterial(params);
   m.envMapIntensity = 0.42;
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, U);
+    Object.assign(sh.uniforms, U, own || {});
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
-      varying vec3 vWPos; varying vec3 vRest; ${attr ? 'attribute vec4 aMat; attribute vec4 aCol; varying vec4 vMat; varying vec4 vCol2;' : ''}`)
+      varying vec3 vWPos; varying vec3 vRest; ${attr ? 'attribute vec4 aMat; attribute vec4 aCol; varying vec4 vMat; varying vec4 vCol2;' : ''} ${own ? 'attribute vec2 aCut; varying vec2 vCut;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vRest = position; ${attr ? 'vMat = aMat; vCol2 = aCol;' : ''}`)
+      vRest = position; ${attr ? 'vMat = aMat; vCol2 = aCol;' : ''} ${own ? 'vCut = aCut;' : ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
       { vec4 wp4 = vec4(transformed, 1.);
       #ifdef USE_INSTANCING
@@ -57,21 +59,21 @@ function filmMat(params, surf, attr){
       #endif
         vWPos = (modelMatrix*wp4).xyz; }`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vWPos; varying vec3 vRest; ${attr ? 'varying vec4 vMat; varying vec4 vCol2;' : ''} ${BLADE_GLSL} ${NOISE}
-      float fRough, fMetal, fGlow = 0., fBump = 0., fAO = 1.;`)
+      varying vec3 vWPos; varying vec3 vRest; ${attr ? 'varying vec4 vMat; varying vec4 vCol2;' : ''} ${own ? WOUND_GLSL : ''} ${BLADE_GLSL} ${NOISE}
+      float fRough, fMetal, fGlow = 0., fBump = 0., fAO = 1.; vec3 fEm = vec3(0.);`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       fRough = roughness; fMetal = metalness; ${surf || ''}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(fRough, .06, 1.);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = fMetal;')
       .replace('#include <normal_fragment_maps>', `
       { vec3 sx = dFdx(vViewPosition), sy = dFdy(vViewPosition); vec3 r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1);
         vec3 g = sign(dt)*(dFdx(fBump)*r1 + dFdy(fBump)*r2); vec3 nn = abs(dt)*normal + g; if (dot(nn, nn) > 1e-16 && abs(dt) > 1e-14) normal = normalize(mix(normal, normalize(nn), .85)); }`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += fGlow*diffuseColor.rgb;')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += fGlow*diffuseColor.rgb + fEm;')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + BLADE_LIGHT)
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= fAO; reflectedLight.indirectSpecular *= fAO; reflectedLight.directSpecular *= mix(.35, 1., fAO); reflectedLight.directDiffuse *= mix(.55, 1., fAO);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <output_fragment>', `#include <output_fragment>
       gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0., 80.); if (!(gl_FragColor.r + gl_FragColor.g + gl_FragColor.b >= 0.)) gl_FragColor.rgb = FILM_BAD;`).replace('#include <common>', '#include <common>\n#ifndef FILM_BAD\n#define FILM_BAD vec3(0.)\n#endif');   // one bad pixel would spread through the bloom
   };
-  m.customProgramCacheKey = () => (surf || '') + !!attr;
+  m.customProgramCacheKey = () => (surf || '') + !!attr + !!own;
   return m;
 }
 // ---- the duelists' surfaces: weave, leather grain, quilting, scratched metal ----
@@ -84,7 +86,30 @@ const SKIN_SURF = `
     float edge = smoothstep(.75, 1., fAO); diffuseColor.rgb *= .75 + .6*edge; }
   else if (det > 1.5){ fBump = g*.0014 + fine*.0005*near; fRough += (g2 - .5)*.35; diffuseColor.rgb *= .6 + .8*g2; }
   else if (det > .5){ float w = sin((p.x + p.z)*1500.)*sin(p.y*1500.); fBump = (w*.0003 + fine*.0005)*near + g*.0016; diffuseColor.rgb *= .6 + .5*g2 + .2*g; }
-  diffuseColor.rgb *= mix(.45, 1., fAO); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.055, .045, .035), .55*smoothstep(-.15, -.95, p.y*1.)*g2*(1. - vMat.w)); }`;
+  diffuseColor.rgb *= mix(.45, 1., fAO); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.055, .045, .035), .55*smoothstep(-.15, -.95, p.y*1.)*g2*(1. - vMat.w));
+  vec3 HOT = vec3(1., .27, .045); float age = max(uTime - vCut.x, 0.), heat = exp(-age*.6);
+  if (det > 5.5){                                      // the inside of a cut: x = 0 at the bone, 1 at the skin
+    float R = vMat.x + (g2 - .5)*.10, torso = vCol2.r; vec3 q = p*150.; float fib = n3(q), sept = smoothstep(.40, .56, abs(n3(p*75.) - .5)*2.2 + fib*.18);
+    vec3 meat = mix(vec3(.055, .004, .004), vec3(.26, .022, .018), sept)*(.65 + .6*fib);
+    if (torso > .5){ float cav = smoothstep(.72, .60, R), blob = n3(p*34. + 7.); meat = mix(meat, mix(vec3(.035, .003, .006), vec3(.20, .035, .035), smoothstep(.38, .66, blob)), cav); }
+    float fat = smoothstep(.77, .82, R)*smoothstep(.93, .88, R); meat = mix(meat, vec3(.34, .21, .095)*(.6 + .6*fib), fat*.8);
+    float b1 = mix(.30, .15, torso), bone = smoothstep(b1 + .025, b1 - .01, R), mar = smoothstep(b1*.62, b1*.45, R);
+    vec3 col = mix(meat, mix(vec3(.50, .40, .27)*(.75 + .4*g), vec3(.17, .025, .018), mar), bone);
+    float ch = clamp(smoothstep(.80, 1.0, R + (g - .5)*.22) + smoothstep(.52, .78, n3(p*48. + 3.))*.75, 0., 1.); col = mix(col, vec3(.006, .005, .005), ch);
+    diffuseColor.rgb = col; fMetal = 0.; fAO = 1.; fGlow = 0.; fRough = mix(.30, .9, ch); fBump = (sept*.0022 + fib*.0012)*(1. - bone) - mar*.003 + ch*g*.003;
+    float cr = pow(1. - abs(n3(p*62. + uTime*.12) - .5)*2., 7.);
+    fEm = HOT*(heat*(cr*2.6*(.15 + ch) + 3.*smoothstep(.93, 1.02, R)*(.3 + g)) + exp(-age*7.)*2.2*(.3 + .7*fib));
+  } else {
+    float dC = vCut.y + (g2 - .5)*.045 + (g - .5)*.02, ch = 1. - smoothstep(.006, .062, dC);     // singed cloth and heat-blued metal beside a cut
+    if (vCut.y < .2){ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.007, .006, .006), ch); fRough = mix(fRough, .92, ch); fMetal *= 1. - ch*.8; fGlow *= 1. - ch;
+      fEm += HOT*heat*(4.*smoothstep(.011, .0, dC) + 1.1*smoothstep(.012, 0., abs(dC - .030 - .012*min(age, 2.)))*step(.45, g)); }
+    float burn = 0., hole = 0., wh = 0.;                 // burns and stab holes
+    for (int i = 0; i < NWOUND; i++){ if (i >= uWC) break; vec3 w = vWPos - uWP[i].xyz, n = uWN[i].xyz; float z = dot(w, n); if (abs(z) > .10) continue;
+      float rr = abs(uWP[i].w), d = length(w - n*z)/rr; if (d > 3.4) continue; float e = d + (g - .5)*.9 + (g2 - .5)*.8, k = 1. - smoothstep(.75, 2.3, e); burn = max(burn, k);
+      float core = 1. - smoothstep(.35, .85, d + (g - .5)*.35); if (uWP[i].w < 0.) core = (1. - smoothstep(.5, 1.5, e))*smoothstep(.80, .97, 1. - abs(n3(p*70.) - .5)*2.);      // a gash: ragged cracks, not a round hole
+      hole = max(hole, core); wh = max(wh, exp(-uWN[i].w*.8)*(core*3. + .9*smoothstep(.35, 0., abs(k - .45))*step(.4, g))); }
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.008, .006, .006), burn*.95); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.12, .010, .008), hole*.8); fRough = mix(fRough, .55, burn); fMetal *= 1. - burn; fGlow *= 1. - burn; fBump -= hole*.010; fEm += HOT*wh;
+  } }`.replace('NWOUND', NW);
 
 // ---- skinned duelists that can be cut anywhere ----
 const PARTS = [[3,2],[2,1],[1,0],[1,4],[4,5],[5,6],[1,7],[7,8],[8,9],[3,10],[10,11],[11,12],[3,13],[13,14],[14,15]];
@@ -102,12 +127,13 @@ function decode(){
   }
   REST = DUELISTS.rest.map(p => v3(...p)); return true;
 }
-const bodyMat = filmMat({side:THREE.DoubleSide}, SKIN_SURF, true);
 function makeBody(scene, kind){
   const M = MODELS[kind], sk = new THREE.Skeleton(Array.from({length:NSLOT}, () => new THREE.Bone())), mats = Array.from({length:NSLOT}, () => new THREE.Matrix4());
   sk.computeBoneTexture(); sk.update = function(){};
+  const un = {uWP:{value:Array.from({length:NW}, () => new THREE.Vector4())}, uWN:{value:Array.from({length:NW}, () => new THREE.Vector4())}, uWC:{value:0}};
+  const bodyMat = filmMat({side:THREE.DoubleSide}, SKIN_SURF, true, un);
   const mk = () => { const m = new THREE.SkinnedMesh(new THREE.BufferGeometry(), bodyMat); m.bind(sk, new THREE.Matrix4()); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; scene.add(m); return m; };
-  return {kind, M, sk, mats, body:mk(), head:mk(), key:'', subs:null, R:[]};
+  return {kind, M, sk, mats, body:mk(), head:mk(), key:'', subs:null, un, born:new Map()};
 }
 // the pieces of the body as it is now: which part of which limb each stick is, and which sticks still hang together
 function topology(f){
@@ -116,7 +142,7 @@ function topology(f){
   // where along the original limb is this point? (cuts can sit on an already cut piece)
   const at = (p, part, d = 0) => { const [A, B] = PARTS[part]; if (p === A) return 0; if (p === B) return 1; const c = range[p]; if (!c || d > 20) return 0.5; const a = at(c[1], part, d + 1), b = at(c[2], part, d + 1); return a + (b - a)*c[3]; };
   for (let k = 0; k < f.st.length; k += 4){ const a = f.st[k], b = f.st[k+1], part = f.st[k+3]; subs.push({a, b, part, t0:at(a, part), t1:at(b, part)}); up[find(a)] = find(b); }
-  for (const s of subs) s.c = find(s.a);
+  const cu = new Set(f.cu); for (const s of subs){ s.c = find(s.a); s.x0 = s.t0 > 1e-3 && cu.has(s.a); s.x1 = s.t1 < 0.999 && cu.has(s.b); s.h0 = s.t0 > 1e-3; s.h1 = s.t1 < 0.999; }      // x: severed there; h: cut or left hanging there
   return subs.slice(0, NSLOT - 5);
 }
 function buildGeometry(B, subs){
@@ -124,12 +150,17 @@ function buildGeometry(B, subs){
   byPart.forEach(l => l.sort((x, y) => x.t0 - y.t0));
   const subAt = (part, t) => { const l = byPart[part]; for (const s of l) if (t <= s.t1 + 1e-4) return s; return l[l.length - 1]; };
   const xs = [15, 16, 17, 18, 19], slotX = k => NSLOT - 5 + (k - 15);
-  const P = [], N = [], C = [], A = [], I = [], W = [], out = [[], []], seen = subs.map(() => null), compOf = new Map(); subs.forEach(s => { if (!compOf.has(s.c)) compOf.set(s.c, compOf.size); });
+  // when each cut was made, so its glow cools from then on
+  if (!subs.some(s => s.h0 || s.h1)) B.born.clear();
+  const bornAt = (part, t) => { const k = part + ':' + t.toFixed(3); if (!B.born.has(k)) B.born.set(k, U.uTime.value); return B.born.get(k); };
+  const ends = PARTS.map(() => []); for (const s of subs){ if (s.h0) ends[s.part].push([s.t0, s.c, bornAt(s.part, s.t0)]); if (s.h1) ends[s.part].push([s.t1, s.c, bornAt(s.part, s.t1)]); }
+  const plen = PARTS.map(([a, b]) => REST[a].distanceTo(REST[b]));
+  const P = [], N = [], C = [], A = [], X = [], I = [], W = [], out = [[], []], seen = subs.map(() => null), compOf = new Map(); subs.forEach(s => { if (!compOf.has(s.c)) compOf.set(s.c, compOf.size); });
   const home = new Int32Array(M.n); for (let v = 0; v < M.n; v++){ const s = subAt(M.home[v], M.ht[v]/255); home[v] = s ? s.c : -1; }
   const memo = {}, inComp = (q, comp) => memo[q + '_' + comp] || (memo[q + '_' + comp] = byPart[q].filter(e => e.c === comp));
   const vert = (v, comp) => {                          // vertex v as part of the piece comp; returns [index, on the cut?]
     const ci = compOf.get(comp), row = seen[ci] || (seen[ci] = new Array(M.n)); let r = row[v]; if (r) return r;
-    const part = M.home[v], t = M.ht[v]/255, s = subAt(part, t); let x = M.pos[3*v], y = M.pos[3*v+1], z = M.pos[3*v+2], cut = false;
+    const part = M.home[v], t = M.ht[v]/255, s = subAt(part, t); let x = M.pos[3*v], y = M.pos[3*v+1], z = M.pos[3*v+2], cut = null;
     const bi = [0, 0, 0, 0], bw = [0, 0, 0, 0]; let sum = 0;
     if (s && s.c === comp) for (let k = 0; k < 4; k++){
       const w = M.w[4*v+k]; if (!w) continue; const b = M.idx[4*v+k], q = b >= 15 ? EXTRA[b] : b;
@@ -140,19 +171,45 @@ function buildGeometry(B, subs){
     }
     if (!sum){                                         // belongs to another piece: pull it back onto the cut
       let best = null, bd = 0.3; for (const e of byPart[part]) if (e.c === comp){ const d = Math.max(e.t0 - t, t - e.t1, 0); if (d < bd){ bd = d; best = e; } }
-      if (best){ const [a, b] = PARTS[part], tc = Math.min(Math.max(t, best.t0), best.t1) - t; x += (REST[b].x - REST[a].x)*tc; y += (REST[b].y - REST[a].y)*tc; z += (REST[b].z - REST[a].z)*tc; bi[0] = best.i; }
-      else return row[v] = [-1, true];                 // nothing of this part nearby on that piece: leave the triangle out
-      bw[0] = sum = 1; cut = true;
+      if (best){ const [a, b] = PARTS[part], tc = Math.min(Math.max(t, best.t0), best.t1) - t; x += (REST[b].x - REST[a].x)*tc; y += (REST[b].y - REST[a].y)*tc; z += (REST[b].z - REST[a].z)*tc; bi[0] = best.i; cut = {s:best, end:t > best.t1 ? 1 : 0}; }
+      else return row[v] = [-1, {}];                 // nothing of this part nearby on that piece: leave the triangle out
+      bw[0] = sum = 1;
     }
     r = [P.length/3, cut]; P.push(x, y, z); N.push(M.nor[3*v], M.nor[3*v+1], M.nor[3*v+2]);
-    for (let k = 0; k < 4; k++){ C.push(cut ? 28 : M.col[4*v+k]); A.push(cut && k !== 2 ? 0 : M.mat[4*v+k]); I.push(bi[k]); W.push(bw[k]/sum); }
+    for (let k = 0; k < 4; k++){ C.push(M.col[4*v+k]); A.push(M.mat[4*v+k]); I.push(bi[k]); W.push(bw[k]/sum); }
+    let cd = 9, cb = 0; for (const [tc, c, b] of ends[part]) if (c === comp){ const d = cut ? 0 : Math.abs(t - tc)*plen[part]; if (d < cd){ cd = d; cb = b; } } X.push(cb, cd);
     row[v] = r; return r;
   };
+  // cut faces: note where the skin crosses each cut, then fill in the solid part around the bone
+  const cutEdges = new Map(), RAYS = 48;
   for (let t = 0; t < M.tri.length; t += 3){
     const vs = [M.tri[t], M.tri[t+1], M.tri[t+2]], cs = [home[vs[0]], home[vs[1]], home[vs[2]]];
-    for (const c of cs[0] === cs[1] && cs[1] === cs[2] ? [cs[0]] : new Set(cs)){ if (c < 0) continue; const q = vs.map(v => vert(v, c)); if (q[0][1] && q[1][1] && q[2][1] || q[0][0] < 0 || q[1][0] < 0 || q[2][0] < 0) continue; (t < M.body*3 ? out[0] : out[1]).push(q[0][0], q[1][0], q[2][0]); }
+    for (const c of cs[0] === cs[1] && cs[1] === cs[2] ? [cs[0]] : new Set(cs)){ if (c < 0) continue; const q = vs.map(v => vert(v, c));
+      // a sliver of armour that stood off a severed limb would float beside it: leave it out
+      const hp = M.home[vs[0]]; if (hp >= 3){ const t0 = M.ht[vs[0]]/255; if (ends[hp].some(([tc, cc]) => cc === c && t0 >= tc - .02 && (t0 - tc)*plen[hp] < .04 && byPart[hp].some(e => e.c === c && Math.abs(e.t0 - tc) < 1e-6))){
+        const a = REST[PARTS[hp][0]]; vb.copy(REST[PARTS[hp][1]]).sub(a).normalize(); va.set(M.pos[3*vs[0]], M.pos[3*vs[0]+1], M.pos[3*vs[0]+2]).sub(a); if (va.addScaledVector(vb, -va.dot(vb)).length() > .082) continue; } }
+      const cl = q.filter(e => e[1] && e[1].s && (e[1].end ? e[1].s.x1 : e[1].s.x0));
+      if (cl.length === 2 && cl[0][1].s === cl[1][1].s && cl[0][1].end === cl[1][1].end && q.every(e => e[0] >= 0)){
+        const {s, end} = cl[0][1], k = s.i*2 + end; if (!cutEdges.has(k)) cutEdges.set(k, {s, end, e:[]}); cutEdges.get(k).e.push(cl[0][0], cl[1][0]); }
+      if (q[0][1] && q[1][1] && q[2][1] || q[0][0] < 0 || q[1][0] < 0 || q[2][0] < 0) continue; (t < M.body*3 ? out[0] : out[1]).push(q[0][0], q[1][0], q[2][0]); }
   }
-  const at = {position:new THREE.Float32BufferAttribute(P, 3), normal:new THREE.Float32BufferAttribute(N, 3), aCol:new THREE.Uint8BufferAttribute(C, 4, true), aMat:new THREE.Uint8BufferAttribute(A, 4, true), skinIndex:new THREE.Uint16BufferAttribute(I, 4), skinWeight:new THREE.Float32BufferAttribute(W, 4)};
+  for (const {s, end, e} of cutEdges.values()){
+    const [a, b] = PARTS[s.part], ax = REST[b].clone().sub(REST[a]).normalize().multiplyScalar(end ? 1 : -1), t = end ? s.t1 : s.t0, mid = REST[a].clone().lerp(REST[b], t);
+    const u = v3(Math.abs(ax.y) > .8 ? 1 : 0, Math.abs(ax.y) > .8 ? 0 : 1, 0); u.addScaledVector(ax, -u.dot(ax)).normalize(); const w = ax.clone().cross(u), hit = new Array(RAYS).fill(0), wide = s.part === 0 ? .09 : s.part < 3 ? .24 : .13;
+    const pol = i => { const x = P[3*i] - mid.x, y = P[3*i+1] - mid.y, z = P[3*i+2] - mid.z; return [x*u.x + y*u.y + z*u.z, x*w.x + y*w.y + z*w.z]; };
+    for (let k = 0; k < e.length; k += 2){               // the innermost skin crossing in each direction; armour standing off the body stays an open shell
+      const [x0, y0] = pol(e[k]), [x1, y1] = pol(e[k+1]), a0 = Math.atan2(y0, x0); let da = Math.atan2(y1, x1) - a0; da -= Math.round(da/6.28319)*6.28319; if (Math.abs(da) > 2) continue;
+      const A0 = a0/6.28319*RAYS, A1 = (a0 + da)/6.28319*RAYS;
+      for (let q = Math.ceil(Math.min(A0, A1)); q <= Math.max(A0, A1); q++){ const c = Math.cos(q/RAYS*6.28319), d = Math.sin(q/RAYS*6.28319), den = c*(y1 - y0) - d*(x1 - x0); if (Math.abs(den) < 1e-7) continue;
+        const R = (x0*y1 - y0*x1)/den, i = ((q % RAYS) + RAYS) % RAYS; if (R > .018 && R < wide && (!hit[i] || R < hit[i])) hit[i] = R; } }
+    const ok = hit.filter(x => x).sort((p, q) => p - q); if (ok.length < 5) continue; const med = ok[ok.length >> 1];
+    const R0 = hit.map((x, i) => { if (x) return x; for (let q = 1; q < RAYS/2; q++){ const l = hit[(i + q) % RAYS] || hit[(i - q + RAYS) % RAYS]; if (l) return l; } return med; }), R = R0.map((x, i) => [R0[(i + RAYS - 1) % RAYS], x, R0[(i + 1) % RAYS]].sort((p, q) => p - q)[1]);
+    const born = bornAt(s.part, t), o = out[s.part === 2 ? 1 : 0], put = (rad, i, rim, out1) => { const c = Math.cos(i/RAYS*6.28319)*rad, d = Math.sin(i/RAYS*6.28319)*rad; P.push(mid.x + u.x*c + w.x*d + ax.x*out1, mid.y + u.y*c + w.y*d + ax.y*out1, mid.z + u.z*c + w.z*d + ax.z*out1);
+      N.push(ax.x, ax.y, ax.z); C.push(s.part < 2 ? 255 : 0, 0, 0, 128); A.push(rim, 240, 255, 0); I.push(s.i, 0, 0, 0); W.push(1, 0, 0, 0); X.push(born, 0); return P.length/3 - 1; };
+    const c0 = put(0, 0, 0, .004), m0 = P.length/3; for (let i = 0; i < RAYS; i++) put(R[i]*.6, i, 153, .002); const m1 = P.length/3; for (let i = 0; i < RAYS; i++) put(R[i], i, 255, 0);
+    for (let i = 0; i < RAYS; i++){ const q = (i + 1) % RAYS; o.push(c0, m0 + i, m0 + q, m0 + i, m1 + i, m1 + q, m0 + i, m1 + q, m0 + q); }
+  }
+  const at = {position:new THREE.Float32BufferAttribute(P, 3), normal:new THREE.Float32BufferAttribute(N, 3), aCol:new THREE.Uint8BufferAttribute(C, 4, true), aMat:new THREE.Uint8BufferAttribute(A, 4, true), aCut:new THREE.Float32BufferAttribute(X, 2), skinIndex:new THREE.Uint16BufferAttribute(I, 4), skinWeight:new THREE.Float32BufferAttribute(W, 4)};
   [B.body, B.head].forEach((m, k) => { m.geometry.dispose(); const g = m.geometry = new THREE.BufferGeometry(); for (const n in at) g.setAttribute(n, at[n]); g.setIndex(new THREE.Uint32BufferAttribute(out[k], 1)); });
 }
 const qa = new THREE.Quaternion(), va = v3(), vb = v3(), vc = v3(), m0 = new THREE.Matrix4(), m1 = new THREE.Matrix4(), one = v3(1, 1, 1);
@@ -192,9 +249,11 @@ function poseBody(B, f, fwd, isFp){
   { const s = last(2); if (s){ const u = pt(0).sub(pt(s.a)).normalize(); let q = s.q; if (f.al){ q = quatFrom(u.lerp(v3(0, 1, 0), 0.6), right); }
       const r = REST[0]; B.mats[NSLOT - 1].compose(pt(0), q, one).multiply(m1.makeTranslation(-r.x, -r.y, -r.z)); } }
   B.mats.forEach((m, i) => m.toArray(B.sk.boneMatrices, i*16)); B.sk.boneTexture.needsUpdate = true;
+  { const w = f.wd, n = Math.min(NW, w.length/9), o = w.length/9 - n; B.un.uWC.value = n;      // the newest burns
+    for (let i = 0; i < n; i++){ const k = (o + i)*9; B.un.uWP.value[i].set(w[k], w[k+1], w[k+2], w[k+7] ? -w[k+8] : w[k+8]); B.un.uWN.value[i].set(w[k+3], w[k+4], w[k+5], w[k+6]); } }
   B.body.visible = true; B.head.visible = !isFp;
 }
-function removeBody(scene, B){ for (const m of [B.body, B.head]){ scene.remove(m); m.geometry.dispose(); } B.sk.dispose(); }
+function removeBody(scene, B){ for (const m of [B.body, B.head]){ scene.remove(m); m.geometry.dispose(); m.material.dispose(); } B.sk.dispose(); }
 
 // =====================================================================================
 // The set: a round deck over a pit, six leaning ribs, three great backlit turbines, three furnace walls
@@ -221,8 +280,8 @@ function buildSet(scene){
     if (vWPos.y > -.05){ fGlow = ch*3.2*(.75 + .25*n3(vec3(p, uTime*.8))); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1., .33, .06), ch); } }`);
   const deck = new THREE.Mesh(new THREE.CylinderGeometry(DECK_R, DECK_R - 0.5, 0.7, 120), deckMat); deck.position.y = -0.35; deck.receiveShadow = true; scene.add(deck);
   const metal = filmMat({color:0x0d0f13, roughness:0.55, metalness:0.7}, `
-  { float a = n3(vWPos*2.1), b = n3(vWPos*11.), c = n3(vWPos*vec3(30., 1.5, 30.)); diffuseColor.rgb *= .5 + a + .4*b; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05, .022, .012), smoothstep(.62, .85, c*.6 + a*.4)*.7); fRough += (b - .5)*.4; float far = 1./(1. + .05*dot(vViewPosition, vViewPosition)); fBump = (b*.004 + c*.003)*far;
-    vec3 g = abs(fract(vWPos*vec3(.0, .8, .0)) - .5); fBump += smoothstep(.0, .02, g.y)*.01; }`);
+  { float nr = 1./(1. + .02*dot(vViewPosition, vViewPosition)), a = n3(vWPos*2.1), b = mix(.5, n3(vWPos*11.), min(1., nr*2.)), c = mix(.5, n3(vWPos*vec3(30., 1.5, 30.)), nr); diffuseColor.rgb *= .5 + a + .4*b; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05, .022, .012), smoothstep(.62, .85, c*.6 + a*.4)*.7); fRough += (b - .5)*.4; float far = 1./(1. + .05*dot(vViewPosition, vViewPosition)); fBump = (b*.004 + c*.003)*far;
+    vec3 g = abs(fract(vWPos*vec3(.0, .8, .0)) - .5); fBump += smoothstep(.0, .02, g.y)*.01*nr; fRough = max(fRough, mix(.62, .3, nr)); }`);
   const pol = (a, r, y = 0) => [Math.cos(a)*r, y, Math.sin(a)*r];
   // six ribs, boxy and tapering, leaning in over the deck; between them bracing and hanging cables
   for (let i = 0; i < 6; i++){
@@ -272,7 +331,8 @@ function create(renderer, scene, camera){
   { const had = new Set(scene.children); buildSet(scene); scene.children.forEach(o => { if (!had.has(o)) o.traverse(q => { q.userData.set = true; }); }); }      // only the set shows in reflections
   scene.add(new THREE.HemisphereLight(0x24406e, 0x5a2408, 0.22));
   const keys = KEYDIR.map(d => { const l = new THREE.DirectionalLight(0x4f8dff, 2.1); l.castShadow = true; l.shadow.mapSize.set(1024, 1024); const c = l.shadow.camera; c.left = c.bottom = -3.4; c.right = c.top = 3.4; c.near = 1; c.far = 24; l.shadow.bias = -0.0012; l.shadow.normalBias = 0.012; l.shadow.radius = 3; l.userData.d = d; scene.add(l, l.target); return l; });
-  FANS.forEach(f => { const w = new THREE.DirectionalLight(0xff6a1c, 0.55); w.position.set(-Math.cos(f)*10, 0.8, -Math.sin(f)*10); scene.add(w); });
+  { const top = new THREE.DirectionalLight(0xa9c4ff, 0.34); top.position.set(0.5, 10, 0.8); scene.add(top); }
+  FANS.forEach(f => { const w = new THREE.DirectionalLight(0xff6a1c, 0.62); w.position.set(-Math.cos(f)*10, 0.8, -Math.sin(f)*10); scene.add(w); });
   // reflections: the set itself, captured once
   const cubeRT = new THREE.WebGLCubeRenderTarget(256, {type:THREE.HalfFloatType}), cc = new THREE.CubeCamera(0.1, 60, cubeRT); cc.position.set(0, 1.4, 0);
   let envDone = false; const captureEnv = () => { envDone = true; const pm = new THREE.PMREMGenerator(renderer), vis = []; scene.traverse(o => { if (o.isMesh && !o.userData.set) { vis.push([o, o.visible]); o.visible = false; } }); cc.update(renderer, scene); scene.environment = pm.fromCubemap(cubeRT.texture).texture; vis.forEach(([o, v]) => o.visible = v); };
@@ -303,11 +363,27 @@ function create(renderer, scene, camera){
     }
     gl_FragColor = vec4(acc, T);
   }`, VP);
-  const CP = {tC:{value:null}, tD:{value:null}, tV:{value:null}, uVS:{value:new THREE.Vector2()}, uNF:{value:new THREE.Vector2()}};
-  const comp = mk(`uniform sampler2D tC, tD, tV; uniform vec2 uVS, uNF; float lz(float z){ return uNF.x*uNF.y/(uNF.y - z*(uNF.y - uNF.x)); }
-  void main(){ float d = lz(texture2D(tD, vUv).x); vec4 s = vec4(0.); float ws = 0.;
-    for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++){ vec2 u = (floor(vUv*uVS) + .5 + vec2(x, y))/uVS; float e = lz(texture2D(tD, u).x), w = exp(-float(x*x + y*y)*.3)/(.02 + abs(e - d)/d); s += texture2D(tV, u)*w; ws += w; }
-    s /= ws; vec3 c = texture2D(tC, vUv).rgb; gl_FragColor = vec4(min(c, vec3(60.))*s.a + s.rgb, 1.); }`, CP);
+  // contact shadows: how much of the space just above each surface is blocked by what's near it
+  const AP = {tD:{value:null}, uPI:{value:new THREE.Matrix4()}, uR:{value:new THREE.Vector2()}, uSeed:VP.uSeed};
+  const aoM = mk(`uniform sampler2D tD; uniform mat4 uPI; uniform vec2 uR; uniform float uSeed; vec3 vp(vec2 u){ vec4 p = uPI*vec4(vec3(u, texture2D(tD, u).x)*2. - 1., 1.); return p.xyz/p.w; }
+  void main(){ vec3 P = vp(vUv), N = normalize(cross(dFdx(P), dFdy(P))); if (-P.z > 24.){ gl_FragColor = vec4(1.); return; }
+    float a0 = 6.2832*fract(52.9829*fract(dot(gl_FragCoord.xy + uSeed*3.1, vec2(.06711, .00584)))), o = 0.; vec2 R = min(uR/-P.z, vec2(.16));
+    for (int i = 0; i < 12; i++){ float k = (float(i) + .5)/12., a = a0 + float(i)*2.39996; vec3 v = vp(vUv + vec2(cos(a), sin(a))*R*k) - P; float d2 = dot(v, v); o += max(0., dot(v, N) - .012 - .002*-P.z)/(d2 + .006)*smoothstep(.45, .1, d2); }
+    gl_FragColor = vec4(vec3(max(0., 1. - o*.030)), 1.); }`, AP);
+  const CP = {tC:{value:null}, tD:{value:null}, tV:{value:null}, tA:{value:null}, uVS:{value:new THREE.Vector2()}, uNF:{value:new THREE.Vector2()}, uInv:VP.uInv, uCam:VP.uCam, uVPm:{value:new THREE.Matrix4()}, uSeed:VP.uSeed, uTime:U.uTime};
+  const comp = mk(`uniform sampler2D tC, tD, tV, tA; uniform vec2 uVS, uNF; uniform mat4 uInv, uVPm; uniform vec3 uCam; uniform float uSeed, uTime; ${NOISE} float lz(float z){ return uNF.x*uNF.y/(uNF.y - z*(uNF.y - uNF.x)); }
+  // the wet deck mirrors the duel: follow the reflected ray across the picture until it meets something
+  vec3 mirror(vec3 wp, vec3 rd, float wet, float jit){
+    float n2 = n3(vec3(wp.xz*9., 4.)); vec3 n = normalize(vec3((n3(vec3(wp.xz*22., 1.)) - .5)*.07, 1., (n3(vec3(wp.xz*22., 8.)) - .5)*.07)), r = reflect(rd, n); r.y = abs(r.y); vec3 res = vec3(0.); float prev = 0.;
+    for (int i = 0; i < 22; i++){ float t = (float(i) + jit)/22.; t = .03 + 4.6*t*t; vec4 c = uVPm*vec4(wp + r*t, 1.); if (c.w < .05) break; vec3 s = c.xyz/c.w*.5 + .5; if (s.x < 0. || s.x > 1. || s.y < 0. || s.y > 1.) break;
+      float hz = lz(texture2D(tD, s.xy).x), my = lz(s.z); if (my > hz + .01 && my < hz + .12 + (t - prev)*1.6){ vec2 e = smoothstep(vec2(0.), vec2(.09), s.xy)*smoothstep(vec2(1.), vec2(.91), s.xy); res = min(texture2D(tC, s.xy).rgb, vec3(14.))*e.x*e.y*smoothstep(4.6, 2.2, t); break; } prev = t; }
+    return res*(.05 + .75*pow(1. - max(dot(-rd, n), 0.), 3.))*mix(.22, 1., wet); }
+  void main(){ float z = texture2D(tD, vUv).x, d = lz(z); vec4 s = vec4(0.); float ws = 0., ao = 0.;
+    for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++){ vec2 u = (floor(vUv*uVS) + .5 + vec2(x, y))/uVS; float e = lz(texture2D(tD, u).x), w = exp(-float(x*x + y*y)*.3)/(.02 + abs(e - d)/d); s += texture2D(tV, u)*w; ao += texture2D(tA, u).r*w; ws += w; }
+    s /= ws; ao /= ws; vec3 c = texture2D(tC, vUv).rgb; vec4 w4 = uInv*vec4(vUv*2. - 1., z*2. - 1., 1.); vec3 wp = w4.xyz/w4.w; float lum = max(c.r, max(c.g, c.b));
+    c *= mix(ao, 1., smoothstep(1., 4., lum));
+    if (abs(wp.y) < .012 && dot(wp.xz, wp.xz) < 88.){ float wet = smoothstep(.42, .62, n3(vec3(wp.xz*1.7, 0.))*.75 + n3(vec3(wp.xz*9., 4.))*.25); c += mirror(wp, normalize(wp - uCam), wet, fract(52.9829*fract(dot(gl_FragCoord.xy + uSeed*7.7, vec2(.06711, .00584))))); }
+    gl_FragColor = vec4(min(c, vec3(60.))*s.a + s.rgb, 1.); }`, CP);
   const DP = {tC:{value:null}, uPx:{value:new THREE.Vector2()}, uFirst:{value:0}};
   const down = mk(`uniform sampler2D tC; uniform vec2 uPx; uniform float uFirst; vec3 s(vec2 o){ vec3 c = texture2D(tC, vUv + o*uPx).rgb; if (uFirst > .5){ float l = max(c.r, max(c.g, c.b)); c *= smoothstep(.5, 2.2, l); c /= 1. + l*.03; } return c; }
   void main(){ vec3 c = s(vec2(0.))*.25; c += (s(vec2(1., 1.)) + s(vec2(-1., 1.)) + s(vec2(1., -1.)) + s(vec2(-1., -1.)))*.125; c += (s(vec2(2., 0.)) + s(vec2(-2., 0.)) + s(vec2(0., 2.)) + s(vec2(0., -2.)))*.0625; gl_FragColor = vec4(c, 1.); }`, DP);
@@ -330,7 +406,7 @@ function create(renderer, scene, camera){
     if (sets.size > 1){ for (const s of sets.values()) s.all.forEach(r => r.dispose()); sets.clear(); }
     const o = {type:THREE.HalfFloatType, minFilter:THREE.LinearFilter, magFilter:THREE.LinearFilter, depthBuffer:false}, all = [], R = (a, b, x) => { const r = new THREE.WebGLRenderTarget(Math.max(1, a|0), Math.max(1, b|0), {...o, ...x}); all.push(r); return r; };
     const main = R(w, h, {depthBuffer:true, samples:4}); main.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
-    t = {all, main, vol:R(w/3, h/3, {minFilter:THREE.NearestFilter, magFilter:THREE.NearestFilter}), hdr:R(w, h), dn:[], up:[]}; for (let i = 1; i <= 6; i++){ t.dn.push(R(w >> i, h >> i)); t.up.push(R(w >> i, h >> i)); }
+    t = {all, main, vol:R(w/3, h/3, {minFilter:THREE.NearestFilter, magFilter:THREE.NearestFilter}), ao:R(w/2, h/2), hdr:R(w, h), dn:[], up:[]}; for (let i = 1; i <= 6; i++){ t.dn.push(R(w >> i, h >> i)); t.up.push(R(w >> i, h >> i)); }
     sets.set(key, t); return t;
   }
   // x, y, w, h in CSS pixels (a half of the screen in split screen)
@@ -340,7 +416,8 @@ function create(renderer, scene, camera){
     renderer.setScissorTest(false); renderer.setRenderTarget(t.main); renderer.render(scene, camera);
     keys.forEach((l, i) => { VP['uSM' + i].value = l.shadow.map ? l.shadow.map.texture : null; VP.uSMx.value[i].copy(l.shadow.matrix); });
     VP.tD.value = t.main.depthTexture; VP.uInv.value.copy(camera.matrixWorld).multiply(camera.projectionMatrixInverse); VP.uCam.value.setFromMatrixPosition(camera.matrixWorld); VP.uSeed.value = seed = (seed + 1)%8; pass(haze, t.vol);
-    CP.tC.value = t.main.texture; CP.tD.value = t.main.depthTexture; CP.tV.value = t.vol.texture; CP.uVS.value.set(t.vol.width, t.vol.height); CP.uNF.value.set(camera.near, camera.far); pass(comp, t.hdr);
+    AP.tD.value = t.main.depthTexture; AP.uPI.value.copy(camera.projectionMatrixInverse); AP.uR.value.set(0.17*camera.projectionMatrix.elements[0], 0.17*camera.projectionMatrix.elements[5]); pass(aoM, t.ao);
+    CP.tA.value = t.ao.texture; CP.uVPm.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); CP.tC.value = t.main.texture; CP.tD.value = t.main.depthTexture; CP.tV.value = t.vol.texture; CP.uVS.value.set(t.vol.width, t.vol.height); CP.uNF.value.set(camera.near, camera.far); pass(comp, t.hdr);
     let src = t.hdr; t.dn.forEach((d, i) => { DP.tC.value = src.texture; DP.uPx.value.set(1/src.width, 1/src.height); DP.uFirst.value = i ? 0 : 1; pass(down, d); src = d; });
     for (let i = t.dn.length - 2; i >= 0; i--){ UP.tC.value = src.texture; UP.tB.value = t.dn[i].texture; UP.uPx.value.set(1/src.width, 1/src.height); UP.uK.value = 0.85; pass(upm, t.up[i]); src = t.up[i]; }
     FP.tC.value = t.hdr.texture; FP.tB.value = src.texture; FP.uPx.value.set(0.6/W, 0.6/H); FP.uT.value = (performance.now()*0.024|0)%97;

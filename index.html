@@ -80,7 +80,7 @@
   #ptop #pRestart.big{background:#3b4a63}
   /* mid-fight: nothing up top but the ignite button; before a round: no Restart; after a round: a huge red Restart */
   #phone[data-ph=ready] #pRestart,
-  #phone[data-ph=fight] #pCalRoom, #phone[data-ph=fight] #pMic, #phone[data-ph=fight] #pDual, #phone[data-ph=fight] #pDbl{display:none!important}
+  #phone[data-ph=fight] #pCalRoom, #phone[data-ph=fight] #pMic, #phone[data-ph=fight] #pDual, #phone[data-ph=fight] #pDbl, #phone[data-ph=fight] #pThumb{display:none!important}
   #phone #ptop #pCal{position:fixed;z-index:4;order:0;flex:none;width:96px;height:96px;padding:0!important;border-radius:50%!important;font-size:15px!important;font-weight:800;background:#2a6dffd9;box-shadow:0 0 18px #2a6dff88;transform:translate(-50%,-50%)}
   #phone:not(.on) #ptop #pCal{display:none}
   #phone[data-ph=cal] #ptop button, #phone[data-ph=cal] #pLefty, #phone[data-ph=cal] #pCols, #phone[data-ph=cal] #pSkip{display:none!important}
@@ -101,7 +101,7 @@
 <script src="https://unpkg.com/three@0.149.0/build/three.min.js"></script>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-<script src="film.js?v=3"></script>
+<script src="film.js?v=8"></script>
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -124,7 +124,8 @@
   <label style="display:none">First-person field of view <input type="range" autocomplete="off" id="fov" min="60" max="125" step="5"><span id="fovv"></span></label>
   <label style="display:none"><input type="checkbox" autocomplete="off" id="lefty"> Left-handed</label>
   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="showIn" checked> Show phone inputs</label>
-  <label style="display:none">AI reflexes <input type="range" autocomplete="off" id="aiSkill" min="0" max="1" step="0.1" value="0.5"></label>
+  <label>AI difficulty <input type="range" autocomplete="off" id="aiSkill" min="0" max="1" step="0.05" value="0.4"><span id="aiSkillV"></span></label>
+  <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" autocomplete="off" id="aiAuto" checked> AI adapts to how well you fight</label>
   <label style="display:none">Sound volume <input type="range" autocomplete="off" id="vol" min="0" max="1" step="0.05"><span id="volv"></span></label>
 </div>
 <div id="help">Played with your phone: swing it as the hilt, thumb on the pad, finger on the back camera to walk. Restart and Recenter are on the phone.</div>
@@ -140,7 +141,7 @@
   <div class="hilt"></div>
   <button id="pIgn" aria-label="Ignite or retract the blade">⏻</button>
   <canvas id="pad"></canvas>
-  <div id="ptop"><input id="pName" maxlength="16" autocomplete="off" placeholder="Type your name" style="font-size:17px;padding:10px;border-radius:10px;border:0;width:62%"><button id="pGo">Connect &amp; ignite</button><button id="pReady" style="display:none;background:#1f9d55">READY UP</button><button id="pDual" class="alt small" style="display:none">Dual wield</button><button id="pDbl" class="alt small" style="display:none">Double blade</button><button id="pMic" class="alt small" style="display:none">🎤 Mic on</button><button id="pCal" class="big">Recenter</button><button id="pRestart" class="big">Restart</button><button id="pCalRoom" class="alt small" style="display:none">Calibrate</button><button id="pSet" class="alt">Settings</button><button id="pMove" class="alt">Move: off</button></div>
+  <div id="ptop"><input id="pName" maxlength="16" autocomplete="off" placeholder="Type your name" style="font-size:17px;padding:10px;border-radius:10px;border:0;width:62%"><button id="pGo">Connect &amp; ignite</button><button id="pReady" style="display:none;background:#1f9d55">READY UP</button><button id="pDual" class="alt small" style="display:none">Dual wield</button><button id="pThumb" class="alt small" style="display:none">Thumb: moves hand</button><button id="pDbl" class="alt small" style="display:none">Double blade</button><button id="pMic" class="alt small" style="display:none">🎤 Mic on</button><button id="pCal" class="big">Recenter</button><button id="pRestart" class="big">Restart</button><button id="pCalRoom" class="alt small" style="display:none">Calibrate</button><button id="pSet" class="alt">Settings</button><button id="pMove" class="alt">Move: off</button></div>
   <div id="pmicnote" hidden style="position:relative;z-index:2;font-size:13px;margin:4px 14px;padding:8px;border-radius:8px;background:#3a1f1f;border:1px solid #8a3a3a;text-align:left"></div>
   <div id="pstats"></div>
   <div id="ptip"><b>Use Wi‑Fi</b> (or a very strong cell signal): a weak connection makes your saber lag.</div>
@@ -265,9 +266,10 @@ let timeScale = 1;            // default: full speed (lower it in the menu for s
 const gameSpeed = () => role !== 'solo' || BOT.on ? 1 : timeScale;   // a match against a real player always runs at full speed
 // when someone dies the whole game (blades too) drops into super slow-mo, then eases back. Host/solo only:
 // the guest sees it through the snapshots.
+const HITSTOP = {until:0};
 const DEATH_SLOW = {at:0}, DS_HOLD = 2.0, DS_EASE = 1.0, DS_F = 0.1;   // fits inside the 3 s between rounds
 function deathSlow(){
-  if (!DEATH_SLOW.at) return 1;
+  if (!DEATH_SLOW.at) return performance.now() < HITSTOP.until && role === 'solo' && !BOT.on ? 0.12 : 1;
   const d = (performance.now() - DEATH_SLOW.at)/1000;
   if (d < DS_HOLD) return DS_F;
   if (d < DS_HOLD + DS_EASE) return DS_F + (1 - DS_F)*(d - DS_HOLD)/DS_EASE;
@@ -336,7 +338,7 @@ function resetRound(){
     const c1 = (gameMode === 'split' ? colOf(2) : role === 'host' ? remoteCol : role === 'guest' ? colOf(1) : '') || (c0 === '#ff3a3a' ? '#3aa0ff' : '#ff3a3a');
     fighters = [makeFighter(0, V(0,0,2.2), n0, c0, 1), makeFighter(1, V(0,0,-2.2), n1, c1, 0)];
   }
-  AI.mode = 'guard'; AI.t = 0; AI.next = 0.8; AI.threatT = 0;
+  AI.mode = 'guard'; AI.t = 0; AI.next = 0.8;
   READY.on = gameMode === 'duel' || gameMode === 'split';
   restartVotes.host = restartVotes.guest = 0;
   trailHist = [];
@@ -417,6 +419,39 @@ function sfxChime(){
   const C = SFX.ctx, t = C.currentTime + 0.01;
   [[880, 0], [1320, 0.09]].forEach(([f, dt]) => { const o = C.createOscillator(), g = C.createGain(); o.type = 'sine'; o.frequency.value = f;
     sfxEnv(g, t + dt, 0.005, 0.35, 0.35); o.connect(g).connect(SFX.out); o.start(t + dt); o.stop(t + dt + 0.45); });
+}
+// a timed parry: a hard ringing crack over the clash
+function sfxParry(){
+  if (!SFX.ctx || SFX.ctx.state !== 'running') return; const C = SFX.ctx, t = C.currentTime + 0.005;
+  for (const [f, a, d] of [[1240, 0.22, 0.5], [1873, 0.13, 0.4], [2710, 0.08, 0.3]]){ const o = C.createOscillator(), g = C.createGain(); o.frequency.setValueAtTime(f*1.03, t); o.frequency.exponentialRampToValueAtTime(f*0.97, t + d); sfxEnv(g, t, 0.002, a, d); o.connect(g).connect(SFX.out); o.start(t); o.stop(t + d + 0.05); }
+  const g = C.createGain(); sfxEnv(g, t, 0.002, 0.9, 0.12); sfxNoise(SFX.noise, t, 0.15).connect(g).connect(SFX.out);
+}
+// the kill: a deep drop under the slow motion
+function sfxBoom(){
+  if (!SFX.ctx || SFX.ctx.state !== 'running') return; const C = SFX.ctx, t = C.currentTime + 0.01, o = C.createOscillator(), g = C.createGain();
+  o.frequency.setValueAtTime(92, t); o.frequency.exponentialRampToValueAtTime(27, t + 1.3); sfxEnv(g, t, 0.01, 0.9, 1.7); o.connect(g).connect(SFX.out); o.start(t); o.stop(t + 1.8);
+}
+function sfxStep(p){
+  if (!SFX.ctx || SFX.ctx.state !== 'running') return; const C = SFX.ctx, t = C.currentTime + 0.005, d = Math.hypot(p[0] - camera.position.x, p[2] - camera.position.z), a = 0.16*clamp(1.6/(0.6 + d), 0.2, 1);
+  const lp = C.createBiquadFilter(), g = C.createGain(); lp.type = 'lowpass'; lp.frequency.value = 260 + Math.random()*160; sfxEnv(g, t, 0.004, a*2.2, 0.09); sfxNoise(SFX.noise, t, 0.12).connect(lp).connect(g).connect(SFX.out);
+}
+// the hall itself (PC only): a long echo on everything, and the low drone of the fans
+function sfxHall(){
+  if (SFX.hall || !SFX.ctx || SFX.ctx.state !== 'running') return; const C = SFX.ctx, n = C.sampleRate*2.2|0, b = C.createBuffer(2, n, C.sampleRate); SFX.hall = true;
+  for (let c = 0; c < 2; c++){ const d = b.getChannelData(c); let lp = 0; for (let i = 0; i < n; i++){ const u = i/n; lp += ((Math.random()*2 - 1) - lp)*(0.55 - 0.45*u); d[i] = lp*Math.exp(-u*5.5)*(i < 900 ? i/900 : 1); } }
+  const cv = C.createConvolver(), wet = C.createGain(), master = C.createGain(); cv.buffer = b; wet.gain.value = 0.32; SFX.out.connect(cv); cv.connect(wet).connect(C.destination);
+  const lp = C.createBiquadFilter(), g = C.createGain(), src = C.createBufferSource(); src.buffer = SFX.noise; src.loop = true; src.playbackRate.value = 0.5; lp.type = 'lowpass'; lp.frequency.value = 130; g.gain.value = 0.16; src.connect(lp).connect(g).connect(SFX.out); src.start();
+  const sweep = C.createOscillator(), sg = C.createGain(); sweep.frequency.value = 0.37; sg.gain.value = 0.06; sweep.connect(sg).connect(g.gain); sweep.start();      // the blades passing
+  const o = C.createOscillator(), og = C.createGain(); o.frequency.value = 41; og.gain.value = 0.05; o.connect(og).connect(SFX.out); o.start();
+}
+// each blade hums; it rises in pitch and swells as the blade moves
+const humVoices = [];
+function sfxHum(i, on, speed, near, pan){
+  if (!SFX.ctx || SFX.ctx.state !== 'running') return; const C = SFX.ctx, t = C.currentTime; let v = humVoices[i];
+  if (!v){ const g = C.createGain(), lp = C.createBiquadFilter(), p = C.createStereoPanner ? C.createStereoPanner() : null, f = i % 2 ? 78 : 96; g.gain.value = 0; lp.type = 'lowpass'; lp.frequency.value = 420;
+    const os = [[1, 'sawtooth', 0.5], [1.006, 'sawtooth', 0.5], [2.01, 'triangle', 0.35]].map(([m, type, a]) => { const o = C.createOscillator(), q = C.createGain(); o.type = type; o.frequency.value = f*m; q.gain.value = a; o.connect(q).connect(lp); o.start(); return o; });
+    lp.connect(g); if (p) g.connect(p).connect(SFX.out); else g.connect(SFX.out); v = humVoices[i] = {g, lp, p, os}; }
+  const s = clamp(speed/14, 0, 1); v.g.gain.setTargetAtTime(on ? (0.045 + 0.16*s)*near : 0, t, 0.05); v.lp.frequency.setTargetAtTime(420 + 1500*s, t, 0.04); for (const o of v.os) o.detune.setTargetAtTime(420*s, t, 0.05); if (v.p && pan !== undefined) v.p.pan.setTargetAtTime(clamp(pan, -0.8, 0.8), t, 0.05);
 }
 // pain: a synthesized voice. A buzzy vocal-cord source (pitch jumps up then falls, with a shake in it)
 // through the resonances of an open "ah" that closes toward "uh", plus a breathy gasp on top.
@@ -507,7 +542,7 @@ const sabersOf = F => F.saber2 ? [F.saber, F.saber2] : [F.saber];
 function withSaber(F, s, fn){ const o = F.saber; F.saber = s; try { return fn(); } finally { F.saber = o; } }
 function computePose(F){
   const B = basisOf(F), o = F.pos, L = l => toWorld(B, o, l), p = F.pose;
-  let py = 0.86 - (F.crouch || 0)*0.32;
+  let py = 0.86 - (F.crouch || 0)*0.32 + 0.005*Math.sin(gameTime*1.7 + F.idx*2);      // (breathing)
   if (F.legsUp === 1) py = 0.74 + Math.sin(gameTime*10)*0.03;
   else if (F.legsUp === 0) py = 0.14;
   // Reaching across the body: twist the shoulders (saber-side shoulder comes forward) and lean the
@@ -522,8 +557,17 @@ function computePose(F){
   p[4] = L(V(lean + 0.18*cT, py+0.47, 0.06*tw + side*0.18*sT)); p[7] = L(V(lean - 0.18*cT, py+0.47, 0.06*tw - side*0.18*sT));
   p[10] = L(V(0.1,py-0.03,0)); p[13] = L(V(-0.1,py-0.03,0));
   const fwdPole = B.f;
-  let k = ik(p[10], L(V(0.14,0,0.2)), TH, SH, fwdPole); p[11]=k.m; p[12]=k.e;
-  k = ik(p[13], L(V(-0.14,0,-0.15)), TH, SH, fwdPole); p[14]=k.m; p[15]=k.e;
+  // feet stay planted while the body moves over them, and step when it has gone too far
+  const rest = [L(V(0.14,0,0.2)), L(V(-0.14,0,-0.15))], dtF = clamp(gameTime - (F.footT ?? gameTime), 0, 0.1); F.footT = gameTime;
+  if (!F.feet || F.legsUp !== 2 || rest.some((h, i) => dist(h, F.feet[i].at) > 0.8)) F.feet = rest.map(h => ({at:h, from:h, to:h, u:1}));
+  const lead = F.lastPos ? mul(sub(o, F.lastPos), dtF > 0 ? 0.13/dtF : 0) : V(); F.lastPos = {...o}; lead.y = 0;
+  F.feet.forEach((q, i) => {
+    const off = Math.hypot(rest[i].x - q.at.x, rest[i].z - q.at.z), other = F.feet[1 - i], offO = Math.hypot(rest[1-i].x - other.at.x, rest[1-i].z - other.at.z);
+    if (q.u >= 1 && other.u >= 0.75 && off > 0.13 && off >= offO){ q.from = q.at; q.u = 0; }
+    if (q.u < 1){ q.u = Math.min(1, q.u + dtF/0.24); const e = q.u*q.u*(3 - 2*q.u); q.at = lerpV(q.from, add(rest[i], len(lead) < 0.4 ? lead : V()), e); q.at.y = o.y + Math.sin(Math.PI*q.u)*0.07; if (q.u >= 1){ q.at.y = o.y; if (F.alive) pushEv({k:'ft', p:P3(q.at)}); } }
+  });
+  let k = ik(p[10], F.feet[0].at, TH, SH, fwdPole); p[11]=k.m; p[12]=k.e;
+  k = ik(p[13], F.feet[1].at, TH, SH, fwdPole); p[14]=k.m; p[15]=k.e;
   const s2 = F.saber2, inHand = h => (s.held && s.hand===h) ? s.h : (s2 && s2.held && s2.hand===h) ? s2.h : null;
   const hR = inHand(6) || L(V(0.24, py+0.12, 0.12));
   const hL = inHand(9) || L(V(-0.24, py+0.12, 0.12));
@@ -690,6 +734,7 @@ function updateSaber(F, c, dt){
       s.tvh = (s.tvh || 0) + (Math.min(15, len(sub(th, s.pth))/dt) - (s.tvh || 0))*k;
       s.tva = (s.tva || 0) + (Math.min(30, len(sub(td, s.ptd))/dt) - (s.tva || 0))*k;
     }
+    if (s.tva > 3.5 || s.tvh > 1.6) s.raiseT = gameTime;                 // the guard moved just now (see the parry in step)
     s.pth = th; s.ptd = td;
     // hand: critically-damped spring with a speed cap (this cap is what makes your saber lag in slow-mo)
     // knocked: the grip is weak for a moment (eases back in), and the blade may move faster than you could swing it
@@ -804,7 +849,7 @@ function lodgeStep(F, s, sdt){
   else for (const p of [P, Q]){ p.x -= fix.x*wb*0.5; p.y -= fix.y*wb*0.5; p.z -= fix.z*wb*0.5; }
 }
 function bladeVsBody(Att, Def, prevS, sdt){
-  if (!bladeActive(Att) || Att.coach || Def.coach) return;
+  if (!bladeActive(Att) || Att.coach || Def.coach || (Att === Def && isAI(Att.idx))) return;      // (the AI never cuts itself)
   const C = bladeSegs(Att.saber.h, Att.saber.d, Att.saber.dbl), P = bladeSegs(prevS.h, prevS.d, Att.saber.dbl);
   for (let g = 0; g < C.length; g++) bladeSegVsBody(Att, Def, C[g], P[g], sdt);
 }
@@ -941,6 +986,7 @@ function bladeSegVsBody(Att, Def, cur, pv, sdt){
     changed = true;
     spark(hitP, full ? 26 : 16, '#f80', Def.idx);
     gore(hitP, m.m, full ? (isTorso(st.part) ? 90 : 45) : 22, full ? (isTorso(st.part) ? 14 : 7) : 2);
+    if (wasAlive && full) HITSTOP.until = performance.now() + 75;
     if (wasAlive){
       if (full){ statA('sever', st.part); stat(Def.idx, 'lost', st.part); } else statA('cut', st.part);
       if (full && st.part === 'neck') statA('behead');
@@ -1057,7 +1103,17 @@ function step(dt, ctrls, moves, sabScale){
         s.v = mul(s.v, -bounce); s.dv = mul(s.dv, -bounce*1.4);
         // a push on the back blade turns the saber the other way round the hand
         const pushT = theirs.sgn < 0 ? mul(push, -1) : push;
-        if (hit > 0.12) knockSaber(O, os, pushT, hit, Math.abs(lt)/BLADE, push);
+        // a parry: the strong half of a blade that was just brought up meets the weak half of a hard swing
+        const parry = (D, ds, dl, al, pa, pd) => pa > 0.45 && pa > pd*1.2 && Math.abs(dl) < BLADE*0.65 && Math.abs(al) > BLADE*0.3 && gameTime - (ds.raiseT ?? -9) < 0.35
+          && gameTime - (D.parryT ?? -9) > 0.8 && (!isAI(D.idx) || Math.random() < 0.1 + 0.45*AI.skill);
+        const byO = parry(O, os, lt, lm, Pm, Po), byF = !byO && parry(F, s, lm, lt, Po, Pm);
+        if (byO || byF){
+          const D = byO ? O : F; D.parryT = gameTime;
+          if (byO){ s.stun = s.stunMax = 0.5; s.v = mul(push, -2.4); s.dv = mul(s.dv, 2.2); s.dv = add(s.dv, mul(push, -6)); }
+          else knockSaber(O, os, pushT, 1.1, 1, push);
+          pushEv({k:'pr', f:D.idx, p:P3(now.c1)}); pushMsg(`${D.name} parries!`);
+        }
+        else if (hit > 0.12) knockSaber(O, os, pushT, hit, Math.abs(lt)/BLADE, push);
         else os.dv = add(os.dv, mul(pushT, clamp(impact*0.6, 0, 3)));
         spark(lerpV(now.c1, now.c2, 0.5), clamp(4 + Pm*22, 3, 32)|0, '#cff', -1);
         break segs;
@@ -1078,7 +1134,8 @@ function step(dt, ctrls, moves, sabScale){
     const mv = moves[F.idx] || {f:0, s:0};
     const B = basisOf(F), sp = F.legsUp===2 ? 1.4 : F.legsUp===1 ? 0.5 : 0.2;
     let dir = add(mul(B.f, mv.f), mul(B.r, mv.s)); if (len(dir) > 1) dir = norm(dir);
-    F.pos = add(F.pos, mul(dir, sp*dt));
+    F.mvv = lerpV(F.mvv || V(), mul(dir, sp), Math.min(1, dt*11));                  // weight: a beat to get going and to stop
+    F.pos = add(F.pos, mul(F.mvv, dt));
     const rr = Math.hypot(F.pos.x, F.pos.z); if (rr > ARENA){ F.pos.x *= ARENA/rr; F.pos.z *= ARENA/rr; }
     { const gy = groundAt(F.pos.x, F.pos.z); F.pos.y += (gy - F.pos.y)*Math.min(1, dt*14); }   // follow the floor (steps up and down smoothly)
   }
@@ -1098,58 +1155,89 @@ function step(dt, ctrls, moves, sabScale){
 // =====================================================================================
 // AI (produces the same kind of control intent as a human)
 // =====================================================================================
-const AI = {mode:'guard', t:0, next:0.8, threatT:0, skill:0.5, side:1, wind:null, windD:null, aim:null, strafe:0};
+const AI = {mode:'guard', t:0, next:0.8, skill:0.5, side:1, wind:null, windD:null, aim:null, strafe:0};
+const aiArm = skill => 0.5 + 0.55*skill;       // a novice's arm is slower
+const AIK = {ahead:0.12, keep:0.25, guess:0.5, cb:0.9, sl:0.45, lz:2.6, tp:0.12, qk:0.85};
+// The guard that best covers it: look a moment ahead along the foe's swing, then of many possible blade positions take
+// the one lying most squarely between their blade and the head, neck, heart and sword hand.
+function aiGuard(F, seen, loc, cur){
+  const T = [[F.pts[0], 1.5], [F.pts[1], 1], [attPos(F, F.heart), 1.3], [F.pts[2], 0.7], [F.pts[F.saber.hand], 0.5]].map(([p, w]) => ({p:loc(p), w})), lines = [], cand = [cur];
+  for (const t of [0, 0.35, 0.7, 1].map(k => k*AIK.ahead)) for (const g of bladeSegs(add(seen.h, mul(seen.v, t)), norm(add(seen.d, mul(seen.dv, t))), seen.dbl)){
+    const a = loc(g.b), b = loc(g.t); for (const q of T){ const n = ptSeg(q.p, a, b), w = q.w*Math.exp(-n.d/0.25)*(n.t > 0.98 ? 0.6 : 1); if (w > 0.03) lines.push({c:n.c, p:q.p, w, od:norm(sub(b, a)), d:n.d}); } }
+  // and a swing it can see coming: from where their blade is cocked, straight at each target
+  { const hh = loc(seen.h), dd = norm(sub(loc(add(seen.h, seen.d)), hh)); for (const q of T){ const aim = norm(sub(q.p, hh)); if (dist(hh, q.p) > BLADE + 0.55) continue;
+      for (const u of [0.55, 0.85]){ const d2 = norm(lerpV(dd, aim, u)), n = ptSeg(q.p, add(hh, mul(d2, 0.1)), add(hh, mul(d2, BLADE))); lines.push({c:n.c, p:q.p, w:AIK.guess*q.w, od:d2, d:n.d}); } } }
+  if (!lines.length) return cur;
+  for (const l of lines.slice().sort((a, b) => b.w - a.w).slice(0, 7)){
+    const out = l.d > 0.02 ? norm(sub(l.c, l.p)) : V(0, 0, 1); let x = cross(l.od, out); if (len(x) < 0.1) x = cross(V(1, 0, 0), out); x = norm(x); const y = cross(out, x);
+    for (const m of [0.16, 0.32]) for (const a of [0, 0.7, -0.7]) for (const sg of [1, -1]) for (const g of [0.25, 0.5]){
+      const d = mul(add(mul(x, Math.cos(a)), mul(y, Math.sin(a))), sg); let h = sub(add(l.p, mul(out, Math.min(m, l.d*0.8 + 0.04))), mul(d, g)); if (h.z < 0.1) h.z = 0.1; if (len(h) > 0.58) h = mul(norm(h), 0.58);
+      cand.push({h, d}); } }
+  let best = cur, bs = 1e9;
+  for (const q of cand){ const e = add(q.h, mul(q.d, BLADE)); let s = AIK.keep*(dist(q.h, cur.h) + 0.35*dist(q.d, cur.d)) + (dist(q.h, V()) > 0.55 ? 0.05 : 0);
+    if (ptSeg(T[0].p, q.h, e).d < 0.2) s += 0.6; for (const l of lines) s += l.w*Math.min(0.5, segSeg(q.h, e, l.c, l.p).d); if (s < bs){ bs = s; best = q; } }
+  return best;
+}
 function aiThink(F, O, dt){
   const guard = {h:V(0.14,-0.08,0.3), d:norm(V(0.15,0.55,0.8))};
   const none = {c:guard, mv:{f:0,s:0}};
   if (!F.alive || !F.pose[1]) return none;
   const B = basisOf(F), o = F.pose[1], loc = w => toLocal(B, o, w);
   const distO = len(sub(O.pos, F.pos));
-  const react = 0.3 - AI.skill*0.24;
   let c = guard, mv = {f:0, s:AI.strafe};
 
-  let threat = false, bpL = null;
-  if (bladeActive(O)){
-    const OB = bladeSegs(O.saber.h, O.saber.d, O.saber.dbl), ob = OB[0];
-    const spd = len(O.saber.v) + len(O.saber.dv)*0.6;
-    let best = 1e9;
-    for (const tp of [F.pts[0], attPos(F,F.heart), F.pts[3], F.pts[F.saber.hand]]) for (const g of OB) best = Math.min(best, ptSeg(tp, g.b, g.t).d);
-    if (best < 0.4 && spd > 1.2) threat = true;
-    bpL = loc(lerpV(ob.b, ob.t, 0.55));
-  }
-  AI.threatT = threat ? AI.threatT + dt : 0;
-  if (AI.threatT > react && AI.mode !== 'block' && Math.random() < 0.3 + AI.skill*0.65){ AI.mode = 'block'; AI.t = 0.4; }
+  // it sees your blade as it was a moment ago: the better it is, the fresher the picture
+  const eye = AI.eye || (AI.eye = []); eye.push({t:gameTime, h:O.saber.h, v:O.saber.v, d:O.saber.d, dv:O.saber.dv, dbl:O.saber.dbl});
+  const late = 0.15 - 0.13*AI.skill; if (eye[0].t > gameTime) eye.length = 1; while (eye.length > 1 && eye[1].t <= gameTime - late) eye.shift();
+  const seen = eye[0];
+  const foeOpen = O.alive && (!bladeActive(O) || O.saber.stun > 0.08), tempo = 0.46 - AIK.tp*AI.skill;
+  const attack = quick => {
+    const picks = [() => O.pts[0], () => attPos(O,O.heart), () => O.pts[O.saber.hand], () => O.pts[11], () => O.pts[5], () => O.pts[2], () => O.pts[8]];
+    // of a few openings that come to mind, the better it is the more it picks the least guarded one
+    const open = () => { const pk = picks[Math.random()*picks.length|0], p = pk(), e = bladeOf(O.saber.h, O.saber.d); return {pk, s:bladeActive(O) ? ptSeg(p, e.b, e.t).d : 1}; };
+    let o1 = open(); for (let k = 0; k < Math.round(3*AI.skill); k++){ const q = open(); if (q.s > o1.s) o1 = q; } AI.aim = o1.pk; AI.side = quick ? -AI.side : Math.random() < 0.5 ? -1 : 1;
+    const r = Math.random(), low = r < 0.22, high = r > 0.72;             // low sweep, overhead chop, or a diagonal cut
+    AI.wind = low ? V(AI.side*0.3, -0.3, 0.15) : high ? V(AI.side*0.08, 0.45, 0.08) : V(AI.side*0.3, 0.3, 0.1);
+    AI.windD = norm(low ? V(AI.side*0.8, -0.6, 0.2) : high ? V(AI.side*0.15, 1, -0.45) : V(AI.side*0.6, 1, -0.1));
+    AI.off = V(Math.random()*2 - 1, Math.random()*1.4 - 0.7, 0); AI.miss = V(Math.random()*2 - 1, Math.random()*2 - 1, 0); AI.mode = 'wind'; AI.t = quick ? tempo*AIK.qk : tempo; AI.feint = !quick && Math.random() < 0.3*AI.skill;
+  };
+  // your blade was knocked away or you lost it: it goes for the opening
+  if (foeOpen && distO < 2 && AI.mode === 'guard' && AI.next > 0.05 && Math.random() < dt*(2 + 10*AI.skill)){ attack(true); AI.combo = 1; }
   AI.t -= dt;
 
-  if (AI.mode === 'block' && bpL){
-    const h = mul(norm(V(bpL.x, bpL.y, Math.max(0.15, bpL.z))), 0.42);
-    c = {h, d: norm(sub(bpL, h))};
-    if (AI.t <= 0){ AI.mode = 'guard'; AI.next = 0.2 + Math.random()*0.5; }
-  } else if (AI.mode === 'wind'){
+  const cover = () => {
+    AI.gT = (AI.gT || 0) - dt;
+    if (AI.gT <= 0 || !AI.gd){ AI.gT = 1/40; AI.gd = aiGuard(F, seen, loc, {h:loc(F.saber.h), d:norm(sub(loc(add(F.saber.h, F.saber.d)), loc(F.saber.h)))}); }
+    return {h:add(AI.gd.h, mul(AI.miss || V(), 0.22*(1 - AI.skill))), d:AI.gd.d};
+  };
+  if (AI.mode === 'wind'){
     c = {h:AI.wind, d:AI.windD};
     mv.f = distO > 1.35 ? 1 : 0;
-    if (AI.t <= 0){ AI.mode = 'strike'; AI.t = 0.45; }
+    if (AI.feint && AI.t < tempo*0.35){ attack(true); }                    // a feint: the cut comes from the other side
+    else if (AI.t <= 0){ AI.mode = 'strike'; AI.t = 0.42; }
   } else if (AI.mode === 'strike'){
-    const T = loc(AI.aim());
+    const T = add(loc(AI.aim()), mul(AI.off || V(), AIK.sl*(1 - AI.skill)));        // a novice swings wide of the mark
     const h = mul(norm(V(T.x*0.6, T.y*0.6, Math.max(0.2, T.z))), 0.45);
     const toT = norm(sub(T, h));
     c = {h, d: norm(add(toT, mul(sub(toT, AI.windD), 0.9)))};
     mv.f = distO > 1.2 ? 1 : 0;
-    if (AI.t <= 0){ AI.mode = 'guard'; AI.next = 0.3 + Math.random()*0.9; }
+    if (AI.t <= 0){
+      if ((AI.combo || 0) < 3 && O.alive && distO < 1.9 && Math.random() < AIK.cb*(0.3 + AI.skill)){ AI.combo = (AI.combo || 0) + 1; attack(true); }
+      else { AI.mode = 'guard'; AI.combo = 0; AI.next = (0.3 + Math.random()*0.9)*(AIK.lz - (AIK.lz - 0.35)*AI.skill); AI.back = 0.35; }
+    }
   } else {
     AI.next -= dt;
     if (Math.random() < dt*0.6) AI.strafe = [-0.6, 0, 0, 0.6][Math.random()*4|0];
-    mv.f = distO > 1.6 ? 1 : distO < 1.05 ? -1 : 0;
+    AI.back = Math.max(0, (AI.back || 0) - dt);
+    mv.f = AI.back > 0 && distO < 1.7 ? -1 : distO > 1.6 ? 1 : distO < 1.05 ? -1 : 0;      // steps back out after attacking
+    c = {h:add(guard.h, V(0.03*Math.sin(gameTime*1.3), 0.03*Math.sin(gameTime*2.1), 0)), d:norm(add(guard.d, V(0.12*Math.sin(gameTime*0.9), 0, 0.08*Math.sin(gameTime*1.6))))};
+    if (bladeActive(O) && distO < 2.1 && AI.skill > 0.2) c = cover();                 // and already covers the line your blade is on
     if (AI.next <= 0 && distO < 2.2 && O.alive){
-      const picks = [() => O.pts[0], () => attPos(O,O.heart), () => O.pts[O.saber.hand], () => O.pts[11], () => O.pts[5], () => O.pts[2]];
-      AI.aim = picks[Math.random()*picks.length|0];
-      AI.side = Math.random() < 0.5 ? -1 : 1;
-      const low = Math.random() < 0.25;
-      AI.wind = low ? V(AI.side*0.3, -0.3, 0.15) : V(AI.side*0.3, 0.3, 0.1);
-      AI.windD = norm(low ? V(AI.side*0.8, -0.6, 0.2) : V(AI.side*0.6, 1, -0.1));
-      AI.mode = 'wind'; AI.t = 0.35;
+      attack(false);
     }
   }
+  // keep its own blade clear of its own head and neck
+  for (const q of [F.pts[0], F.pts[1]]){ const p = loc(q), n = ptSeg(p, c.h, add(c.h, mul(c.d, BLADE + 0.05))), gap = 0.27 - n.d; if (gap > 0){ const away = sub(n.c, p); away.z += 0.12; c = {h:add(c.h, mul(norm(away), gap)), d:norm(add(c.d, V(0, 0, gap*1.2)))}; } }
   return {c, mv};
 }
 
@@ -1539,7 +1627,8 @@ function setupPhone(c){
   });
   c.on('data', d => {
     if (d.t === 'o'){
-      phone.R = phoneMatrix(d.a, d.b, d.g); phone.last = performance.now();
+      { const R = phoneMatrix(d.a, d.b, d.g), t = performance.now(); phoneTrack(R, t); phone.R = R; phone.last = t; }
+      phone.th = clamp(+d.th || 0, 0, 1);                          // a jab along the blade
       phone.t = {x:+d.tx || 0, y:+d.ty || 0, fr:d.fr || 'joy', au:d.au === undefined ? 1 : +d.au};
       phone.ml = d.ml === undefined ? -1 : clamp(+d.ml, -1, 1);   // your phone's mic level (-1 = mic off)
       phone.mx = typeof d.mx === 'string' ? d.mx.slice(0, 20) : '';   // the phone's sound-processing state, for troubleshooting
@@ -1666,7 +1755,25 @@ function armOffset(){
   const z = Math.min(1, Math.hypot(u, v))*ARM_REACH.fwd;                 // a big swing means the arm is stretched out
   return mul(V(x, y, z), k);
 }
-function phoneCtrl(){
+// The phone's picture of itself is always a little old by the time it is drawn. Carry its turn forward by that
+// much while it is really turning, and steady the tiny tremble of a hand holding still.
+function phoneTrack(R, now){
+  const p = phone, dt = clamp(now - (p.last || 0), 4, 60);
+  if (!p.Rs || now - (p.last || 0) > 250){ p.Rs = R; p.av = V(); p.dtE = 17; return; }
+  p.dtE += (dt - p.dtE)*0.1;
+  const a = p.R, w = mul(add(add(cross(a.x, R.x), cross(a.y, R.y)), cross(a.z, R.z)), 0.5*1000/p.dtE);      // turning speed (rad/s)
+  p.av = lerpV(p.av, w, 0.6);
+  const k = clamp(0.3 + len(p.av)*0.9, 0.3, 1), y = norm(lerpV(p.Rs.y, R.y, k)), x0 = lerpV(p.Rs.x, R.x, k), x = norm(sub(x0, mul(y, dot(x0, y))));
+  p.Rs = {x, y, z:cross(x, y)};
+}
+function phoneNow(){
+  const p = phone; if (!p.Rs || !p.av) return p.R;
+  const sp = len(p.av), t = clamp((performance.now() - p.last)/1000 + 0.012, 0, 0.045)*clamp((sp - 1)/3, 0, 1), a = Math.min(sp*t, 0.6); if (a < 1e-4) return p.Rs;
+  const n = mul(p.av, 1/sp), c = Math.cos(a), s = Math.sin(a), rot = v => add(add(mul(v, c), mul(cross(n, v), s)), mul(n, dot(n, v)*(1 - c)));
+  return {x:rot(p.Rs.x), y:rot(p.Rs.y), z:rot(p.Rs.z)};
+}
+function phoneCtrl(){ const raw = phone.R, o = phone; phone.R = phoneNow(); try { return phoneCtrlAt(); } finally { o.R = raw; } }
+function phoneCtrlAt(){
   const R = phone.R, s = lefty ? -1 : 1;
   const toLocal = phoneLocal;
   const dir = norm(toLocal(R.y));                      // phone's long axis = blade direction
@@ -1683,6 +1790,7 @@ function phoneCtrl(){
     const ay = t.fr === 'phone' ? toLocal(R.y) : V(0, 1, 0);
     h = add(h, add(mul(ax, t.x), mul(ay, t.y)));
   }
+  if (phone.th) h = add(h, mul(dir, 0.26*phone.th));      // jabbing the phone forward thrusts the saber
   return {h, d: dir};
 }
 // how hard the real phone is being swung: 0 = held still, 1 = a fast swing, up to 1.5 for a really hard one
@@ -1925,7 +2033,7 @@ const MAXP = 600;
 const sparkGeo = new THREE.BufferGeometry();
 sparkGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXP*3), 3));
 sparkGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAXP*3), 3));
-const sparkPts = new THREE.Points(sparkGeo, new THREE.PointsMaterial({size:0.011, vertexColors:true, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false}));
+const sparkPts = new THREE.Points(sparkGeo, new THREE.PointsMaterial({size:0.005, vertexColors:true, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false}));
 sparkPts.frustumCulled = false; scene.add(sparkPts);
 const streakGeo = new THREE.BufferGeometry();
 streakGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXP*6), 3)); streakGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAXP*6), 3));
@@ -1970,7 +2078,7 @@ function spawnGore(e){
 }
 function goreClear(){
   drops = []; chunks.forEach(c => scene.remove(c.m)); chunks = [];
-  stainMesh.count = stainCount = stainNext = 0; stumpSeen.clear();
+  stainMesh.count = stainCount = stainNext = 0; stumpSeen.clear(); scorchClear(); puffs = [];
 }
 function goreUpdate(gdt, S){
   goreClock += gdt;
@@ -1979,6 +2087,9 @@ function goreUpdate(gdt, S){
     for (const k of f.cu){
       const key = i + ':' + k; if (!stumpSeen.has(key)) stumpSeen.set(key, goreClock);
       const age = goreClock - stumpSeen.get(key);
+      // it smokes, and drips molten bits while it is still hot
+      if (age < 4 && Math.random() < gdt*9*(1 - age/4)) puff(f.p[3*k], f.p[3*k+1], f.p[3*k+2]);
+      if (age < 2.2 && particles.length < MAXP && Math.random() < gdt*26*(1 - age/2.2)) particles.push({x:f.p[3*k] + (Math.random() - 0.5)*0.06, y:f.p[3*k+1], z:f.p[3*k+2] + (Math.random() - 0.5)*0.06, v:new THREE.Vector3((Math.random() - 0.5)*0.5, Math.random()*0.5, (Math.random() - 0.5)*0.5), life:0.4 + Math.random()*0.6, c:new THREE.Color(1, 0.42, 0.08)});
       if (age < 7 && Math.random() < gdt*(age < 1.5 ? 22 : 6)) drip(f.p[3*k], f.p[3*k+1] - 0.01, f.p[3*k+2]);
     }
     for (let k = 0; k < f.wd.length; k += 9) if (f.wd[k+6] < 5 && Math.random() < gdt*2.5) drip(f.wd[k], f.wd[k+1] - 0.01, f.wd[k+2]);
@@ -2010,6 +2121,50 @@ function goreUpdate(gdt, S){
 
 
 const S_MODE_SPLIT = () => gameMode === 'split' && role === 'solo';
+// camera shake (first person only), and the red edge when you are hit
+let shakeA = 0, hurtT = -1e9, hurtA = 0;
+function shake(a){ shakeA = Math.min(1, Math.max(shakeA, a)); }
+function shakeCam(rdt){
+  if (view !== 'fp' || shakeA < 0.004) return; const t = performance.now()/1000, a = shakeA*shakeA; shakeA *= Math.exp(-rdt*7);
+  camera.rotateX(0.020*a*Math.sin(t*61)); camera.rotateY(0.016*a*Math.sin(t*53 + 1)); camera.rotateZ(0.024*a*Math.sin(t*47 + 2)); camera.updateMatrixWorld();
+}
+// smoke off fresh cuts and scorched floor
+const SMOKE = 90, smokeGeo = new THREE.BufferGeometry(); let puffs = [];
+smokeGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SMOKE*3), 3)); smokeGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(SMOKE*4), 4));
+{ const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d');
+  for (let i = 0; i < 26; i++){ const a = i*2.4, d = 13*Math.sqrt(i/26), px = 32 + Math.cos(a)*d, py = 32 + Math.sin(a)*d, R = 10 + (i*7 % 9), g = x.createRadialGradient(px, py, 0, px, py, R); g.addColorStop(0, 'rgba(255,255,255,.17)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); }
+  const m = new THREE.Points(smokeGeo, new THREE.PointsMaterial({size:0.2, map:new THREE.CanvasTexture(cv), vertexColors:true, transparent:true, depthWrite:false})); m.frustumCulled = false; scene.add(m); }
+function puff(x, y, z){ if (puffs.length < SMOKE) puffs.push({x, y, z, vx:(Math.random() - 0.5)*0.1, vy:0.22 + Math.random()*0.2, vz:(Math.random() - 0.5)*0.1, t:0, T:1.1 + Math.random()*1.1}); }
+// a blade dragged across the deck leaves a glowing line that cools to a black scorch
+const SCORCH = 500, scorchGeo = new THREE.PlaneGeometry(1, 1); scorchGeo.rotateX(-Math.PI/2);
+const scorchM = new THREE.InstancedMesh(scorchGeo, new THREE.MeshBasicMaterial({color:0x020202, transparent:true, opacity:0.75, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-3}), SCORCH);
+const moltenM = new THREE.InstancedMesh(scorchGeo, new THREE.MeshBasicMaterial({transparent:true, blending:THREE.AdditiveBlending, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-4}), SCORCH);
+for (const m of [scorchM, moltenM]){ m.count = 0; m.frustumCulled = false; scene.add(m); }
+let scorchN = 0, scorchAt = [], scorchPrev = []; const scorchCol = new THREE.Color();
+function scorchClear(){ scorchM.count = moltenM.count = scorchN = 0; scorchAt = []; scorchPrev = []; }
+function floorBurn(gdt){
+  litBlades.forEach((b, i) => {
+    const lo = b.a.y < b.b.y ? b.a : b.b, hi = lo === b.a ? b.b : b.a, gy = groundAt(lo.x, lo.z), p0 = scorchPrev[i];
+    if (lo.y > gy + 0.012 || hi.y <= gy + 0.012){ scorchPrev[i] = null; return; }
+    const u = (gy + 0.012 - lo.y)/(hi.y - lo.y), x = lo.x + (hi.x - lo.x)*u, z = lo.z + (hi.z - lo.z)*u;
+    if (Math.hypot(x, z) > 9.3){ scorchPrev[i] = null; return; }
+    if (p0){ const dx = x - p0[0], dz = z - p0[1], L = Math.hypot(dx, dz);
+      if (L < 0.012){ if (Math.random() < gdt*8) puff(x, gy + 0.02, z); return; }
+      if (L < 1.6){ const k = scorchN % SCORCH; stainObj.position.set((x + p0[0])/2, gy + 0.004, (z + p0[1])/2); stainObj.rotation.set(0, Math.atan2(dx, dz), 0);
+        stainObj.scale.set(0.030, 1, L + 0.02); stainObj.updateMatrix(); scorchM.setMatrixAt(k, stainObj.matrix); stainObj.scale.set(0.011, 1, L + 0.006); stainObj.updateMatrix(); moltenM.setMatrixAt(k, stainObj.matrix);
+        scorchAt[k] = goreClock; scorchN++; scorchM.count = moltenM.count = Math.min(SCORCH, scorchN); scorchM.instanceMatrix.needsUpdate = moltenM.instanceMatrix.needsUpdate = true;
+        for (let n = Math.min(5, 1 + L*18|0); n-- && particles.length < MAXP;) particles.push({x, y:gy + 0.01, z, v:new THREE.Vector3((Math.random() - 0.5)*1.6 + dx*4, 0.6 + Math.random()*2, (Math.random() - 0.5)*1.6 + dz*4), life:0.2 + Math.random()*0.4, c:new THREE.Color(1, 0.55, 0.15)});
+        if (Math.random() < 0.35) puff(x, gy + 0.02, z);
+      } }
+    scorchPrev[i] = [x, z];
+  });
+  if (moltenM.count){ for (let k = 0; k < moltenM.count; k++){ const h = Math.exp(-(goreClock - scorchAt[k])*0.9)*7; moltenM.setColorAt(k, scorchCol.setRGB(h, h*h*0.045, h*h*0.004)); } moltenM.instanceColor.needsUpdate = true; }
+}
+function smokeUpdate(gdt){
+  puffs = puffs.filter(p => (p.t += gdt) < p.T); const pa = smokeGeo.attributes.position.array, ca = smokeGeo.attributes.color.array; ca.fill(0);
+  puffs.forEach((p, k) => { p.x += p.vx*gdt; p.y += p.vy*gdt; p.z += p.vz*gdt; pa[3*k] = p.x; pa[3*k+1] = p.y; pa[3*k+2] = p.z; const u = p.t/p.T; ca[4*k] = 0.10; ca[4*k+1] = 0.12; ca[4*k+2] = 0.17; ca[4*k+3] = 0.34*Math.min(1, u*5)*(1 - u); });
+  smokeGeo.attributes.position.needsUpdate = smokeGeo.attributes.color.needsUpdate = true; smokeGeo.setDrawRange(0, puffs.length);
+}
 function handleEvent(e){
   if (e.k === 'm'){ messages.push({s:e.s, t:performance.now()}); if (messages.length > 5) messages.shift(); }
   else if (e.k === 'bl') spawnGore(e);
@@ -2027,6 +2182,12 @@ function handleEvent(e){
     const opp = role === 'solo' ? (BOT.on ? BOT.r : null) : (oppRating ? oppRating.r : 1000);
     if (slot === 1 && (e.s === 'mw' || e.s === 'ml') && opp !== null) withSlot(1, () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'eloRes', w:e.s === 'mw' ? 1 : 0, opp}); });
   }
+  else if (e.k === 'pr'){
+    if (film) film.flash(e.p, 18, new THREE.Color(1, 1, 1));
+    if (e.f === myIdx()) buzzPhone(0, 'parry', 1); shake(e.f === myIdx() ? 0.5 : 0.8); sfxParry();
+  }
+  else if (e.k === 'kl') sfxBoom();
+  else if (e.k === 'ft') sfxStep(e.p);
   else if (e.k === 'rs'){ goreClear(); hlRoundEnd(); }
   else if (e.k === 'rdy'){
     // you just readied up: however you're holding the phone right now becomes the recenter point
@@ -2045,6 +2206,7 @@ function handleEvent(e){
     const near = clamp(2.2/(0.6 + d), 0.25, 1);
     // the phone plays the same sound
     if (film) film.flash(e.p, e.f === -1 ? 3 + 9*amt : 1 + 2*amt, col);
+    if (e.f === -1) shake(0.12 + 0.4*amt*near); else if (e.f === myIdx()){ shake(0.5 + 0.5*amt); hurtT = performance.now(); hurtA = clamp(0.35 + amt, 0, 1); } else shake(0.3*amt*near);
     if (e.f === -1){ sfxClash(amt*near); buzzPhone(0, 'clash', amt); }                // blades touched
     else if (e.f === myIdx()){ sfxCut(amt); buzzPhone(0, 'hurt', amt); }            // you got cut
     else if (e.f >= 0){ sfxCut(amt*near); buzzPhone(0, 'hit', amt); }                 // you cut them
@@ -2128,7 +2290,7 @@ function drawFighter(f, i, isMe){
   const beat = f.al ? 1 + 0.2*Math.max(0, Math.sin(performance.now()/130)) : 0.85;
   fv.heart.position.set(...f.ht); fv.heart.scale.setScalar(HEART_R*0.8*beat);
   // cut ends: charred rim, raw flesh, bone, and a glowing burn that fades
-  for (const k of f.cu){
+  if (!real) for (const k of f.cu){          // (the sculpted duelists draw their own, see film.js)
     const o = other[k]; if (o < 0) continue;
     const p = Pv(k), dir = norm(sub(p, Pv(o))), R = rr[k] || 0.05, age = goreClock - (stumpSeen.get(i + ':' + k) ?? goreClock);
     disc(p, dir, -0.012, 0.003, R*1.06, charMat);
@@ -2137,7 +2299,7 @@ function drawFighter(f, i, isMe){
     if (age < 3) disc(p, dir, 0.009, 0.012, R*0.95*(1 - age/3), emberMat);
   }
   // holes and gashes on the surface
-  for (let k = 0; k < f.wd.length; k += 9){
+  if (!real) for (let k = 0; k < f.wd.length; k += 9){
     const p = V(f.wd[k], f.wd[k+1], f.wd[k+2]), n = V(f.wd[k+3], f.wd[k+4], f.wd[k+5]), age = f.wd[k+6], gash = f.wd[k+7], R = f.wd[k+8];
     disc(p, n, -0.004, 0.003, R, charMat);
     if (!gash) disc(p, n, 0.003, 0.005, R*0.42, holeMat);
@@ -2230,17 +2392,19 @@ addEventListener('resize', resize);
 // whoosh for the duelists' blades: tip speed in real time since the blade last moved
 const swingPrev = [];
 function swingSounds(S, me){
+  sfxHall();
   const now = performance.now();
   for (let i = 0; i < Math.min(2, S.f.length); i++){
     const sb = S.f[i].sb;
-    if (!sb || !sb.on){ swingPrev[i] = null; sfxSwing(i, 0, 1); continue; }
+    if (!sb || !sb.on){ swingPrev[i] = null; sfxSwing(i, 0, 1); sfxHum(i, false, 0, 1); continue; }
     const tip = [sb.h[0] + sb.d[0]*BLADE, sb.h[1] + sb.d[1]*BLADE, sb.h[2] + sb.d[2]*BLADE], p = swingPrev[i];
     if (p && tip[0] === p.tip[0] && tip[1] === p.tip[1] && tip[2] === p.tip[2]) continue;   // no new snapshot yet
     swingPrev[i] = {tip, t:now};
     if (!p) continue;
     const dt = Math.max(0.008, (now - p.t)/1000), speed = Math.hypot(tip[0]-p.tip[0], tip[1]-p.tip[1], tip[2]-p.tip[2])/dt;
     const d = Math.hypot(tip[0] - camera.position.x, tip[1] - camera.position.y, tip[2] - camera.position.z);
-    sfxSwing(i, speed, i === me ? 1 : clamp(2.5/(0.5 + d), 0.15, 1));
+    const nr = i === me ? 1 : clamp(2.5/(0.5 + d), 0.15, 1), sc = new THREE.Vector3(...tip).applyMatrix4(camera.matrixWorldInverse);
+    sfxSwing(i, speed, nr); sfxHum(i, true, speed, nr, sc.x/(0.8 + Math.abs(sc.z)));
   }
 }
 let drawPass = 0;     // split screen draws the fighters twice per frame; trails only advance on the first
@@ -2369,7 +2533,7 @@ function render(S, rdt){
   S.f.forEach((f, i) => drawFighter(f, i, i === me));
   swingSounds(S, me);
   for (let i = S.f.length; i < fviews.length; i++) hideView(fviews[i]);
-  placeCamera(S, me, innerWidth/innerHeight); drawGhost(S, me); drawRecenterCount(S, me);
+  placeCamera(S, me, innerWidth/innerHeight); shakeCam(rdt); drawGhost(S, me); drawRecenterCount(S, me);
   filmFrame(S, rdt); film.render(0, 0, innerWidth, innerHeight);
   drawHud(S);
 }
@@ -2421,7 +2585,7 @@ function placeCamera(S, me, aspect){
 function updateEffects(S, rdt){
   // sparks (they move in slow-mo too)
   const gdt = rdt * S.ts;
-  goreUpdate(gdt, S);
+  goreUpdate(gdt, S); floorBurn(gdt); smokeUpdate(gdt);
   particles = particles.filter(p => (p.life -= gdt) > 0);
   const pa = sparkGeo.attributes.position.array, ca = sparkGeo.attributes.color.array;
   pa.fill(0); ca.fill(0);
@@ -2565,6 +2729,8 @@ function drawPhoneInputs(c, Hd){
   c.restore();
 }
 function hudBody(c, S, me, Wd, Hd, part){
+  { const h = hurtA*Math.exp(-(performance.now() - hurtT)/380);              // you were hit: the edge of the picture goes red
+    if (h > 0.02 && S && !part && !S.over){ const g = c.createRadialGradient(Wd/2, Hd/2, Hd*0.35, Wd/2, Hd/2, Math.hypot(Wd, Hd)*0.55); g.addColorStop(0, 'rgba(150,0,0,0)'); g.addColorStop(1, `rgba(150,6,0,${0.75*h})`); c.fillStyle = g; c.fillRect(0, 0, Wd, Hd); } }
   c.textAlign = 'center';
   if (!S){ c.fillStyle = '#cfd6e0'; c.font = '20px system-ui'; c.fillText('Waiting for host...', Wd/2, Hd/2); return; }
   if (part){ c.font = 'bold 18px system-ui'; c.fillStyle = me === 0 ? '#6cb6ff' : '#ff7a7a'; c.fillText(`${S.f[me].n}`, Wd/2, 44); }
@@ -2578,13 +2744,13 @@ function hudBody(c, S, me, Wd, Hd, part){
   messages.forEach((m, k) => {
     const age = (now - m.t)/1000; if (age > 6) return;
     c.globalAlpha = clamp(1.5 - age/4, 0, 1); c.fillStyle = '#e8edf5';
-    c.fillText(m.s, Wd/2, Hd - 28 - (messages.length-1-k)*20);
+    c.fillText(m.s, Wd/2, Hd - 22 - (messages.length-1-k)*18);
   });
   c.globalAlpha = 1;
   const them = 1 - me, mt = S.mt || (role === 'guest' && latestSnap && latestSnap.mt);
   // who you're up against, over their head: a real person or the AI
   const foe = S.f[(S.f[me] || {}).fo];
-  if (foe && S.mode !== 'practice' && !(CR.active)){
+  if (foe && S.mode !== 'practice' && !(CR.active) && (S.online || S.mode === 'split' || S.rp)){
     const hv = new THREE.Vector3(foe.p[0], foe.p[1] + 0.32, foe.p[2]).project(camera);
     if (hv.z < 1 && Math.abs(hv.x) < 1.2 && Math.abs(hv.y) < 1.2){
       const real = S.online || S.mode === 'split';
@@ -2624,10 +2790,12 @@ function hudBody(c, S, me, Wd, Hd, part){
     });
   }
   if (S.over){
-    c.fillStyle = '#000a'; c.fillRect(0, Hd/2-62, Wd, 100);
-    c.fillStyle = '#fff'; c.font = `bold ${part ? 24 : 34}px system-ui`;
-    c.fillText(S.over.t, Wd/2, Hd/2-20);
-    c.font = '16px system-ui'; c.fillText(`${S.over.r}. Next round in ${S.over.cd}…`, Wd/2, Hd/2+12);
+    // a title card in the lower third, so the last blow stays in view
+    const y = Hd*0.80, g = c.createLinearGradient(0, y - 90, 0, y + 60); g.addColorStop(0, '#0000'); g.addColorStop(0.45, '#000b'); g.addColorStop(1, '#0000'); c.fillStyle = g; c.fillRect(0, y - 90, Wd, 150);
+    c.fillStyle = '#f4ead6'; c.font = `600 ${part ? 24 : 38}px Georgia, serif`; try { c.letterSpacing = part ? '4px' : '9px'; } catch(_){}
+    c.fillText(S.over.t, Wd/2, y - 14); try { c.letterSpacing = '0px'; } catch(_){}
+    c.strokeStyle = '#e8a04a99'; c.lineWidth = 1; c.beginPath(); c.moveTo(Wd/2 - 130, y + 2); c.lineTo(Wd/2 + 130, y + 2); c.stroke();
+    c.fillStyle = '#cfd6e0'; c.font = `${part ? 13 : 16}px system-ui`; c.fillText(`${S.over.r}. Next round in ${S.over.cd}…`, Wd/2, y + 26);
   }
 }
 
@@ -2807,7 +2975,7 @@ function frame(now){
     AI.skill = BOT.on ? BOT.skill : +document.getElementById('aiSkill').value;
     // players' sabers run in real time; enough substeps that a real-time swing still cuts cleanly
     const spd = gameSpeed()*deathSlow(), gdt = rdt * spd, n = Math.max(1, Math.ceil(Math.max(gdt, rdt)/MAX_SUB)), sdt = gdt/n;
-    const humanSab = 1/gameSpeed(), sabScale = role === 'host' || gameMode === 'split' ? [humanSab, humanSab] : [humanSab];
+    const humanSab = 1/gameSpeed(), sabScale = role === 'host' || gameMode === 'split' ? [humanSab, humanSab] : [humanSab, gameMode === 'duel' ? aiArm(AI.skill) : 1];
     // split screen: player 2 plays with the second phone
     const p2C = gameMode === 'split' ? (() => { const c = withSlot(2, localCtrl), o = offCtrl(4); if (o) c.c2 = o; return c; })() : null, p2M = gameMode === 'split' ? withSlot(2, () => usingPhone() && phone.mv ? phone.mv : {f:0, s:0}) : null;
     if (!(REPLAY && role === 'solo')) for (let k = 0; k < n; k++){
@@ -2818,6 +2986,8 @@ function frame(now){
       else { const a = aiThink(fighters[1], fighters[0], sdt); c1 = a.c; m1 = a.mv; }
       step(sdt, [myC, c1], [mv, m1], sabScale);
     }
+    if (over && !over.seen){ over.seen = 1;
+      if (role === 'solo' && gameMode === 'duel' && !BOT.on && !CR.active && aiAuto.checked && usingPhone() && fighters[0].alive !== fighters[1].alive) setAiSkill(+aiEl.value + (fighters[0].alive ? 0.05 : -0.05)); }
     const ev = events.splice(0);
     ev.forEach(handleEvent);
     S = makeSnap(ev);
@@ -3309,6 +3479,11 @@ leftyEl.onchange = () => {
   pushMsg(lefty ? 'Left-handed: saber goes to your left hand.' : 'Right-handed: saber goes to your right hand.');
 };
 { const el = document.getElementById('showIn'); el.checked = showInputs; el.onchange = () => { showInputs = el.checked; store.set('saber.inputs', showInputs ? '1' : '0'); }; }
+// AI difficulty: remembered, and (unless switched off) nudged after every round towards an even fight
+const aiEl = document.getElementById('aiSkill'), aiAuto = document.getElementById('aiAuto');
+function setAiSkill(v){ aiEl.value = clamp(v, 0, 1); store.set('saber.aiskill', aiEl.value); const x = +aiEl.value; document.getElementById('aiSkillV').textContent = x < 0.2 ? 'Novice' : x < 0.45 ? 'Fighter' : x < 0.7 ? 'Veteran' : x < 0.9 ? 'Master' : 'Merciless'; }
+setAiSkill(+(store.get('saber.aiskill') ?? 0.4)); aiEl.oninput = () => setAiSkill(+aiEl.value);
+aiAuto.checked = store.get('saber.aiauto') !== '0'; aiAuto.onchange = () => store.set('saber.aiauto', aiAuto.checked ? '1' : '0');
 const tsEl = document.getElementById('ts'), tsv = document.getElementById('tsv');
 tsEl.oninput = () => { timeScale = +tsEl.value; tsv.textContent = timeScale.toFixed(2) + '×'; };
 { const volEl = document.getElementById('vol'), volv = document.getElementById('volv'), sv = store.get('saber.vol');
@@ -3542,7 +3717,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-23c (film look: new duelists, the foundry, haze and blade light)';
+const BUILD = 'build 2026-12-23d (new fighters, real cut surfaces, parries, thrusts, smarter AI)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -3595,7 +3770,7 @@ function phoneMain(code){
     if (touch.id !== null) return;
     const t = e.changedTouches[0], now = performance.now();
     // double-tap = recenter
-    if (now - lastTap < 300){ recenterMove(); send({t:'cal'}); flash('Recentered'); }
+    if (now - lastTap < 300 && !thumbWalk){ recenterMove(); send({t:'cal'}); flash('Recentered'); }
     lastTap = now;
     touch.id = t.identifier; touch.x = t.clientX; touch.y = t.clientY;
     if (cal.center === 'pad'){ const p = padCenter(); touch.cx = p.x; touch.cy = p.y; }
@@ -3661,6 +3836,10 @@ function phoneMain(code){
     mover.gyro = Math.hypot(rr.alpha || 0, rr.beta || 0, rr.gamma || 0);
     mover.swPk = Math.max(mover.swPk || 0, mover.gyro); mover.acPk = Math.max(mover.acPk || 0, Math.hypot(ad.x, ad.y, ad.z));   // strike power (peaks since the last send)
     mover.swinging = mover.gyro > cal.swingGate;
+    // a jab: a push along the phone's long axis without much turning
+    mover.jv = ((mover.jv || 0) + ad.y*dt)*Math.exp(-dt/0.14);
+    if (mover.gyro > 260) mover.jv *= Math.exp(-dt/0.03);
+    if (mover.jv > 0.6 && mover.gyro < 220 && now > (mover.jabEnd || 0) + 250){ mover.jabEnd = now + 230; try { navigator.vibrate && navigator.vibrate(15); } catch(_){} }
     // stillness: when the phone has felt almost nothing for a moment, you are standing still: kill leftover velocity
     const aMag = Math.hypot(p.f, p.r, p.u);
     if (aMag > 0.35) mover.lastShake = now;
@@ -3859,7 +4038,15 @@ function phoneMain(code){
     const sp = g*Math.min(1, 0.35 + stick);                         // press harder to one side = faster
     return {f: y/m*sp, s: x/m*sp};
   }
+  let thumbWalk = store.get('saber.thumbwalk') === '1';       // the pad walks you instead of moving the hand
+  { const b = document.getElementById('pThumb'), show = () => b.textContent = thumbWalk ? 'Thumb: walks' : 'Thumb: moves hand';
+    show(); b.onclick = () => { thumbWalk = !thumbWalk; store.set('saber.thumbwalk', thumbWalk ? '1' : '0'); show(); flash(thumbWalk ? 'Thumb pad walks: up = forward' : 'Thumb pad moves your hand'); }; }
   function updateMove(now){
+    if (thumbWalk){
+      if (mover.cam.on) stopCamera();
+      let f = 0, s = 0; if (touch.id !== null){ const x = (touch.x - touch.cx)/cal.range, y = -(touch.y - touch.cy)/cal.range, m = Math.hypot(x, y), k = m < 0.12 ? 0 : Math.min(1, (m - 0.12)/0.6)/m; f = y*k; s = x*k; }
+      mover.out = {f:Math.round(f*100)/100, s:Math.round(s*100)/100, cr:0}; mover.walking = false; return;
+    }
     const mode = cal.moveMode;
     const facing = 'environment';   // every mode uses the back camera
     const wantCam = mode === 'camera' || mode === 'both' || mode === 'finger';
@@ -3944,7 +4131,8 @@ function phoneMain(code){
   function loop(now){
     let t = thumbTarget();
     if (touch.id !== null && touch.base) t = {x:touch.base.x + t.x, y:touch.base.y + t.y};
-    if (touch.id !== null || cal.release !== 'hold') tgt = t;
+    if (thumbWalk) t = {x:0, y:0};
+    if (thumbWalk || touch.id !== null || cal.release !== 'hold') tgt = t;
     const k = 1 - cal.smooth/100*0.95;
     cur.x += (tgt.x - cur.x)*k; cur.y += (tgt.y - cur.y)*k;
     updateMove(now);
@@ -3953,7 +4141,7 @@ function phoneMain(code){
       const o = mover.out;
       const FF = cal.moveMode === 'finger' && mover.cam.finger, q = v => Math.round(v*1000)/1000;
       const sw = [Math.round((mover.swPk || 0)*Math.PI/180*10)/10, Math.round((mover.acPk || 0)*10)/10]; mover.swPk = (mover.swPk || 0)*0.5; mover.acPk = (mover.acPk || 0)*0.5;
-      send({t:'o', sw, ig:bladeOn ? 1 : 0, db:dblBlade ? 1 : 0, ml:!window.__micActive ? -1 : Math.round((window.__micLvl || 0)*100)/100, mx:window.__micActive ? (window.__micState || '') : '', a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100, mf:o.f, ms:o.s, cr:o.cr,
+      send({t:'o', th:now < (mover.jabEnd || 0) ? 1 : 0, sw, ig:bladeOn ? 1 : 0, db:dblBlade ? 1 : 0, ml:!window.__micActive ? -1 : Math.round((window.__micLvl || 0)*100)/100, mx:window.__micActive ? (window.__micState || '') : '', a:ori.a, b:ori.b, g:ori.g, tx:Math.round(cur.x*1000)/1000, ty:Math.round(cur.y*1000)/1000, fr:cal.frame, au:cal.auto/100, mf:o.f, ms:o.s, cr:o.cr,
         fj: FF ? [q(FF.jx), q(FF.jy), q(FF.frac), q(FF.mdark), FF.on ? 1 : 0] : null,
         fg: FF && mover.sendGrid && FF.dark ? Array.from(FF.dark, v => Math.round(clamp(v, 0, 1)*35).toString(36)).join('') : undefined});
     }
@@ -4291,6 +4479,7 @@ function phoneMain(code){
         document.getElementById('pGo').style.display = 'none';
         if (mySlot <= 2) document.getElementById('pDual').style.display = '';
         document.getElementById('pDbl').style.display = '';
+        if (mySlot <= 2) document.getElementById('pThumb').style.display = '';
         document.getElementById('pCalRoom').style.display = '';
         if (mySlot <= 2) showMic();   // the mic starts when you tap it (phones only allow it from a tap)
         diag.style.display = 'none';
@@ -4299,7 +4488,8 @@ function phoneMain(code){
         if (d.t === 'stat'){ addStat(d.s, d.p); }
         else if (d.t === 'eloRes'){ eloResult(!!d.w, clamp(+d.opp || 1000, 100, 4000)); }
         else if (d.t === 'buzz'){
-          if (d.kind && cal.phoneSound > 0){ sfxVolume(cal.phoneSound/100); const a = clamp(+d.amt || 1, 0, 1); if (d.kind === 'clash') sfxClash(a); else sfxCut(a); }
+          try { if (navigator.vibrate) navigator.vibrate(d.kind === 'parry' ? [40, 30, 90] : d.kind === 'clash' ? Math.round(15 + 45*(+d.amt || 0)) : d.kind === 'hurt' ? [90, 40, 90] : 35); } catch(_){}
+          if (d.kind && cal.phoneSound > 0){ sfxVolume(cal.phoneSound/100); const a = clamp(+d.amt || 1, 0, 1); if (d.kind === 'clash' || d.kind === 'parry') sfxClash(a); else sfxCut(a); }
         }
         else if (d.t === 'hand'){ left = d.left; diag.innerHTML = holdDiagram(left); if (window.__showLefty) window.__showLefty(); recenterMove(); if (d.off) flash('Second saber: hold me in your other hand'); }
         else if (d.t === 'dual'){
@@ -4462,7 +4652,7 @@ if (hash.get('import')){
 if (hash.get('phone')){ try { localStorage.setItem('saber.lastpc', JSON.stringify({c:hash.get('phone').toUpperCase(), p:hash.get('p') || ''})); } catch(_){} phoneMain(hash.get('phone').toUpperCase()); }
 else {
   film = FILM.create(renderer, scene, camera);
-  { const d = document.createElement('script'); d.src = 'duelists.js?v=1'; d.onerror = () => console.warn('duelists.js failed to load, keeping the simple figures'); document.head.appendChild(d); }
+  { const d = document.createElement('script'); d.src = 'duelists.js?v=4'; d.onerror = () => console.warn('duelists.js failed to load, keeping the simple figures'); document.head.appendChild(d); }
   resize(); resetRound(); initPeer();
   if (hash.get('join')) joinGame(hash.get('join'));
   requestAnimationFrame(frame);

@@ -16,7 +16,7 @@ HAND_R, HAND_L, FOOT_R, FOOT_L, HEAD = 15, 16, 17, 18, 19
 IRON=(.050,.052,.058,.36,.9,3,0); BRONZE=(.20,.115,.05,.38,.95,3,0); BLACKC=(.016,.016,.02,.86,0,1,0); OX=(.085,.012,.014,.8,0,1,0)
 LEATH=(.03,.022,.018,.5,0,2,0); GLOW=(1,.22,.03,.5,0,0,1); MESHM=(.022,.022,.026,.5,.5,1,0)
 COAT=(.05,.058,.075,.85,0,4,0); COATD=(.026,.03,.04,.88,0,1,0); SCARF=(.17,.075,.03,.92,0,1,0); TROUS=(.05,.041,.032,.88,0,1,0)
-TAN=(.13,.07,.035,.55,0,2,0); CERAM=(.075,.17,.145,.34,.15,3,0); STEEL=(.34,.35,.37,.3,1,3,0); LENS=(.01,.03,.05,.08,.2,0,0); WRAP=(.13,.105,.075,.9,0,1,0)
+GLOVE=(.040,.024,.014,.6,0,2,0); TAN=(.13,.07,.035,.55,0,2,0); CERAM=(.075,.17,.145,.34,.15,3,0); STEEL=(.34,.35,.37,.3,1,3,0); LENS=(.05,.42,1.,.3,0,0,.75); DARKM=(.012,.014,.017,.42,.3,2,0); WRAP=(.13,.105,.075,.9,0,1,0)
 
 class Sculpt:
     def __init__(s, lo, hi, h):
@@ -46,6 +46,11 @@ def limb(s, a, b, r0, r1, mat, k=.02, fold=0, f=38, sd=0, squash=None, bulge=0, 
         d, t = seg(q, aa, bb); d = d-(r0+(r1-r0)*t+bulge*np.sin(np.pi*np.clip(t*1.25, 0, 1)))
         return d+(folds(p, fold, f, sd) if fold else 0)
     m = max(r0, r1)+bulge+fold*2; s.put(np.minimum(a, b)-m, np.maximum(a, b)+m, fn, mat, k, **kw)
+def cone(s, a, b, r0, r1, mat, k=0., **kw):            # flat-ended tube: cuffs, bands, greaves
+    u = (b-a)/np.linalg.norm(b-a); L = np.linalg.norm(b-a)
+    def fn(p):
+        q = p-a; h = q@u; return np.maximum.reduce([(ln(q-h[..., None]*u)-(r0+(r1-r0)*np.clip(h/L, 0, 1)))*.96, -h, h-L])
+    m = max(r0, r1)+.01; s.put(np.minimum(a, b)-m, np.maximum(a, b)+m, fn, mat, k, **kw)
 def ell(s, c, r, mat, k=.02, fold=0, f=38, sd=0, shell=0, clip=None, **kw):
     c, r = A(c, float), A(r, float)
     def fn(p):
@@ -101,15 +106,24 @@ def warlord_body():
     def arm(g):
         sh,el,ha=j(4,g),j(5,g),j(6,g); d=mir(D,g); b=0 if g>0 else 3; R=frame(d,A([0,0,1.]))
         ell(s,sh+A([-g*.01,0,0]),(.082,.08,.082),BLACKC,.04)
-        limb(s,sh,el,.066,.054,BLACKC,.03,.004,55,g); limb(s,el,ha-d*.03,.054,.036,BLACKC,.02,.003,60,g)
+        limb(s,sh,el,.073,.060,BLACKC,.03,.004,55,g); limb(s,el,ha-d*.03,.054,.036,BLACKC,.02,.003,60,g)
         # stacked pauldron, larger on the left (asymmetric)
         for n in range(4 if g<0 else 3):
-            c=sh+d*(.004+.05*n)+A([g*.012,.022,0]); r=(.108 if g<0 else .094)-.005*n
+            c=sh+d*(.004+.05*n)+A([g*.012,.022,0]); r=(.120 if g<0 else .106)-.005*n
             ell(s,c,(r,r*.9,r*1.02),IRON if n%2==0 else BRONZE,0,shell=.005,clip=lambda p,c=c,d=d:np.maximum(((p-c)@d)-.028,-(((p-c)@A([g*.8,.6,0]))-.018)),bone=4+b if n else 3+b)
-        limb(s,el+d*.045,ha-d*.045,.057,.043,IRON,0,bone=5+b)
-        for n in (0,.5,1): 
-            c=el+d*(.05+n*.16); limb(s,c-d*.006,c+d*.006,.063-.008*n,.063-.008*n,BRONZE,0,bone=5+b)
-    both(arm); return s, 26000
+        cone(s,el+d*.035,ha-d*.040,.062,.044,IRON,.002,bone=5+b)              # vambrace, banded and flared at the elbow
+        for t,q in ((.035,.069),(.105,.0615),(.165,.0555)): cone(s,el+d*t,el+d*(t+.013),q,q-.002,BRONZE,0,bone=5+b)
+        cone(s,ha-d*.058,ha-d*.036,.047,.050,BRONZE,0,bone=5+b)
+    both(arm)
+    def tab(p):
+        y,z=p[...,1],p[...,2]; t=np.clip((.93-y)/.55,0,1); w=.072+.022*t; f=1 if True else 0
+        out=.146+.055*t+.010*np.sin(p[...,0]*70+t*3)*t; d=np.abs(np.abs(z)-out)-.0052
+        return np.maximum.reduce([d,np.abs(p[...,0])-w-.006*np.sin(y*40),y-.95,.37-y+.03*np.sin(p[...,0]*60)])
+    s.put((-.13,.34,-.23),(.13,.96,.23),tab,OX,.002,bone=-3)
+    def cuisse(g):
+        b=0 if g>0 else 3
+        ell(s,mir((.112,.60,-.012),g),(.092,.16,.092),IRON,0,shell=.005,clip=lambda p:np.maximum(np.abs(p[...,1]-.60)-.085,p[...,2]-.03),bone=10+b)
+    both(cuisse); return s, 34000
 def foot(s,ft,g,sole,cap):
     b=FOOT_R if g>0 else FOOT_L
     ell(s,ft+A([0,.07,.005]),(.052,.075,.062),sole,.03,bone=b)
@@ -117,24 +131,23 @@ def foot(s,ft,g,sole,cap):
     ell(s,ft+A([g*.006,.04,-.125]),(.049,.044,.072),cap,.004,bone=b)
     box(s,ft+A([g*.004,.008,-.055]),(.041,.009,.112),sole,.008,.006,bone=b)
 def warlord_head():
-    s = Sculpt((-.2,1.36,-.25),(.2,1.86,.2),.003); kw=dict(bone=HEAD,fp=1)
-    c=J[0]
-    ell(s,c+A([0,.012,.012]),(.098,.128,.115),IRON,0,**kw)
-    # wedge mask: two raked plates meeting in a keel, a glowing seam where they split
-    def mask(p):
+    s = Sculpt((-.2,1.36,-.25),(.2,1.84,.26),.003); kw=dict(bone=HEAD,fp=1); c=J[0]
+    ell(s,c+A([0,.014,.014]),(.090,.118,.108),IRON,0,**kw)
+    def mask(p):                                            # long tapering faceplate, two raked planes meeting in a keel
         q=p-c; x=np.abs(q[...,0]); y,z=q[...,1],q[...,2]
-        e=np.maximum.reduce([-(z+.128)*.80+x*.60-.0, x*.93+ -y*.36-.094, y*.55+-z*.0-.052, -y-.142+x*.7, z+.015])
-        return e
+        return np.maximum.reduce([-(z+.120-.16*np.clip(-y-.03,0,.2)-.35*np.clip(y-.03,0,.1))*.86+x*.62, x-.076-.20*np.clip(y,-.14,.0)*1.0, y-.074, -y-.132+x*.9, z+.02])
     s.put(c-.2,c+.2,mask,BRONZE,.004,**kw)
-    both(lambda g:limb(s,c+mir((.012,.034,-.133),g),c+mir((.074,.056,-.088),g),.0085,.004,GLOW,0,**kw))
-    limb(s,c+A([0,.02,-.135]),c+A([0,-.095,-.132]),.0035,.003,GLOW,0,**kw)
-    for n in range(4): both(lambda g:box(s,c+mir((.047-.004*n,-.022-.022*n,-.1),g),(.028,.0032,.03),IRON,.002,R=frame((g*.35,1,0),A([1.,0,.7*g])),**kw))
-    # swept crown: five blades fanning back from the brow
-    for n in range(-2,3):
-        a=n*.36; b0=c+A([np.sin(a)*.085,.085*np.cos(a)+.012,-.07]); b1=c+A([np.sin(a)*.17,.10+.13*np.cos(a),.12])
-        R=frame(b1-b0,A([np.cos(a),-np.sin(a),0])); box(s,(b0+b1)/2,(.006,np.linalg.norm(b1-b0)/2,.022),IRON if n else BRONZE,.003,R=R,**kw)
-    ell(s,c+A([0,-.02,.02]),(.108,.10,.108),IRON,0,shell=.004,clip=lambda p:np.maximum(p[...,1]-c[1]-.02,-(p[...,2]-c[2]+.02)),**kw)
-    return s, 11000
+    both(lambda g:limb(s,c+mir((.012,.026,-.126),g),c+mir((.064,.043,-.084),g),.0062,.0032,GLOW,0,**kw))
+    limb(s,c+A([0,.012,-.1235]),c+A([0,-.072,-.112]),.0026,.0022,GLOW,0,**kw)
+    both(lambda g:limb(s,c+mir((.004,.048,-.128),g),c+mir((.088,.072,-.066),g),.0115,.007,IRON,.003,**kw))       # brow
+    for n in range(4): both(lambda g:box(s,c+mir((.040-.005*n,-.020-.021*n,-.094+.004*n),g),(.022,.003,.028),IRON,.002,R=frame((g*.35,1,0),A([1.,0,.8*g])),**kw))
+    ell(s,c+A([0,.012,.012]),(.098,.126,.116),IRON,.0,shell=.0045,clip=lambda p:np.maximum(-(p[...,2]-c[2]+.045-.5*(p[...,1]-c[1]-.02)),-(p[...,1]-c[1]+.09)),**kw)      # skull plate
+    for n in range(-2,3):                                   # crown: five low fins raking back over the skull
+        a=n*.40; o=A([np.sin(a),np.cos(a),0]); b0=c+o*.100+A([0,.010,-.058]); b1=c+o*A([.150,.165,0])+A([0,.012,.125]); R=frame(b1-b0,A([np.cos(a),-np.sin(a),0]))
+        box(s,(b0+b1)/2,(.0050,np.linalg.norm(b1-b0)/2,.017),IRON if n%2 else BRONZE,.003,R=R,**kw)
+    for n in range(3):                                      # lapped neck guard
+        ell(s,c+A([0,-.030-.030*n,.022]),(.104+.008*n,.085,.106+.008*n),IRON if n%2==0 else BRONZE,0,shell=.0042,clip=lambda p,n=n:np.maximum(np.maximum(p[...,1]-c[1]+.030+.026*n,-(p[...,1]-c[1]+.072+.026*n)),-(p[...,2]-c[2]+.012)),**kw)
+    return s, 13000
 def drifter_body():
     s = Sculpt((-.6,-.12,-.3),(.6,1.56,.3),.0056)
     ell(s,(0,1.17,0),(.182,.24,.124),COAT,0,.005,30); ell(s,(0,.93,.0),(.155,.17,.12),COAT,.05,.006,34)
@@ -146,17 +159,22 @@ def drifter_body():
     def tail(g):
         b=0 if g>0 else 3
         def fn(p):
-            t=np.clip((.93-p[...,1])/.42,0,1); r=.142+.075*t; x=p[...,0]-g*.012; q=np.sqrt((x/1.08)**2+(p[...,2]/.93)**2)
+            t=np.clip((.93-p[...,1])/.52,0,1); r=.142+.095*t; x=p[...,0]-g*.012; q=np.sqrt((x/1.08)**2+(p[...,2]/.93)**2)
             d=np.abs(q-r-.010*np.sin(np.arctan2(p[...,2],x)*9+t*2+g)*t)-.006
-            return np.maximum.reduce([d*.8,p[...,1]-.95,.51-p[...,1]+.02*np.sin(p[...,2]*20),.012+.05*t-g*p[...,0]])
-        s.put((-.26 if g<0 else 0,.5,-.24),(0 if g<0 else .26,.96,.24),fn,COATD,.006,bone=-2)
+            return np.maximum.reduce([d*.8,p[...,1]-.95,.41-p[...,1]+.02*np.sin(p[...,2]*20),.012+.05*t-g*p[...,0]])
+        s.put((-.29 if g<0 else 0,.39,-.27),(0 if g<0 else .29,.96,.27),fn,COATD,.006,bone=-2)
     both(tail)
-    # shoulder scarf, sash, satchel strap
-    for n,(y,r,w) in enumerate(((1.385,.10,.036),(1.425,.088,.032),(1.35,.128,.03))):
+    # shoulder mantle and a loose scarf inside it
+    def mantle(p):
+        y=p[...,1]; t=np.clip((1.47-y)/.20,0,1.2); a=np.arctan2(p[...,2],p[...,0]); R=.072+.150*t**.85; q=np.sqrt((p[...,0]/1.22)**2+(p[...,2]/.90)**2)
+        d=np.abs(q-R-(.004+.011*t)*np.sin(a*8+1.5*np.sin(a*3)+t*1.5))-.0055; hem=1.285+.022*np.sin(a*5+1)-.055*np.cos(a*2+np.pi)
+        return np.maximum.reduce([d*.75,hem-y,y-1.475])
+    s.put((-.31,1.2,-.24),(.31,1.49,.24),mantle,COATD,.004,fp=1)
+    for n,(y,r,w) in enumerate(((1.415,.082,.026),(1.44,.074,.022))):
         def fn(p,y=y,r=r,w=w,n=n):
-            a=np.arctan2(p[...,2],p[...,0]); q=np.sqrt(p[...,0]**2+(p[...,2]*1.12)**2)
-            return np.sqrt((q-r)**2+(p[...,1]-y-.018*np.sin(a+n*2))**2)-w-folds(p,.004,70,n)
-        s.put((-.2,1.28,-.2),(.2,1.5,.2),fn,SCARF,.008,fp=1 if n<2 else 0)
+            a=np.arctan2(p[...,2],p[...,0]); q=np.sqrt(p[...,0]**2+(p[...,2]*1.08)**2)
+            return np.sqrt(((q-r)*1.25)**2+((p[...,1]-y-.020*np.sin(a+n*2)+.018*np.cos(a-np.pi/2))*.95)**2)-w-folds(p,.005,80,n)
+        s.put((-.2,1.33,-.2),(.2,1.5,.2),fn,SCARF,.006,fp=1)
     ell(s,(0,.955,0),(.172,.06,.138),TAN,0,shell=.009,clip=lambda p:np.abs(p[...,1]-.955)-.03)
     ell(s,(0,.965,0),(.178,.05,.143),STEEL,0,shell=.006,clip=lambda p:np.maximum(np.abs(p[...,1]-.955)-.024,ln(p-A([-.03,.955,-.14]))-.032))
     def strap(p):
@@ -176,37 +194,47 @@ def drifter_body():
         sh,el,ha=j(4,g),j(5,g),j(6,g); d=mir(D,g); b=0 if g>0 else 3
         ell(s,sh+A([-g*.012,-.003,0]),(.078,.078,.076),COAT,.05,.003)
         limb(s,sh,el,.066,.057,COAT,.04,.006,60,g*2); limb(s,el,ha-d*.03,.058,.036,COAT,.03,.007,70,g)
-        limb(s,el+d*.11,ha-d*.035,.052,.040,TAN,.004)
-        for n in range(4): c=el+d*(.13+.03*n); limb(s,c-d*.004,c+d*.004,.054-.003*n,.054-.003*n,WRAP,.003)
+        cone(s,el+d*.085,ha-d*.040,.056,.040,TAN,.004)
+        for n in range(6): c=el+d*(.095+.022*n); cone(s,c,c+d*.012+A([0,.002,0]),.0575-.0026*n,.0565-.0026*n,WRAP if n%2 else TAN,.001)
+        cone(s,ha-d*.056,ha-d*.036,.043,.046,STEEL,0)
         if g>0:                                                      # one ceramic shoulder guard
             for n in range(3):
                 c=sh+d*(.006+.045*n)+A([.012,.018,0]); ell(s,c,(.094-.005*n,.088,.096),CERAM if n!=1 else STEEL,0,shell=.005,clip=lambda p,c=c,d=d:np.maximum(((p-c)@d)-.026,-(((p-c)@A([.8,.6,0]))-.02)),bone=4 if n else 3)
-    both(arm); return s, 26000
+    both(arm); return s, 32000
 def drifter_head():
-    s = Sculpt((-.2,1.34,-.25),(.2,1.80,.23),.003); kw=dict(bone=HEAD,fp=1); c=J[0]
-    ell(s,c+A([0,.005,.005]),(.08,.112,.095),COATD,0,**kw)
-    # angular ceramic half-mask with one dark lens band
+    s = Sculpt((-.2,1.34,-.25),(.2,1.86,.27),.003); kw=dict(bone=HEAD,fp=1); c=J[0]
+    ell(s,c+A([0,.0,.008]),(.074,.104,.088),DARKM,0,**kw)
+    # a lean mask: brow plate, cheek planes meeting in a keel, two slanted eye slits
     def mask(p):
         q=p-c; x=np.abs(q[...,0]); y,z=q[...,1],q[...,2]
-        return np.maximum.reduce([-(z+.108)*.92+x*.42, x*.96-y*.12-.076, y-.012, -y*.9-.105+x*.5, z+.02])
-    s.put(c-.2,c+.2,mask,CERAM,.006,**kw)
-    def lens(p):
-        q=p-c; return np.maximum.reduce([ln(q*A([1.06,.25,1.]))-.092,np.abs(q[...,1]-.034)-.019,q[...,2]+.02])
-    s.put(c-.15,c+.15,lens,LENS,.003,**kw)
-    both(lambda g:limb(s,c+mir((.02,-.05,-.103),g),c+mir((.052,-.03,-.088),g),.003,.003,STEEL,0,**kw))
-    both(lambda g:ell(s,c+mir((.045,-.062,-.082),g),(.016,.016,.02),STEEL,.002,**kw))
-    # hood: a thick folded shell, open at the front, peaked
+        jaw=.070+.10*np.clip(y,-.12,0)+.0
+        return np.maximum.reduce([-(z+.104-.10*np.abs(y+.01))*.93+x*.52-.0, x-jaw, y-.064+x*.18, -y-.104+x*.55, z+.018])
+    s.put(c-.2,c+.2,mask,CERAM,.005,**kw)
+    def slit(p):
+        q=p-c; x=np.abs(q[...,0]); y=q[...,1]-.016-(x-.03)*.30; return np.maximum(np.maximum(np.abs(y)-.0062+.05*np.abs(x-.034),np.abs(x-.036)-.023),q[...,2]+.03)
+    s.put(c-A([.08,.03,.13]),c+A([.08,.06,-.02]),slit,LENS,0,op='cut',**kw)
+    both(lambda g:limb(s,c+mir((.016,.0135,-.082),g),c+mir((.056,.0245,-.064),g),.0055,.0045,LENS,0,**kw))
+    both(lambda g:limb(s,c+mir((.010,.052,-.100),g),c+mir((.060,.036,-.078),g),.006,.004,CERAM,.004,**kw))
+    for n in range(3): both(lambda g:box(s,c+mir((.030-.003*n,-.038-.017*n,-.086),g),(.017,.0024,.02),DARKM,R=frame((g*.25,1,0),A([1.,0,.6*g])),op='cut',**kw))
+    # hood: deep, creased, drawn to a soft point that falls back
     def hood(p):
-        q=(p-c-A([0,.018,.022]))/A([.132,.152,.142]); q[...,2]+=.10*np.abs(q[...,0]); l=ln(q); d=np.abs((l-1)*.13+folds(p,.0032,34,1.))-.0065
-        z=p[...,2]-c[2]; y=p[...,1]-c[1]; return np.maximum.reduce([d,-(z+.092-.22*y)*.9,-y-.15])
-    s.put(c-.21,c+.21,hood,COATD,.004,**kw)
-    return s, 11000
+        q=p-c-A([0,.012,.022]); x,y,z=q[...,0],q[...,1],q[...,2]; up=np.clip(y-.02,0,.3)
+        z=z-up*.95; nar=1-np.clip(up*2.6,0,.62); q=np.stack([x/(.112*nar),y/.185,z/(.128*(1-np.clip(up*1.5,0,.4)))],-1); l=ln(q)
+        d=np.abs((l-1)*.115+folds(p,.0036,30,1.))-.0058; zz=p[...,2]-c[2]; yy=p[...,1]-c[1]
+        return np.maximum.reduce([d*.8,-(zz+.046-.34*np.clip(yy,-.02,.2))*.9,-yy-.15])
+    s.put(c-.21,c+.29,hood,COATD,.004,**kw)
+    def rim(p):                                             # rolled edge, following the hood's own opening
+        q=p-c-A([0,.012,.022]); x,y,z=q[...,0],q[...,1],q[...,2]; up=np.clip(y-.02,0,.3); z=z-up*.95; nar=1-np.clip(up*2.6,0,.62)
+        d=(ln(np.stack([x/(.112*nar),y/.185,z/(.128*(1-np.clip(up*1.5,0,.4)))],-1))-1)*.115; yy=p[...,1]-c[1]
+        return np.maximum(np.sqrt(d**2+(p[...,2]-c[2]+.046-.34*np.clip(yy,-.02,.2))**2)-.0085,-yy-.15)*.8
+    s.put(c-A([.14,.15,.14]),c+A([.14,.18,.02]),rim,COATD,.008,**kw)
+    return s, 12000
 def fist(g, main, cuff):
     """hand closed round a hilt running along y; the forearm comes in from +z; g=+1 right hand (fingers wrap toward the thumb side)"""
     s = Sculpt((-.075,-.075,-.075),(.075,.075,.135),.0022); b=HAND_R if g>0 else HAND_L; kw=dict(bone=b)
-    ell(s,(g*.022,0,.034),(.024,.046,.040),main,0,**kw)
+    ell(s,(g*.022,0,.030),(.021,.041,.036),main,0,**kw)
     limb(s,A([g*.016,0,.045]),A([g*.004,0,.075]),.029,.030,main,.03,**kw)
-    limb(s,A([g*.005,0,.062]),A([g*.003,0,.074]),.034,.036,cuff,.004,**kw)
+    limb(s,A([g*.005,0,.058]),A([g*.003,0,.066]),.031,.031,cuff,.004,**kw)
     for n in range(4):
         y=.0335-n*.0215; r=.0115-.0008*(n==3)
         pts=[A([g*.036,y,.012]),A([g*.034,y,-.022]),A([g*.004,y-.001,-.036]),A([-g*.026,y-.001,-.016]),A([-g*.022,y,.010])]
@@ -247,6 +275,8 @@ def weights(P, mats):
     idx=np.zeros((len(P),4),np.uint8); w=np.zeros((len(P),4)); home=np.zeros(len(P),np.uint8); ht=np.zeros(len(P))
     parent={HAND_R:5,HAND_L:8,FOOT_R:11,FOOT_L:14,HEAD:2}
     for i,(m,b,fp) in enumerate(mats):
+        if b==-3:                                                    # tabard: follows both thighs
+            q=np.clip((.93-P[i,1])/.4,0,1)*.7; idx[i,:3]=(0,10,13); w[i,:3]=(1-q,q/2,q/2); home[i]=0; ht[i]=0; continue
         if b==-2:                                                    # coat skirts: pelvis at the belt, thigh lower down
             q=np.clip((.93-P[i,1])/.34,0,1)*.62; th=10 if P[i,0]>0 else 13; idx[i,:2]=(0,th); w[i,:2]=(1-q,q); home[i]=0; ht[i]=0; continue
         if b>=0: idx[i,0]=b; w[i,0]=1; home[i]=parent.get(b,b); ht[i]=(1 if b in parent else t[i,home[i]]); continue
@@ -256,7 +286,7 @@ def run(name):
     if name.endswith('fist'):
         out=[]
         for g in (1,-1):
-            s,t=fist(g,*((LEATH,IRON) if name[0]=='w' else (TAN,WRAP))); out.append(mesh(s,t))
+            s,t=fist(g,*((LEATH,IRON) if name[0]=='w' else (GLOVE,TAN))); out.append(mesh(s,t))
         P=np.concatenate([o[0] for o in out]); N=np.concatenate([o[1] for o in out]); T=np.concatenate([out[0][2],out[1][2]+len(out[0][0])]); ao=np.concatenate([o[3] for o in out]); mats=out[0][4]+out[1][4]
     else: P,N,T,ao,mats=mesh(*PARTS[name]())
     idx,w,home,ht=weights(P,mats); m=A([x[0] for x in mats],float); fp=A([x[2] for x in mats])
