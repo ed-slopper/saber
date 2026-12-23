@@ -352,7 +352,7 @@ function create(renderer, scene, camera){
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.autoClear = true;
   { const had = new Set(scene.children); buildSet(scene); scene.children.forEach(o => { if (!had.has(o)) o.traverse(q => { q.userData.set = true; }); }); }      // only the set shows in reflections
   scene.add(new THREE.HemisphereLight(0x24406e, 0x5a2408, 0.22));
-  const keys = KEYDIR.map(d => { const l = new THREE.DirectionalLight(0x4f8dff, 2.1); l.castShadow = true; l.shadow.mapSize.set(1024, 1024); const c = l.shadow.camera; c.left = c.bottom = -3.4; c.right = c.top = 3.4; c.near = 1; c.far = 24; l.shadow.bias = -0.0012; l.shadow.normalBias = 0.012; l.shadow.radius = 3; l.userData.d = d; scene.add(l, l.target); return l; });
+  const keys = KEYDIR.map(d => { const l = new THREE.DirectionalLight(0x4f8dff, 2.1); l.castShadow = true; l.shadow.mapSize.set(FILM.lite ? 512 : 1024, FILM.lite ? 512 : 1024); const c = l.shadow.camera; c.left = c.bottom = -3.4; c.right = c.top = 3.4; c.near = 1; c.far = 24; l.shadow.bias = -0.0012; l.shadow.normalBias = 0.012; l.shadow.radius = 3; l.userData.d = d; scene.add(l, l.target); return l; });
   { const top = new THREE.DirectionalLight(0xa9c4ff, 0.34); top.position.set(0.5, 10, 0.8); scene.add(top); }
   FANS.forEach(f => { const w = new THREE.DirectionalLight(0xff6a1c, 0.62); w.position.set(-Math.cos(f)*10, 0.8, -Math.sin(f)*10); scene.add(w); });
   // reflections: the set itself, captured once
@@ -372,7 +372,7 @@ function create(renderer, scene, camera){
   void main(){
     float z = texture2D(tD, vUv).x; vec4 w4 = uInv*vec4(vUv*2. - 1., z*2. - 1., 1.); vec3 wp = w4.xyz/w4.w, rd = wp - uCam; float far = length(rd); rd /= far; float mx = min(far, 26.);
     float jit = fract(52.9829189*fract(dot(gl_FragCoord.xy + uSeed*5.588, vec2(.06711056, .00583715))));
-    vec3 acc = vec3(0.); float T = 1.; const int N = 22; float prev = 0.;
+    vec3 acc = vec3(0.); float T = 1.; const int N = ${FILM.lite ? 13 : 22}; float prev = 0.;
     vec3 ph; for (int i = 0; i < 3; i++) ph[i] = hg(dot(rd, uKD[i]), .62) + .05;
     for (int i = 0; i < N; i++){
       float u = (float(i) + jit)/float(N), t = mx*u*u*.75 + mx*u*.25, ds = t - prev; prev = t; vec3 p = uCam + rd*t;
@@ -390,14 +390,14 @@ function create(renderer, scene, camera){
   const aoM = mk(`uniform sampler2D tD; uniform mat4 uPI; uniform vec2 uR; uniform float uSeed; vec3 vp(vec2 u){ vec4 p = uPI*vec4(vec3(u, texture2D(tD, u).x)*2. - 1., 1.); return p.xyz/p.w; }
   void main(){ vec3 P = vp(vUv), N = normalize(cross(dFdx(P), dFdy(P))); if (-P.z > 24.){ gl_FragColor = vec4(1.); return; }
     float a0 = 6.2832*fract(52.9829*fract(dot(gl_FragCoord.xy + uSeed*3.1, vec2(.06711, .00584)))), o = 0.; vec2 R = min(uR/-P.z, vec2(.16));
-    for (int i = 0; i < 12; i++){ float k = (float(i) + .5)/12., a = a0 + float(i)*2.39996; vec3 v = vp(vUv + vec2(cos(a), sin(a))*R*k) - P; float d2 = dot(v, v); o += max(0., dot(v, N) - .012 - .002*-P.z)/(d2 + .006)*smoothstep(.45, .1, d2); }
-    gl_FragColor = vec4(vec3(max(0., 1. - o*.030)), 1.); }`, AP);
+    for (int i = 0; i < ${FILM.lite ? 7 : 12}; i++){ float k = (float(i) + .5)/${FILM.lite ? 7 : 12}., a = a0 + float(i)*2.39996; vec3 v = vp(vUv + vec2(cos(a), sin(a))*R*k) - P; float d2 = dot(v, v); o += max(0., dot(v, N) - .012 - .002*-P.z)/(d2 + .006)*smoothstep(.45, .1, d2); }
+    gl_FragColor = vec4(vec3(max(0., 1. - o*${FILM.lite ? '.051' : '.030'})), 1.); }`, AP);
   const CP = {tC:{value:null}, tD:{value:null}, tV:{value:null}, tA:{value:null}, uVS:{value:new THREE.Vector2()}, uNF:{value:new THREE.Vector2()}, uInv:VP.uInv, uCam:VP.uCam, uVPm:{value:new THREE.Matrix4()}, uSeed:VP.uSeed, uTime:U.uTime};
   const comp = mk(`uniform sampler2D tC, tD, tV, tA; uniform vec2 uVS, uNF; uniform mat4 uInv, uVPm; uniform vec3 uCam; uniform float uSeed, uTime; ${NOISE} float lz(float z){ return uNF.x*uNF.y/(uNF.y - z*(uNF.y - uNF.x)); }
   // the wet deck mirrors the duel: follow the reflected ray across the picture until it meets something
   vec3 mirror(vec3 wp, vec3 rd, float wet, float jit){
     float n2 = n3(vec3(wp.xz*9., 4.)); vec3 n = normalize(vec3((n3(vec3(wp.xz*22., 1.)) - .5)*.07, 1., (n3(vec3(wp.xz*22., 8.)) - .5)*.07)), r = reflect(rd, n); r.y = abs(r.y); vec3 res = vec3(0.); float prev = 0.;
-    for (int i = 0; i < 22; i++){ float t = (float(i) + jit)/22.; t = .03 + 4.6*t*t; vec4 c = uVPm*vec4(wp + r*t, 1.); if (c.w < .05) break; vec3 s = c.xyz/c.w*.5 + .5; if (s.x < 0. || s.x > 1. || s.y < 0. || s.y > 1.) break;
+    for (int i = 0; i < ${FILM.lite ? 13 : 22}; i++){ float t = (float(i) + jit)/${FILM.lite ? 13 : 22}.; t = .03 + 4.6*t*t; vec4 c = uVPm*vec4(wp + r*t, 1.); if (c.w < .05) break; vec3 s = c.xyz/c.w*.5 + .5; if (s.x < 0. || s.x > 1. || s.y < 0. || s.y > 1.) break;
       float hz = lz(texture2D(tD, s.xy).x), my = lz(s.z); if (my > hz + .01 && my < hz + .12 + (t - prev)*1.6){ vec2 e = smoothstep(vec2(0.), vec2(.09), s.xy)*smoothstep(vec2(1.), vec2(.91), s.xy); res = min(texture2D(tC, s.xy).rgb, vec3(14.))*e.x*e.y*smoothstep(4.6, 2.2, t); break; } prev = t; }
     return res*(.05 + .75*pow(1. - max(dot(-rd, n), 0.), 3.))*mix(.22, 1., wet); }
   void main(){ float z = texture2D(tD, vUv).x, d = lz(z); vec4 s = vec4(0.); float ws = 0., ao = 0.;
@@ -422,12 +422,12 @@ function create(renderer, scene, camera){
     float l = dot(c, vec3(.3, .59, .11)); c = mix(vec3(l), c, .94); c = mix(c, c*vec3(1.05, 1., .93), smoothstep(.3, .9, l)); c = max(c, vec3(.0)) + vec3(.004, .006, .011)*(1. - l);
     c = pow(c, vec3(1./2.2)); vec2 gp = gl_FragCoord.xy; float g = h31(vec3(gp, uT)) + h31(vec3(floor(gp*.5), uT + 7.)) - 1.; c += g*.034*(1. - .6*l); gl_FragColor = vec4(c, 1.); }`, FP);
 
-  const sets = new Map(); let scale = 1, dpr = 1, slow = 0, seed = 0;
+  const sets = new Map(); let scale = 1, dpr = 1, slow = 0, seed = 0, plain = false;      // plain: this graphics chip can't do the film passes, so draw without them
   function targets(w, h){
     const key = w + 'x' + h; let t = sets.get(key); if (t) return t;
     if (sets.size > 1){ for (const s of sets.values()) s.all.forEach(r => r.dispose()); sets.clear(); }
     const o = {type:THREE.HalfFloatType, minFilter:THREE.LinearFilter, magFilter:THREE.LinearFilter, depthBuffer:false}, all = [], R = (a, b, x) => { const r = new THREE.WebGLRenderTarget(Math.max(1, a|0), Math.max(1, b|0), {...o, ...x}); all.push(r); return r; };
-    const main = R(w, h, {depthBuffer:true, samples:4}); main.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
+    const main = R(w, h, {depthBuffer:true, samples:FILM.lite ? 0 : 4}); main.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
     t = {all, main, vol:R(w/3, h/3, {minFilter:THREE.NearestFilter, magFilter:THREE.NearestFilter}), ao:R(w/2, h/2), hdr:R(w, h), dn:[], up:[]}; for (let i = 1; i <= 6; i++){ t.dn.push(R(w >> i, h >> i)); t.up.push(R(w >> i, h >> i)); }
     sets.set(key, t); return t;
   }
@@ -435,7 +435,8 @@ function create(renderer, scene, camera){
   function render(x, y, w, h){
     if (!envDone && renderer.getContext()) captureEnv();
     const W = Math.max(64, Math.round(w*dpr*scale)), H = Math.max(64, Math.round(h*dpr*scale)), t = targets(W, H);
-    renderer.setScissorTest(false); renderer.setRenderTarget(t.main); renderer.render(scene, camera);
+    if (plain){ renderer.setRenderTarget(null); renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h); renderer.setScissorTest(true); renderer.render(scene, camera); renderer.setScissorTest(false); return; }
+    renderer.setScissorTest(false); renderer.setRenderTarget(t.main); if (!t.ok){ t.ok = true; const gl = renderer.getContext(); if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE){ plain = true; renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = THREE.ACESFilmicToneMapping; scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; }); return; } } renderer.render(scene, camera);
     keys.forEach((l, i) => { VP['uSM' + i].value = l.shadow.map ? l.shadow.map.texture : null; VP.uSMx.value[i].copy(l.shadow.matrix); });
     VP.tD.value = t.main.depthTexture; VP.uInv.value.copy(camera.matrixWorld).multiply(camera.projectionMatrixInverse); VP.uCam.value.setFromMatrixPosition(camera.matrixWorld); VP.uSeed.value = seed = (seed + 1)%8; pass(haze, t.vol);
     AP.tD.value = t.main.depthTexture; AP.uPI.value.copy(camera.projectionMatrixInverse); AP.uR.value.set(0.17*camera.projectionMatrix.elements[0], 0.17*camera.projectionMatrix.elements[5]); pass(aoM, t.ao);
