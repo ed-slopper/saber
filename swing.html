@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Saber swing test</title>
+<meta name="claude:search" content="A tiny phone page that shows where your saber is in space. You swing the phone and a simple line figure swings a glowing blade in a wireframe room, with a trail and a replay of the last five seconds. Dark screen, white and blue lines. A motion sensor test for a sword game.">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<style>
+html,body{margin:0;height:100%;background:#05070d;color:#f3f1ec;font:17px/1.4 system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;color-scheme:dark}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+#bar{position:fixed;left:20px;right:20px;bottom:calc(env(safe-area-inset-bottom,0px) + 18px);display:flex;gap:10px}
+button{font:500 17px system-ui,sans-serif;min-height:56px;white-space:nowrap;border:1px solid #ffffff40;border-radius:28px;background:#05070dcc;color:#f3f1ec;flex:1;padding:0 10px}
+button.main{background:#f3f1ec;color:#0b0d12;border:0}
+#num{position:fixed;left:20px;top:calc(env(safe-area-inset-top,0px) + 16px);font-variant-numeric:tabular-nums;white-space:pre-line}
+#start{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;gap:14px;padding:28px 28px calc(env(safe-area-inset-bottom,0px) + 28px);background:#05070dcc}
+#start h1{font-size:40px;line-height:1.05;margin:0}#start p{margin:0;max-width:34em}#start button{flex:none}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="num"></div>
+<div id="bar" hidden><button id="center">Center</button><button id="replay">Replay</button><button id="grip">Flat grip</button></div>
+<div id="start"><h1>Swing your phone</h1><p id="msg">Hold it upright with the screen facing you, then tap Start. The blade follows how you turn it, the hand follows how you move it.</p><button id="go" class="main">Start</button></div>
+<script>
+{
+'use strict';
+// ---- the same motion code as the game (imuStep / waveTrack / armOffset in index.html) ----
+const V=(x=0,y=0,z=0)=>({x,y,z}),add=(a,b)=>V(a.x+b.x,a.y+b.y,a.z+b.z),sub=(a,b)=>V(a.x-b.x,a.y-b.y,a.z-b.z),mul=(a,s)=>V(a.x*s,a.y*s,a.z*s),dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z,cross=(a,b)=>V(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x),len=a=>Math.hypot(a.x,a.y,a.z),norm=a=>mul(a,1/(len(a)||1)),lerpV=(a,b,t)=>add(a,mul(sub(b,a),t)),clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const WAVE={hold:8,settle:.2,swing:.08,slow:110,fast:260,cap:.45,quiet:.45,glide:.26};
+function phoneMatrix(a,b,g){const D=Math.PI/180,cA=Math.cos(a*D),sA=Math.sin(a*D),cB=Math.cos(b*D),sB=Math.sin(b*D),cG=Math.cos(g*D),sG=Math.sin(g*D);
+  return{x:V(cA*cG-sA*sB*sG,cG*sA+cA*sB*sG,-cB*sG),y:V(-cB*sA,cA*cB,sB),z:V(cG*sA*sB+cA*sG,sA*sG-cA*cG*sB,cB*cG)};}
+const newImu=()=>({v:V(),I:V(),b:V(),fix:V(),sg:0,T:0,q:0});
+function imuStep(m,acc,inc,R,gyro,dt){
+  const up=V(R.x.z,R.y.z,R.z.z);
+  if(inc){const g=dot(acc?sub(inc,acc):inc,up);m.sg+=(clamp(g/9.81,-1.5,1.5)-m.sg)*.1;}
+  const s=m.sg<0?-1:1,a=acc?mul(acc,s):sub(mul(inc,s),mul(up,9.81)),e=toEarth(R,a),c=sub(e,m.b);
+  m.T+=dt;m.q=len(c)<WAVE.quiet&&gyro<30?m.q+dt:0;
+  if(m.q>(len(m.v)>.1?WAVE.glide:.08)){const l=len(m.v);
+    if(m.v0&&l>.1&&dot(m.v,m.v0)<-.4*dot(m.v0,m.v0))m.fix=add(m.fix,mul(m.v,-Math.min(m.T,1.2)));
+    else if(l>.004)m.fix=add(m.fix,mul(m.v,-.5*Math.min(m.T,.9)));
+    if(l>.1)m.v0=m.v;else if(m.T>.15||(m.rest=(m.rest||0)+dt)>.7)m.v0=null;if(l>.004)m.rest=0;
+    m.v=V();m.T=0;m.b=lerpV(m.b,e,Math.min(1,dt/.6));if(len(m.b)>.6)m.b=mul(norm(m.b),.6);
+  }else{const k=clamp(1-(gyro-WAVE.slow)/(WAVE.fast-WAVE.slow),0,1);m.v=mul(add(m.v,mul(c,dt*k)),Math.exp(-dt*(k<1?(1-k)*20:m.T>.9?1.5:0)));if(len(m.v)>3)m.v=mul(norm(m.v),3);}
+  const f=mul(m.fix,1-Math.exp(-dt/.06));m.fix=sub(m.fix,f);m.I=add(m.I,add(mul(m.v,dt),f));}
+const toEarth=(R,v)=>add(add(mul(R.x,v.x),mul(R.y,v.y)),mul(R.z,v.z)),toPhone=(R,e)=>V(dot(R.x,e),dot(R.y,e),dot(R.z,e));
+
+// ---- centre: however you hold it at that moment counts as "blade straight up, facing forward" ----
+let R=null,imu=newImu(),C=null,E=V(),grip=0,last=0,spin=9,gyro=0;      // grip 0: screen faces you, 1: like a sword (screen to your left)
+const UP=V(0,0,1);
+function centre(){if(!R)return;let f=grip?mul(R.x,-1):mul(R.z,-1);f=V(f.x,f.y,0);if(len(f)<.25){f=V(R.y.x,R.y.y,0);}f=norm(f);
+  C={f,r:cross(f,UP),u0:toPhone(R,UP),f0:toPhone(R,f),I:imu.I,M:V()};E=V();}
+const local=e=>V(dot(e,C.r),e.z,dot(e,C.f));
+function arm(){const p=local(toEarth(R,C.f0)),u=clamp(Math.atan2(p.x,p.z)/1.15,-1.2,1.2),w=Math.atan2(p.y,Math.hypot(p.x,p.z)),v=clamp(w/(w>=0?1:.9),-1.2,1.2);
+  return V(u*(u<0?.55:.40),v*(v>0?.45:.40),Math.min(1,Math.hypot(u,v))*.22);}
+function track(dt){if(!C)return;const M=arm(),u=clamp((gyro-WAVE.slow)/(WAVE.fast-WAVE.slow),0,1);let dI=local(sub(imu.I,C.I));if(len(dI)>.25)dI=V();
+  spin=u>.3?0:spin+dt;const hold=spin<.35?WAVE.settle:WAVE.hold;
+  E=mul(add(E,sub(dI,sub(M,C.M))),Math.exp(-dt/(hold*Math.pow(WAVE.swing/hold,u))));if(len(E)>WAVE.cap)E=mul(norm(E),WAVE.cap);C.I=imu.I;C.M=M;}
+function pose(){const SH=V(.18,1.42,0);let h=add(add(V(.12,1.32,.34),arm()),E);const o=sub(h,SH);if(len(o)>.62)h=add(SH,mul(norm(o),.62));return{h,d:norm(local(toEarth(R,C.u0)))};}
+
+// ---- sensors ----
+const vec=q=>q&&q.x!==null&&q.x!==undefined?V(q.x,q.y,q.z):null;let got=false,moved=false;
+addEventListener('deviceorientation',e=>{if(e.alpha===null)return;R=phoneMatrix(e.alpha,e.beta,e.gamma);got=true;});
+addEventListener('devicemotion',e=>{const a=vec(e.acceleration),g=vec(e.accelerationIncludingGravity);if(!R||(!a&&!g))return;moved=true;const n=performance.now(),dt=clamp((n-last)/1000,.004,.05);last=n;
+  const r=e.rotationRate||{};gyro=Math.hypot(r.alpha||0,r.beta||0,r.gamma||0);imuStep(imu,a,g,R,gyro,dt);track(dt);});
+
+// ---- picture: a room of lines, a stick figure seen from behind, the blade and its trail ----
+const $=i=>document.getElementById(i),cv=$('c'),c=cv.getContext('2d');let W,H,rec=[],play=null;
+function size(){const d=Math.min(2,devicePixelRatio||1);W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;c.setTransform(d,0,0,d,0,0);}addEventListener('resize',size);size();
+const cam=V(-.75,2.05,-2.7),F=norm(sub(V(.08,1.25,.3),cam)),Rt=norm(cross(V(0,1,0),F)),Up=cross(F,Rt);
+const P=p=>{const q=sub(p,cam),z=Math.max(.1,dot(q,F)),k=Math.min(W*1.25,H*.85)/z;return[W/2+dot(q,Rt)*k,H*.46-dot(q,Up)*k,k];};
+function line(a,b,col,w){const A=P(a),B=P(b);c.strokeStyle=col;c.lineWidth=w;c.beginPath();c.moveTo(A[0],A[1]);c.lineTo(B[0],B[1]);c.stroke();}
+function bend(a,b,l,side){const m=lerpV(a,b,.5),d=len(sub(b,a)),h=Math.sqrt(Math.max(0,l*l-d*d/4));return add(m,mul(norm(side),h));}
+function draw(){requestAnimationFrame(draw);const now=performance.now();c.clearRect(0,0,W,H);c.lineCap='round';
+  for(let i=-3;i<=3;i++){line(V(i*.5,0,-1),V(i*.5,0,2),'#29405e',1);line(V(-1.5,0,(i+4)*.5-1.5+.5),V(1.5,0,(i+4)*.5-1.5+.5),'#29405e',1);line(V(i*.5,0,2),V(i*.5,2.5,2),'#1b2a40',1);}
+  for(let y=.5;y<=2.5;y+=.5)line(V(-1.5,y,2),V(1.5,y,2),'#1b2a40',1);
+  let p=R&&C?pose():{h:V(.12,1.32,.34),d:V(0,1,0)},trail;
+  if(play){const t=play.t0+(now-play.s)*.6,k=play.a.findIndex(q=>q.t>=t);if(k<0){play=null;$('replay').textContent='Replay';}else{p=play.a[k];trail=play.a.slice(Math.max(0,k-22),k+1);}}
+  if(!play){if(R&&C){rec.push({t:now,h:p.h,d:p.d});while(rec.length&&now-rec[0].t>5000)rec.shift();}trail=rec.slice(-22);}
+  const tip=add(p.h,mul(p.d,.95)),neck=V(0,1.48,0),hip=V(0,.95,0),sh=V(.18,1.42,0),sl=V(-.18,1.42,0),lh=add(p.h,mul(p.d,-.09)),b='#c9d3df';
+  line(V(p.h.x,0,p.h.z),V(tip.x,0,tip.z),'#4da3ff55',5);line(V(p.h.x,0,p.h.z),p.h,'#ffffff22',1);
+  line(neck,hip,b,5);line(sl,sh,b,5);for(const s of[-1,1]){line(hip,V(s*.14,.5,.06),b,5);line(V(s*.14,.5,.06),V(s*.2,0,0),b,5);}
+  const e1=bend(sh,p.h,.32,V(.6,-1,-.2)),e2=bend(sl,lh,.34,V(-.6,-1,-.2));line(sh,e1,b,5);line(e1,p.h,b,5);if(len(sub(lh,sl))<.68){line(sl,e2,b,5);line(e2,lh,b,5);}else{line(sl,V(-.3,1.15,.02),b,5);line(V(-.3,1.15,.02),V(-.24,.95,.2),b,5);}
+  const hd=P(V(0,1.66,0));c.fillStyle='#05070d';c.strokeStyle=b;c.lineWidth=4;c.beginPath();c.arc(hd[0],hd[1],.11*hd[2],0,7);c.fill();c.stroke();
+  for(let i=1;i<trail.length;i++){const A=trail[i-1],B=trail[i],q=[A.h,add(A.h,mul(A.d,.95)),add(B.h,mul(B.d,.95)),B.h].map(P);c.fillStyle='rgba(90,170,255,'+(.22*i/trail.length)+')';c.beginPath();q.forEach((z,j)=>j?c.lineTo(z[0],z[1]):c.moveTo(z[0],z[1]));c.fill();}
+  line(p.h,tip,'#3a9bff44',24);line(p.h,tip,'#3a9bffaa',13);line(p.h,tip,'#fff',6);line(lh,add(p.h,mul(p.d,.08)),'#9a7a45',9);
+  if(R&&C){const o=sub(p.h,V(.12,1.32,.34)),n=(v,a,b)=>Math.abs(v)<.02?'':Math.round(Math.abs(v)*100)+' cm '+(v>0?a:b);$('num').textContent=(play?'Replay\n':'')+([n(o.x,'right','left'),n(o.y,'up','down'),n(o.z,'forward','back')].filter(Boolean).join('\n')||'Centered');}
+}
+requestAnimationFrame(draw);
+
+// ---- buttons ----
+const showGrip=()=>$('grip').textContent=grip?'Sword grip':'Flat grip';showGrip();
+$('center').onclick=()=>{play=null;$('replay').textContent='Replay';centre();};
+$('grip').onclick=()=>{grip=1-grip;showGrip();centre();};
+$('replay').onclick=()=>{if(play){play=null;$('replay').textContent='Replay';}else if(rec.length>5){play={a:rec.slice(),t0:rec[0].t,s:performance.now()};$('replay').textContent='Stop';}};
+const say=t=>{$('msg').textContent=t;};let perm=null;const ready=window.claude&&claude.use?claude.use('permissions').then(p=>{perm=p;}).catch(()=>{}):Promise.resolve();
+const none="This browser isn't giving the page any motion. Open the link in Chrome or Safari on the phone, not inside the Claude app, and allow motion if it asks.";
+$('go').onclick=async()=>{
+  try{
+    // iPhones only ask straight from a tap, so ask them first; then the page's own host, if it has a say
+    const ask=async()=>{for(const X of[window.DeviceMotionEvent,window.DeviceOrientationEvent])if(X&&X.requestPermission){const r=await X.requestPermission();if(r!=='granted')throw new Error('no');}};
+    let ok=true;try{await ask();}catch(_){ok=false;}
+    if(!got){await Promise.race([ready,new Promise(r=>setTimeout(r,4000))]);if(perm&&perm.request){await perm.request(['motion']);if(!ok)try{await ask();}catch(_){say('Tap Start once more.');return;}}}
+  }catch(_){}
+  say('Waiting for the motion sensors…');const t0=performance.now(),iv=setInterval(()=>{
+    if(got&&moved){clearInterval(iv);$('start').hidden=true;$('bar').hidden=false;setTimeout(centre,500);if(navigator.wakeLock)navigator.wakeLock.request('screen').catch(()=>{});}
+    else if(performance.now()-t0>2500){clearInterval(iv);say(none);}
+  },100);
+};
+window.__t={pose,get C(){return C},get imu(){return imu}};
+}
+</script>
+</body>
+</html>
