@@ -5,3 +5,5 @@ New Text Document.txt
 arena-model/material8.png
 arena-model/metalnessMap1.png
 arena-model/normalMap1.png
+
+__pycache__/
