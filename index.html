@@ -154,6 +154,18 @@
   body.touch #ui{width:100vw;padding:calc(env(safe-area-inset-top) + 64px) 34px calc(env(safe-area-inset-bottom) + 26px);background:#05070de6}
   body.touch #wm{display:none}
   @media (orientation:landscape){ body.touch.menu #ui{display:grid;grid-template-columns:1fr 1fr;column-gap:44px;align-content:start;padding:18px max(76px,env(safe-area-inset-right)) 18px max(34px,env(safe-area-inset-left))} body.touch #ui h2{margin:0;align-self:center} body.touch #ui #bResume{min-height:50px} }
+  /* ---- a phone used as the screen, with other phones as the sabers ---- */
+  body.display #ui{padding:calc(env(safe-area-inset-top) + 64px) max(32px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 26px) 32px}
+  body.display #bUsePC,body.display #bPhone,body.display #lVol{display:block!important} body.display #lVol{display:grid!important}
+  .scan .turn{color:#9fd6ff;font-size:18px} .scan .hold svg{width:min(150px,30vw)} .scan p{margin:8px 0}
+  body.display #modal .box{padding:16px max(20px,env(safe-area-inset-right)) 16px max(20px,env(safe-area-inset-left));width:min(760px,100vw)}
+  body.display .wide{display:none} body.display .duo svg{width:min(50vw,150px,42vh);height:auto} body.display .duo [id^=sn]{margin:0!important;font-size:14px}
+  body.display #modal .duo+.wide+button,body.display #modal .duo~#mClose{margin:10px 6px 0} body.display #modal .duo~br{display:none}
+  @media (orientation:landscape){
+    .scan{display:grid;grid-template-columns:auto 1fr;gap:8px 28px;align-items:center} .scan .turn{display:none} .scan #qr svg{width:min(62vh,300px);height:auto}
+    body.display #modal h3{font-size:30px!important;margin-bottom:8px} body.display #modal .scan .hold{font-size:18px} body.display #modal .scan .hold svg{width:min(110px,26vh)}
+    body.display #modal .box.tut{width:min(860px,96vw,calc((100dvh - 215px)*1.78 + 40px))}
+  }
   #pcal{position:absolute;inset:0;z-index:15;background:var(--night);overflow-y:auto;touch-action:pan-y;padding:24px 28px 40px;font-size:16px}
   #pcal .row{margin:14px 0} #pcal .row label{display:flex;justify-content:space-between;align-items:center;gap:12px}
   #pcal select,#pcal textarea{width:100%;box-sizing:border-box;background:#11151d;color:var(--ink);border:1px solid var(--line);padding:10px;font-size:16px}
@@ -180,7 +192,7 @@
   <button id="bPractice" style="display:none">Practice room (dummies)</button>
   <button id="bJoin" style="display:none">Join with code</button>
   <input id="pname" type="hidden">
-  <button id="bPhone" style="display:none">Use phone as saber</button>
+  <button id="bPhone" style="display:none">Show the code to scan</button>
   <button id="bCalib" style="display:none">Calibration room</button>
   <button id="bReset" style="display:none">Restart round (R)</button>
   <button id="bView" style="display:none">Toggle view (V)</button>
@@ -205,13 +217,14 @@
   <h1>Saber<br> Duel</h1><div class="sub" id="homeSub"></div>
   <div class="acts" id="homeActs">
     <button id="hPlay" class="go">Fight</button>
-    <button id="hLast" hidden>Reconnect to my PC</button>
-    <button id="hPC">Use phone as saber<small>for PC</small></button>
+    <button id="hLast" hidden>Reconnect to last screen</button>
+    <button id="hPC">Use phone as saber</button>
+    <button id="hShow">Use phone as the screen</button>
   </div>
   <div id="homePC" hidden>
     <h2>Your phone is the saber</h2>
-    <ol><li>Open this page on your PC.</li><li>Scan its code with your phone's camera, or type the 5 letters here.</li></ol>
-    <input id="hCode" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE" aria-label="Code from your PC">
+    <ol><li>Open this page on a PC, or on another phone and tap “Use phone as the screen”.</li><li>Scan its code with your phone's camera, or type the 5 letters here.</li></ol>
+    <input id="hCode" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE" aria-label="Code from the screen">
     <button id="hCodeGo" class="go">Connect</button><button id="hBack">Back</button>
   </div>
   <div class="ver"></div>
@@ -1994,6 +2007,7 @@ function touchTick(dt){
   el('tWalk', !!w, T.mv.s*T.G.r*0.8, -T.mv.f*T.G.r*0.8); { const x = b || T.e > 0 ? T.x : 0.7, y = b || T.e > 0 ? T.y : 0.7, m = Math.hypot(x, y), k = m > 1 ? 1/m : 1; el('tBlade', !!b || T.st > 0, x*k*T.G.R, -y*k*T.G.R); }
   const o = !!over; if (o !== T.over){ T.over = o; document.body.classList.toggle('tover', o); }
 }
+function screenAwake(){ const wake = () => { if (!document.hidden && navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); }; wake(); document.addEventListener('visibilitychange', wake); }
 function touchStart(){
   if (TOUCH.on) return; TOUCH.on = true; document.body.classList.add('touch'); document.getElementById('lLefty').style.display = ''; document.getElementById('uiT').textContent = 'Paused'; document.getElementById('lVol').style.display = ''; touchLayout(); addEventListener('resize', touchLayout);
   TOUCH.uses = +(store.get('saber.tuses') || 0); if (TOUCH.uses > 40) document.body.classList.add('nohint');
@@ -2017,7 +2031,7 @@ function touchStart(){
   };
   L.addEventListener('pointerup', up); L.addEventListener('pointercancel', up); L.addEventListener('contextmenu', e => e.preventDefault());
   document.getElementById('tView').onclick = () => { view = view === 'fp' ? 'tp' : 'fp'; };
-  const wake = () => { if (!document.hidden && navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); }; wake(); document.addEventListener('visibilitychange', wake);
+  screenAwake();
   leftyEl.addEventListener('change', touchLayout);
   if (store.get('saber.aiskill') === null || store.get('saber.tskill') === null){ setAiSkill(Math.min(+aiEl.value, 0.1)); store.set('saber.tskill', '1'); }      // thumbs start against an easier opponent
 }
@@ -3166,7 +3180,7 @@ function replayHud(R, c, sp){
   g.textAlign = 'left'; g.fillStyle = '#fff'; g.fillText(R.title + (R.clips.length > 1 ? `  ${R.i + 1}/${R.clips.length}` : '') + (c.label ? '  ·  ' + c.label : ''), 18, bar/2);
   if (sp < 0.2){ g.textAlign = 'right'; g.fillStyle = '#ff5050'; g.fillText('SUPER SLOW-MO', W - 18, bar/2); }
   else if (sp < 0.9){ g.textAlign = 'right'; g.fillStyle = '#ffc860'; g.fillText('SLOW-MO', W - 18, bar/2); }
-  g.textAlign = 'center'; g.font = '14px Jost, system-ui'; g.fillStyle = '#bbb'; g.fillText(TOUCH.on ? 'Tap to skip' : 'Click or press Space to skip', W/2, H - bar/2);
+  g.textAlign = 'center'; g.font = '14px Jost, system-ui'; g.fillStyle = '#bbb'; g.fillText(TOUCH.on || document.body.classList.contains('display') ? 'Tap to skip' : 'Click or press Space to skip', W/2, H - bar/2);
   g.textBaseline = 'alphabetic';
 }
 addEventListener('keydown', e => {
@@ -3287,13 +3301,14 @@ setInterval(() => { const sp = gameMode === 'split' && role === 'solo'; if (docu
 document.getElementById('bSplit').onclick = () => {
   if (!peerReady){ openModal('<p>Still connecting… try again in a second.</p>'); return; }
   const l1 = phoneBase() + '#phone=' + myCode, l2 = phoneBase() + '#phone=' + myCode + '&p=2';
-  openModal(`<h3>Split screen: two players, one screen</h3>
-    <p style="font-size:13px;opacity:.8">Each player scans their own code with their own phone and types their name there. Phones work best on Wi‑Fi. Player 1 plays on the left half, player 2 on the right.</p>
-    <div style="display:flex;gap:28px;justify-content:center;flex-wrap:wrap">
+  const small = document.body.classList.contains('display');      // on a phone there's only room for the codes
+  openModal(`<h3>${small ? 'Two players' : 'Split screen: two players, one screen'}</h3>
+    <p class="wide" style="font-size:13px;opacity:.8">Each player scans their own code with their own phone and types their name there. Phones work best on Wi‑Fi. Player 1 plays on the left half, player 2 on the right.</p>
+    <div class="duo" style="display:flex;gap:28px;justify-content:center;flex-wrap:wrap">
       <div><b style="color:#6cb6ff">Player 1 (left)</b><br><div id="sn1" style="margin:6px 0;font-weight:700"></div><div id="splitqr1">${qrSvg(l1)}</div><div id="sst1" style="font-size:13px"></div></div>
       <div><b style="color:#ff7a7a">Player 2 (right)</b><br><div id="sn2" style="margin:6px 0;font-weight:700"></div><div id="splitqr2">${qrSvg(l2)}</div><div id="sst2" style="font-size:13px"></div></div>
     </div>
-    <p style="font-size:12px;opacity:.75">Links: <input readonly value="${l1}" onclick="this.select()" style="width:46%"> <input readonly value="${l2}" onclick="this.select()" style="width:46%"></p>
+    <p class="wide" style="font-size:12px;opacity:.75">Links: <input readonly value="${l1}" onclick="this.select()" style="width:46%"> <input readonly value="${l2}" onclick="this.select()" style="width:46%"></p>
     <button id="sGo">Start split screen</button>`);
   const upd = setInterval(() => {
     const a = document.getElementById('sst1'), b = document.getElementById('sst2'); if (!a){ clearInterval(upd); return; }
@@ -3328,6 +3343,11 @@ document.getElementById('bPhone').onclick = () => {
   if (!peerReady){ openModal('<p>Still connecting… try again in a second.</p>'); return; }
   const link = phoneBase() + '#phone=' + myCode;
   qrNoPhone = !phonePresent();   // opened because there's no phone: it closes itself when one connects
+  if (document.body.classList.contains('display')){      // this page is itself on a phone: a small window that fits it
+    openModal(`<div class="scan"><div id="qr">${qrSvg(link)}</div><div><h3>Scan with another phone</h3>${holdDiagram(lefty)}
+      <p>That phone becomes the saber.<br>Or type this code on it: <b style="letter-spacing:.15em">${myCode}</b></p><p class="turn">Turn this phone sideways for a bigger picture.</p><button id="mTwo">Two players</button></div></div>`);
+    document.getElementById('mTwo').onclick = () => document.getElementById('bSplit').click(); return;
+  }
   openModal(`<h3>Scan to use your phone as the controller</h3>
     <div id="qr">${qrSvg(link)}</div>
     ${holdDiagram(lefty)}
@@ -3920,7 +3940,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-23o (motion only: wave the phone, no thumb or camera needed)';
+const BUILD = 'build 2026-12-24a (a phone can be the screen for other phones)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -4593,7 +4613,7 @@ function phoneMain(code){
     let connStep = 1, connStuck = false;
     const stuck = msg => { if (connected) return; connStuck = true; st.textContent = msg; retryBox.hidden = false; };
     const STUCK1 = 'Stuck at step 1 of 2: couldn\'t reach the matchmaking server. Your internet may be blocking it, or the free server is busy. Check your signal (Wi-Fi is best), then tap Retry.';
-    const STUCK2 = 'Stuck at step 2 of 2: your phone reached the server but couldn\'t link to your computer. This is usually the network blocking a direct connection (common on mobile data, school/work Wi-Fi). Try: put the phone on the same Wi-Fi as the PC, open this link in Safari or Chrome (not inside the camera or another app), keep the game tab open and in front on the PC. Then tap Retry.';
+    const STUCK2 = 'Stuck at step 2 of 2: your phone reached the server but couldn\'t link to the game screen. This is usually the network blocking a direct connection (common on mobile data, school/work Wi-Fi). Try: put the phone on the same Wi-Fi as the game screen, open this link in Safari or Chrome (not inside the camera or another app), keep the game open and in front on the screen. Then tap Retry.';
     st.textContent = 'Step 1 of 2: reaching the matchmaking server...';
     { const old = window.__peer; pc = null; if (old) try { old.destroy(); } catch(_){} }   // reconnecting: drop the old link first
     const p = new Peer(PEERCFG); window.__peer = p;
@@ -4756,7 +4776,7 @@ function phoneMain(code){
     });
     p.on('error', e => {
       if (connected) return;
-      stuck(e.type === 'peer-unavailable' ? 'Your computer\'s game wasn\'t found. Is the game tab still open on the PC? If the PC page was reloaded, scan its new QR code. Or tap Retry.'
+      stuck(e.type === 'peer-unavailable' ? 'The game wasn\'t found. Is it still open on the screen? If that page was reloaded, scan its new QR code. Or tap Retry.'
           : e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error' || e.type === 'socket-closed' ? STUCK1
           : 'Connection error (' + e.type + '). Tap Retry.');
     });
@@ -4880,14 +4900,19 @@ else {
   const link = (code, p) => { history.replaceState(null, '', location.pathname + location.search + '#phone=' + code + (p ? '&p=' + p : '')); hash.set('phone', code); if (p) hash.set('p', p); home.hidden = true; startPhone(code, p); $('pconnectBtn').click(); };      // connects straight from this tap
   if (last && /^[A-Z0-9]{5}$/.test(last.c)){ $('hLast').hidden = false; $('hLast').onclick = () => link(last.c, last.p); }
   if (hash.get('join')){ $('homeSub').textContent = 'A friend invited you to a duel'; $('hPlay').textContent = 'Join the duel'; }
-  $('hPlay').onclick = () => {
-    $('hPlay').innerHTML = 'Loading…'; sfxInit();
-    try { const r = document.documentElement.requestFullscreen; if (r && !document.fullscreenElement) r.call(document.documentElement, {navigationUI:'hide'}).catch(() => {}); } catch(_){}
+  // show: this phone is only the screen (like a PC), and other phones scan its code to be the sabers
+  let going = false;
+  const begin = (btn, show) => {
+    if (going) return; going = true; btn.innerHTML = 'Loading…'; sfxInit();
+    const wide = () => { try { const l = show && screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'); if (l) l.catch(() => {}); } catch(_){} };
+    try { const r = document.documentElement.requestFullscreen; if (r && !document.fullscreenElement) r.call(document.documentElement, {navigationUI:'hide'}).then(wide).catch(() => {}); } catch(_){}
     FILM.lite = true; renderer.setPixelRatio(Math.min(1.5, devicePixelRatio));
     setTimeout(() => {      // let "Loading" show: preparing the graphics takes a moment
-      touchStart(); startGame(); const t0 = performance.now(), iv = setInterval(() => { if ((window.DUELISTS && frameNo > 3) || performance.now() - t0 > 15000){ clearInterval(iv); home.hidden = true; resetRound(); } }, 60);
+      if (show){ document.body.classList.add('display'); screenAwake(); } else touchStart();
+      startGame(); const t0 = performance.now(), iv = setInterval(() => { if ((window.DUELISTS && frameNo > 3) || performance.now() - t0 > 15000){ clearInterval(iv); home.hidden = true; resetRound(); } }, 60);
     }, 60);
   };
+  $('hPlay').onclick = () => begin($('hPlay'), false); $('hShow').onclick = () => begin($('hShow'), true);
   const pcs = on => { $('homeActs').hidden = on; $('homeActs').style.display = on ? 'none' : ''; $('homePC').hidden = !on; home.classList.toggle('pc', on); };
   $('hPC').onclick = () => pcs(true); $('hBack').onclick = () => pcs(false);
   $('hCodeGo').onclick = () => { const c = $('hCode').value.trim().toUpperCase(); if (/^[A-Z0-9]{5}$/.test(c)) link(c); else { $('hCode').focus(); $('hCode').placeholder = '5 LETTERS'; } };

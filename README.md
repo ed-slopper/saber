@@ -16,7 +16,12 @@ A first-person saber duel in the browser. The PC or TV shows the game, and your 
 
 **On a phone by itself:** open the page on the phone and tap **Fight**.
 
-A phone that has joined your PC before doesn't need to scan again: tap **Reconnect to my PC** on the phone's title screen. The PC needs to have the game open.
+**No PC? Use a phone or tablet as the screen**
+1. Open the page on the phone that will be the screen, tap **Use phone as the screen**, and turn it sideways.
+2. Scan its code with another phone. That one is the saber.
+3. For two players, tap **Two players** and scan one code each. That takes three phones.
+
+A phone that has joined before doesn't need to scan again: tap **Reconnect to last screen** on its title screen. The game needs to be open on that screen.
 
 ## Controls
 
