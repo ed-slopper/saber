@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Cat puzzle finder</title>
+<meta name="description" content="Numbers jigsaw pieces and finds them again with your camera.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#210a10);--ink:light-dark(#2b0d14,#fdeef0);--red:#a3142e;--deep:#7a0c20;--soft:light-dark(#fbe6e9,#3b141d);--line:light-dark(#e2b9c0,#6b2a38);--eye:#dcea6e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip;padding-bottom:120px}
+h1,h2,button,.n{font-family:Fredoka,system-ui,sans-serif}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0;font-weight:600}h2{font-size:28px;line-height:1.1;margin:0 0 6px;font-weight:600}p{margin:0 0 14px;max-width:66ch}
+section{padding:clamp(20px,3.5vw,44px) max(16px,calc((100vw - 1240px)/2))}
+.top{background:var(--red);color:#fff}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+button,.btn{min-height:44px;padding:8px 16px;border:0;border-radius:12px;background:var(--soft);color:var(--ink);font-size:16px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center}
+.top button,.top .btn{background:var(--deep);color:#fff}.main,.top .main{background:var(--eye);color:#2b0d14}
+button[aria-pressed=true]{background:#fff;color:var(--red)}button:disabled{opacity:.5}
+:focus-visible,.btn:focus-within{outline:3px solid var(--eye);outline-offset:2px}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+input[type=number]{width:84px;height:44px;font:inherit;font-size:16px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px}
+[hidden]{display:none!important}
+#scroll{overflow:auto;border-radius:14px;background:#1c0508;max-height:80vh}
+#stage{position:relative;margin:auto}#stage>*{position:absolute;inset:0;width:100%;height:100%}
+#held{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;background:var(--eye);color:#2b0d14;border-radius:12px;padding:8px 14px;margin-top:10px}#held b{font:600 20px Fredoka,sans-serif}#held span{flex:1 1 220px}
+#say{min-height:24px;font-weight:700;margin:10px 0 0}
+#board{position:relative;background:var(--soft);border-radius:14px;overflow:hidden;touch-action:pan-y;user-select:none}
+#board .t{position:absolute;font-weight:700;font-size:clamp(10px,1.5vw,16px);line-height:1.1}
+#board img.bg{position:absolute;inset:0;width:100%;height:100%;opacity:.28}#board img.cat{position:absolute}
+.pc{position:absolute;padding:0;background:none;min-height:0;border-radius:0;touch-action:none;display:block;translate:-50% -50%}
+.pc canvas{width:100%;height:100%;display:block}.pc .n{position:absolute;left:50%;top:50%;translate:-50% -50%;pointer-events:none}
+.n{background:#fff;color:#2b0d14;border-radius:99px;font-weight:600;font-size:clamp(9px,1.2vw,14px);line-height:1;padding:.25em .4em}
+.on .n{background:var(--eye);outline:2px solid #2b0d14}
+#all{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px}
+#all button{padding:4px;display:block;position:relative;aspect-ratio:1}#all canvas{width:100%;display:block}#all .n{position:absolute;left:4px;top:4px;font-size:14px}#all .part{outline:2px dashed var(--red)}
+#card{position:fixed;left:50%;translate:-50%;bottom:12px;width:min(760px,calc(100% - 24px));background:var(--bg);border:2px solid var(--red);border-radius:16px;padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;box-shadow:0 6px 24px #0006;z-index:5}
+#card canvas{width:64px;height:64px;background:var(--soft);border-radius:10px}#card p{margin:0;flex:1 1 190px}#card b{font-size:20px}
+dialog{border:0;border-radius:16px;background:var(--bg);color:var(--ink);width:min(760px,calc(100% - 24px));padding:18px}dialog::backdrop{background:#210a10cc}
+#lidbox{position:relative;touch-action:none;margin:auto;width:fit-content}#lidbox canvas{display:block;max-width:100%;max-height:50vh}
+#lidbox i{position:absolute;width:44px;height:44px;translate:-50% -50%;border-radius:50%;border:4px solid var(--eye);background:#a3142e88;cursor:grab}
+</style></head><body>
+<section class="top"><h1>Cat puzzle finder</h1>
+<div class="row"><button id="live" class="main">Start live camera</button><label class="btn">Take or choose a photo<input id="file" type="file" accept="image/*"></label><button id="orig">First layout</button></div>
+<div id="scroll"><div id="stage"><canvas id="pic"></canvas><video id="vid" playsinline muted hidden></video><canvas id="over" role="img" aria-label="Picture of the table with a number on each piece"></canvas></div></div>
+<div id="held" hidden><b id="ht"></b><span id="hm"></span><button id="hx">Clear</button></div>
+<p id="say" role="status">Loading the pieces…</p>
+<div class="row"><label for="find">Find piece</label><input id="find" type="number" min="1" inputmode="numeric"><button id="zoom" aria-pressed="false">Zoom in</button><button id="teach" aria-pressed="false">Tap the bare table</button><button id="add" hidden></button><button id="fresh" hidden>Renumber from this photo</button><button id="save" hidden>Save numbered picture</button><button id="undo" hidden>Undo</button></div>
+<p>Spread the pieces out so none touch, picture side up, and look straight down. A plain cloth in a colour the puzzle doesn’t have, such as bright blue, works much better than wood. White numbers are confident. Yellow ones are a best guess, so tap one to correct it.</p><p>With the live camera on, pick up a piece and move your hand away from where it was. The pieces that may join it light up green. Tapping a piece does the same.</p></section>
+<section><h2>Arrange the pieces</h2><p id="how"></p>
+<div class="row"><label class="btn main">Add a photo of the box lid<input id="lid" type="file" accept="image/*"></label><button id="sorted" hidden>Show sorted by colour</button><button id="reset">Put pieces back</button></div>
+<div id="board"></div></section>
+<section><h2>All pieces</h2><p id="count"></p><div id="all"></div><div class="row"><button id="first">Go back to the original numbers</button></div></section>
+<div id="card" hidden><canvas id="cimg" width="128" height="128"></canvas><p><b id="cn"></b><br><span id="cw"></span></p><button id="rl" aria-label="Turn left">Turn left</button><button id="rr" aria-label="Turn right">Turn right</button><label for="cnum">Number</label><input id="cnum" type="number" min="1" max="999"><button id="cset">Save</button><button id="cx">Close</button></div>
+<dialog id="dlg"><h2>Line up the lid picture</h2><p>Drag the four circles to the corners of the finished picture, with the cat upright. Leave out any border or logo around it.</p><div id="lidbox"><canvas id="lc"></canvas></div>
+<div class="row"><label for="cols">Pieces across</label><input id="cols" type="number" min="2" max="60" value="10"><label for="rows">Pieces down</label><input id="rows" type="number" min="2" max="60" value="10"></div><p>Count along the finished edges, or multiply to the number on the box.</p><div class="row"><button id="go" class="main">Arrange pieces</button><button id="no">Cancel</button></div></dialog>
+<script>
+{
+const $=i=>document.getElementById(i),mk=(t,c)=>{const e=document.createElement(t);if(c)e.className=c;return e};
+const S=128,worker=new Worker('worker.js');
+let items=[],start=[],pos={},solved=null,lidUrl='',view='sorted',marks=[],mode='orig',sel=null,selBlob=-1,stream=null,teach=false,zoom=false,busy=false,job=0,undoState=null,src=null,W=2100,H=1100;
+const say=t=>$('say').textContent=t;
+// ---- keep this device's numbers and board between visits
+const db=new Promise(r=>{try{const q=indexedDB.open('cat-puzzle',1);q.onupgradeneeded=()=>q.result.createObjectStore('s');q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch{r(null)}});
+const keep=async()=>{const d=await db;if(d)try{d.transaction('s','readwrite').objectStore('s').put({items,pos,solved,lidUrl,view},'state')}catch{}};
+const load=async()=>{const d=await db;return d?new Promise(r=>{const q=d.transaction('s').objectStore('s').get('state');q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}):null};
+const picOf=(e,c=mk('canvas'))=>{c.width=c.height=S;c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(e.px),S,S),0,0);return c};
+const areaOf=e=>{let n=0;for(let i=3;i<e.px.length;i+=4)n+=e.px[i]>127;return n};
+const sendLib=()=>worker.postMessage({type:'lib',items:items.map(e=>({n:e.n,px:e.px}))});
+const snap=()=>{undoState={items:items.map(e=>({...e})),pos:structuredClone(pos),solved,lidUrl,view};$('undo').hidden=false};
+// ---- the picture and its number labels
+function size(w,h){W=w;H=h;const st=$('stage'),room=$('scroll').clientWidth;let cw=Math.min(room,innerHeight*.8*w/h);if(zoom)cw=Math.max(cw*2.2,room);st.style.width=cw+'px';st.style.height=cw*h/w+'px';draw()}
+function draw(){const c=$('over'),b=$('stage').getBoundingClientRect(),k=devicePixelRatio||1,g=c.getContext('2d');c.width=b.width*k;c.height=b.height*k;paint(g,c.width,c.height,k)}
+function paint(g,w,h,k){
+  for(const [i,m] of marks.entries()){const x=m.x*w,y=m.y*h,r=(m.r||.017)*w,hit=m.hit,on=hit?hit.n===sel:i===selBlob,mate=held!=null&&hit&&mates.find(q=>q.n===hit.n),t=mate?hit.n+(mate.w?' '+mate.w:''):m.touching&&!hit?'split':hit?hit.n+(hit.sure?'':'?'):'?';g.globalAlpha=held==null||mate||on?1:.3;
+    const f=Math.max(11*k,Math.min(r*.72,30*k))*(on||mate?1.35:1);g.font=`600 ${f}px Fredoka,sans-serif`;g.textAlign='center';g.textBaseline='middle';const tw=Math.max(g.measureText(t).width+f*.5,f*1.25);
+    if(mate){g.fillStyle='#39e67a66';g.strokeStyle='#39e67a';g.lineWidth=5*k;g.beginPath();g.arc(x,y,r*1.7,0,7);g.fill();g.stroke()}
+    if(on){g.strokeStyle='#dcea6e';g.lineWidth=4*k;g.beginPath();g.arc(x,y,r*1.6,0,7);g.stroke()}
+    g.fillStyle=mate?'#39e67a':on?'#dcea6e':!hit?'#d9d2d3':hit.sure?'#fff':'#ffd84d';g.strokeStyle='#2b0d14';g.lineWidth=1.5*k;g.beginPath();g.roundRect(x-tw/2,y-f*.62,tw,f*1.24,f*.6);g.fill();g.stroke();g.fillStyle='#2b0d14';g.fillText(t,x,y+f*.06)}
+  g.globalAlpha=1;
+}
+function showImage(im,w,h){const c=$('pic');c.width=w;c.height=h;c.getContext('2d').drawImage(im,0,0,w,h);src=c;$('vid').hidden=true;c.hidden=false;size(w,h)}
+function buttons(){const un=marks.filter(m=>!m.hit&&!m.touching).length,ph=mode==='photo'&&!busy;$('add').hidden=!ph||!un;$('add').textContent=`Give new numbers to ${un}`;$('fresh').hidden=!ph||!marks.length;$('orig').hidden=mode==='orig';$('teach').hidden=mode==='orig';$('live').textContent=stream?'Stop camera':'Start live camera';$('save').hidden=!dl||mode==='live'}
+let dl=null;
+const photo=new Image();
+function original(){stop();mode='orig';marks=start.map(e=>({x:e.x,y:e.y,r:.017,hit:{n:e.n,sure:true}}));showImage(photo,photo.naturalWidth,photo.naturalHeight);say('The 63 loose pieces, laid out as they were in the first photo.');buttons()}
+function scan(tap){const w0=mode==='live'?$('vid').videoWidth:src.width,h0=mode==='live'?$('vid').videoHeight:src.height;if(!w0)return;
+  const k=Math.min(1,(mode==='live'?1000:1300)/Math.max(w0,h0)),w=Math.round(w0*k),h=Math.round(h0*k);scan.c||=mk('canvas');scan.c.width=w;scan.c.height=h;const g=scan.c.getContext('2d',{willReadFrequently:true});g.drawImage(mode==='live'?$('vid'):src,0,0,w,h);const px=g.getImageData(0,0,w,h).data;busy=true;worker.postMessage({type:'scan',id:++job,w,h,px,tap,live:mode==='live'},[px.buffer]);if(mode!=='live')say('Looking for pieces…');buttons()}
+let wantTap=null,held=null,mates=[],lastHeld=null;
+// ---- live: the piece in your hand and the ones it may join
+function hold(n){held=n;mates=[];$('held').hidden=n==null;if(n!=null){$('ht').textContent=`Piece ${n}`;const p=solved&&solved.places.find(p=>p.n===n);
+  if(p){const C=solved.cols,c=p.cell%C,r=p.cell/C|0;for(const [x,y,w] of[[0,-1,'above'],[1,0,'right'],[0,1,'below'],[-1,0,'left']]){const X=c+x,Y=r+y,q=X>=0&&Y>=0&&X<C&&Y<solved.rows&&solved.places.find(q=>q.cell===Y*C+X);if(q)mates.push({n:q.n,w})}tellMates(true)}
+  else{$('hm').textContent='Comparing edges…';worker.postMessage({type:'mates',n})}}draw()}
+function tellMates(sure){$('hm').textContent=!mates.length?(sure?'Its neighbours are already joined or not numbered yet.':'No likely match found.'):sure?'From the lid picture, it goes next to '+mates.map(m=>`${m.n} (${m.w})`).join(', ')+'.':'May join '+mates.map(m=>m.n).join(', ')+', best guess first. Add the lid photo for surer matches.'}
+$('hx').onclick=()=>{worker.postMessage({type:'drop'});hold(null);close()};
+worker.onmessage=({data:m})=>{
+  if(m.type==='solved'){solved={cols:m.cols,rows:m.rows,places:m.places};view='solved';pos={};board();keep();say2(`${m.places.length} pieces placed.`);return}
+  if(m.type==='mates'){if(m.n===held&&!mates.length){mates=m.list.map((n,i)=>({n,w:i?'':'best'}));tellMates(false);draw()}return}
+  if(m.id!==job)return;busy=false;
+  if(m.type==='oops'){say('Something went wrong reading that picture. Try another.');buttons();return}
+  marks=m.blobs;selBlob=-1;if(mode==='live'&&m.held!==lastHeld){lastHeld=m.held;hold(m.held)}draw();buttons();
+  const k=marks.filter(b=>b.hit).length,t=marks.filter(b=>b.touching&&!b.hit).length,miss=sel&&!marks.some(b=>b.hit&&b.hit.n===sel);
+  say(!marks.length?'No pieces found. Press “Tap the bare table”, then tap an empty spot.':`${marks.length} pieces found, ${k} recognised${t?`, ${t} clumps to split`:''}.${miss?` Piece ${sel} isn’t in view.`:''}`);
+  if(mode==='live'&&stream){const tp=wantTap;wantTap=null;setTimeout(()=>mode==='live'&&stream&&scan(tp),40)}
+};
+worker.onerror=()=>{busy=false;say('The piece finder could not start in this browser. Try reloading the page.')};
+function stop(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;lastHeld=null;if(held!=null)hold(null);$('vid').srcObject=null;job++;busy=false}
+$('live').onclick=async()=>{
+  if(stream){const v=$('vid'),c=mk('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);stop();mode='photo';showImage(c,c.width,c.height);scan();return}
+  say('Asking for the camera…');
+  try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});stop();stream=s;mode='live';worker.postMessage({type:'forget'});marks=[];const v=$('vid');v.srcObject=s;await v.play();v.hidden=false;$('pic').hidden=true;size(v.videoWidth,v.videoHeight);v.onresize=()=>v.videoWidth&&size(v.videoWidth,v.videoHeight);scan()}
+  catch(e){if(stream)original();say(e.name==='NotFoundError'?'No camera found on this device. Use a photo instead.':'The camera isn’t available here. Allow the camera for this site in your browser settings, then press Start again. Taking a photo works everywhere.')}
+};
+const readImg=f=>new Promise((ok,no)=>{const u=URL.createObjectURL(f),i=new Image();i.onload=()=>{ok(i);setTimeout(()=>URL.revokeObjectURL(u),2000)};i.onerror=no;i.src=u});
+$('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const i=await readImg(f);stop();mode='photo';marks=[];worker.postMessage({type:'forget'});const k=Math.min(1,3000/Math.max(i.naturalWidth,i.naturalHeight));showImage(i,Math.round(i.naturalWidth*k),Math.round(i.naturalHeight*k));scan()}catch{say('That file isn’t a picture this browser can open.')}};
+$('orig').onclick=original;
+$('zoom').onclick=()=>{zoom=!zoom;$('zoom').setAttribute('aria-pressed',zoom);size(W,H)};
+const setTeach=v=>{teach=v;$('teach').setAttribute('aria-pressed',v)};
+$('teach').onclick=()=>{setTeach(!teach);if(teach)say('Tap a spot of bare table. Do it again on lighter or darker spots if some pieces are missed.')};
+$('over').onclick=e=>{const b=$('over').getBoundingClientRect(),x=(e.clientX-b.left)/b.width,y=(e.clientY-b.top)/b.height;
+  if(teach){setTeach(false);if(mode==='live')wantTap=[x,y];else scan([x,y]);return}
+  let q=-1,d=Math.max(26/b.width,.02);marks.forEach((m,i)=>{const t=Math.hypot(m.x-x,(m.y-y)*b.height/b.width);if(t<d){d=t;q=i}});if(q<0)return close();selBlob=q;const n=marks[q].hit?marks[q].hit.n:null;if(mode==='live'&&n!=null)hold(n);pick(n)};
+$('find').oninput=()=>{const n=+$('find').value;if(items.some(e=>e.n===n))pick(n);else if(n)say(`There is no piece ${n}.`)};
+// cut a found piece out of the current photo
+function cut(m){const [x,y,w,h]=m.box,k=src.width/scan.c.width,z=mk('canvas');z.width=w;z.height=h;const d=new ImageData(w,h);for(let i=0;i<w*h;i++)d.data[i*4+3]=m.mask[i];z.getContext('2d').putImageData(d,0,0);
+  const c=mk('canvas');c.width=c.height=S;const g=c.getContext('2d',{willReadFrequently:true}),s=(S-6)/Math.max(w,h),X=(S-w*s)/2,Y=(S-h*s)/2;g.drawImage(z,X,Y,w*s,h*s);g.globalCompositeOperation='source-in';g.drawImage(src,x*k,y*k,w*k,h*k,X,Y,w*s,h*s);return g.getImageData(0,0,S,S).data}
+const changed=t=>{sendLib();board();list();keep();draw();buttons();say(t)};
+$('add').onclick=()=>{snap();let n=Math.max(0,...items.map(e=>e.n)),a=n+1;for(const m of marks)if(!m.hit&&!m.touching){items.push({n:++n,px:cut(m)});m.hit={n,sure:true}}solved=null;view='sorted';changed(`New pieces are numbered ${a} to ${n}.`)};
+$('fresh').onclick=()=>{snap();const o=marks.filter(m=>!m.touching).sort((a,b)=>Math.round(a.y*8)-Math.round(b.y*8)||a.x-b.x);items=o.map((m,i)=>({n:i+1,px:cut(m)}));o.forEach((m,i)=>m.hit={n:i+1,sure:true});marks.forEach(m=>{if(m.touching)m.hit=null});pos={};solved=null;view='sorted';close();changed(`Numbered 1 to ${items.length} from this photo. The old numbers are gone; Undo brings them back.`)};
+$('first').onclick=()=>{snap();items=start.map(e=>({...e}));pos={};solved=null;view='sorted';close();original();changed('Back to the original 63 numbers.')};
+$('undo').onclick=()=>{({items,pos,solved,lidUrl,view}=undoState);undoState=null;$('undo').hidden=true;close();sendLib();board();list();keep();if(mode==='photo')scan();else say('Undone.')};
+$('save').onclick=async()=>{const c=mk('canvas');c.width=src.width;c.height=src.height;const g=c.getContext('2d');g.drawImage(src,0,0);paint(g,c.width,c.height,c.width/1100);c.toBlob(async b=>{try{await dl.save({filename:'numbered-pieces.jpg',data:b});say('Saved.')}catch{say('The picture wasn’t saved.')}},'image/jpeg',.9)};
+// ---- card for the chosen piece
+function pick(n){sel=n;const e=items.find(e=>e.n===n),c=$('card');c.hidden=false;const m=marks.find(m=>m.hit&&m.hit.n===n)||marks[selBlob];
+  if(e)picOf(e,$('cimg'));else if(m&&m.box)picOf({px:cut(m)},$('cimg'));else $('cimg').width=S;
+  $('cn').textContent=n?`Piece ${n}`:'Not recognised';const p=solved&&solved.places.find(p=>p.n===n);let w='';
+  if(p){w=`Goes in row ${(p.cell/solved.cols|0)+1}, column ${p.cell%solved.cols+1}${p.sure?'.':' (best guess).'}`;if(m&&m.hit&&m.hit.turn!=null&&mode!=='orig'){let t=Math.round((m.hit.turn+p.turn)%360);w+=t<8||t>352?' Already the right way up.':t>180?` Turn it ${360-t}° left.`:` Turn it ${t}° right.`}}
+  else if(e&&e.part)w='Partly hidden in the original photo. Correct it from a new photo to teach its full shape.';else if(!n)w=m&&m.touching?'This looks like several pieces touching. Split them up.':'Type its number to teach it.';else w=m?'Circled in the picture.':'Not in this picture.';
+  $('cw').textContent=w;$('cnum').value=n||'';const fix=mode==='photo'&&selBlob>=0;for(const i of['cnum','cset'])$(i).hidden=!fix;$('cnum').previousElementSibling.hidden=!fix;$('rl').hidden=$('rr').hidden=!e;
+  draw();document.querySelectorAll('[data-n]').forEach(b=>b.classList.toggle('on',+b.dataset.n===n))}
+function close(){sel=null;selBlob=-1;$('card').hidden=true;$('find').value='';draw();document.querySelectorAll('.on').forEach(b=>b.classList.remove('on'))}
+$('cx').onclick=close;
+$('cset').onclick=()=>{const n=Math.round(+$('cnum').value),m=marks[selBlob];if(!m||!m.box||!(n>0&&n<1000))return;snap();const old=items.find(e=>e.n===n),px=cut(m);if(old){old.px=px;delete old.part}else items.push({n,px});marks.forEach(o=>{if(o!==m&&o.hit&&o.hit.n===n)o.hit=null});m.hit={n,sure:true};items.sort((a,b)=>a.n-b.n);changed(`Saved. That one is piece ${n}.`);pick(n)};
+const turn=d=>{const p=place(sel);p.r=(p.r+d+360)%360;pos[sel]=p;const b=document.querySelector(`.pc[data-n="${sel}"]`);if(b)b.firstChild.style.rotate=p.r+'deg';keep()};
+$('rl').onclick=()=>turn(-15);$('rr').onclick=()=>turn(15);
+// ---- the board
+let base={};const say2=t=>$('how').textContent=t+(view==='solved'?' Gaps are pieces already joined or not numbered yet. Drag a piece to move it.':'');
+const place=n=>pos[n]||(pos[n]={...base[n]});
+function board(){
+  const B=$('board');B.replaceChildren();base={};const sol=view==='solved'&&solved,add=(x,y,t)=>{const e=mk('div','t');e.style.left=x*100+'%';e.style.top=y*100+'%';e.textContent=t;B.append(e)};let unit;
+  $('sorted').hidden=!solved;$('sorted').textContent=view==='solved'?'Show sorted by colour':'Show arranged on the lid';
+  if(sol){const {cols,rows}=solved;B.style.aspectRatio=board.ar||`${cols}/${rows}`;if(lidUrl){const i=mk('img','bg');i.alt='Lid picture';i.onload=()=>B.style.aspectRatio=board.ar=i.naturalWidth/i.naturalHeight;i.src=lidUrl;B.append(i)}
+    for(const p of solved.places)base[p.n]={x:(p.cell%cols+.5)/cols,y:((p.cell/cols|0)+.5)/rows,r:p.turn};let z=0;for(const e of items)if(!base[e.n])base[e.n]={x:.04+(z++%20)*.045,y:.96,r:0};unit=1/Math.sqrt(cols*rows);say2(`${solved.places.length} pieces placed on the lid picture.`)}
+  else{const has=items.some(e=>e.g);
+    if(has){B.style.aspectRatio='1000/800';const T={'Dark tree and lights':[.01,.01,4],'Red scarf and gifts':[.01,.47,4],'Warm glow':[.63,.01,4],'Green and brown blur':[.63,.52,4],'Cat and white fur':[.36,.52,3]};
+      const c=mk('img','cat');c.src='cat.png';c.alt='The joined cat face, upright';c.style.cssText='left:37%;top:5%;width:26%';B.append(c);add(.37,.01,'Already joined');
+      for(const [g,[x,y,k]] of Object.entries(T)){add(x,y,g);items.filter(e=>e.g===g).forEach((e,i)=>base[e.n]={x:x+.045+(i%k)*.088,y:y+.085+(i/k|0)*.108,r:0})}
+      items.filter(e=>!T[e.g]).forEach((e,i)=>base[e.n]={x:.4+(i%3)*.09,y:.93,r:0});unit=.054}
+    else{const k=Math.ceil(Math.sqrt(items.length*1.4))||1,r=Math.ceil(items.length/k)||1;B.style.aspectRatio=`${k}/${r}`;items.forEach((e,i)=>base[e.n]={x:(i%k+.5)/k,y:((i/k|0)+.5)/r,r:0});unit=.62/k}
+    $('how').textContent=has?'Sorted by which part of the picture each piece looks like it belongs to. Add a photo of the box lid and each piece is matched to its own spot, turned the right way.':'Add a photo of the box lid and each piece is matched to its own spot, turned the right way.'}
+  for(const e of items){const b=mk('button','pc'),p=pos[e.n]||base[e.n];b.dataset.n=e.n;b.setAttribute('aria-label','Piece '+e.n);const c=picOf(e),a=areaOf(e)||5000,s=sol?S/Math.sqrt(a)*unit*Math.sqrt(1):S/72*unit;
+    b.style.cssText=`left:${p.x*100}%;top:${p.y*100}%;width:${s*100}%;aspect-ratio:1`;if(sol)b.dataset.a=S/Math.sqrt(a);c.style.rotate=p.r+'deg';const n=mk('span','n');n.textContent=e.n;b.append(c,n);b.classList.toggle('on',e.n===sel);B.append(b)}
+  if(sol){const fit=()=>{const u=Math.sqrt(B.clientWidth*B.clientHeight/(solved.cols*solved.rows));B.querySelectorAll('.pc').forEach(b=>b.style.width=b.dataset.a*u/B.clientWidth*100+'%')};fit();const i=B.querySelector('.bg');if(i)i.addEventListener('load',fit)}
+}
+let drag=null;
+$('board').onpointerdown=e=>{const b=e.target.closest('.pc');if(!b)return;b.setPointerCapture(e.pointerId);drag={b,n:+b.dataset.n,x:e.clientX,y:e.clientY,p:{...(pos[b.dataset.n]||base[b.dataset.n])},moved:false}};
+$('board').onpointermove=e=>{if(!drag)return;const r=$('board').getBoundingClientRect(),dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(!drag.moved&&Math.hypot(dx,dy)<5)return;if(!drag.moved)$('board').append(drag.b);drag.moved=true;const c=v=>Math.max(.02,Math.min(.98,v)),p={x:c(drag.p.x+dx/r.width),y:c(drag.p.y+dy/r.height),r:drag.p.r};pos[drag.n]=p;drag.b.style.left=p.x*100+'%';drag.b.style.top=p.y*100+'%'};
+$('board').onpointerup=$('board').onpointercancel=()=>{if(drag&&drag.moved)keep();drag=null};
+$('board').onclick=e=>{const b=e.target.closest('.pc');if(b){selBlob=-1;pick(+b.dataset.n)}};
+$('reset').onclick=()=>{snap();pos={};board();keep()};
+$('sorted').onclick=()=>{view=view==='solved'?'sorted':'solved';pos={};board();keep()};
+function list(){$('all').replaceChildren(...items.map(e=>{const b=mk('button',e.part?'part':'');b.dataset.n=e.n;b.setAttribute('aria-label','Piece '+e.n);const n=mk('span','n');n.textContent=e.n;b.append(picOf(e),n);b.onclick=()=>{selBlob=-1;pick(e.n)};return b}));const p=items.filter(e=>e.part).length;$('count').textContent=`${items.length} numbered pieces.${p?` The ${p} with a dashed outline were partly covered in the original photo, so they are harder to recognise.`:''}`}
+// ---- lid picture: drag corners, flatten, solve
+let lid=null,cs=[];
+$('lid').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const i=await readImg(f),k=Math.min(1,1400/Math.max(i.naturalWidth,i.naturalHeight));lid=$('lc');lid.width=i.naturalWidth*k;lid.height=i.naturalHeight*k;lid.getContext('2d').drawImage(i,0,0,lid.width,lid.height);cs=[[.03,.03],[.97,.03],[.97,.97],[.03,.97]];$('dlg').showModal();knobs();guess()}catch{$('how').textContent='That file isn’t a picture this browser can open.'}};
+const wh=()=>{const p=cs.map(([x,y])=>[x*lid.width,y*lid.height]),d=(a,b)=>Math.hypot(p[a][0]-p[b][0],p[a][1]-p[b][1]);return[(d(0,1)+d(2,3))/2,(d(1,2)+d(3,0))/2]};
+function guess(){const [w,h]=wh();let b=[10,10],s=9;for(const c of[[10,10],[12,8],[8,12],[14,7],[7,14]]){const v=Math.abs(Math.log(c[0]/c[1]/(w/h)));if(v<s){s=v;b=c}}$('cols').value=b[0];$('rows').value=b[1]}
+function knobs(){$('lidbox').querySelectorAll('i').forEach(e=>e.remove());cs.forEach((c,j)=>{const i=mk('i');const put=()=>{i.style.left=c[0]*100+'%';i.style.top=c[1]*100+'%'};put();i.onpointerdown=e=>i.setPointerCapture(e.pointerId);i.onpointermove=e=>{if(!i.hasPointerCapture(e.pointerId))return;const r=lid.getBoundingClientRect();c[0]=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));c[1]=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height));put()};i.onpointerup=guess;$('lidbox').append(i)})}
+$('no').onclick=()=>$('dlg').close();
+$('go').onclick=()=>{const cols=Math.round(+$('cols').value),rows=Math.round(+$('rows').value);if(!(cols>1&&rows>1&&cols<=60&&rows<=60))return;snap();
+  const [aw,ah]=wh(),k=900/Math.max(aw,ah),w=Math.round(aw*k),h=Math.round(ah*k),p=cs.map(([x,y])=>[x*(lid.width-1),y*(lid.height-1)]),[a,b,c,d]=p;
+  // unit square to quad projective map
+  const dx1=b[0]-c[0],dx2=d[0]-c[0],dy1=b[1]-c[1],dy2=d[1]-c[1],sx=a[0]-b[0]+c[0]-d[0],sy=a[1]-b[1]+c[1]-d[1],D=dx1*dy2-dx2*dy1,g=(sx*dy2-dx2*sy)/D,q=(dx1*sy-sx*dy1)/D;if(!isFinite(g+q))return;
+  const A=[b[0]-a[0]+g*b[0],d[0]-a[0]+q*d[0],a[0],b[1]-a[1]+g*b[1],d[1]-a[1]+q*d[1],a[1]],from=lid.getContext('2d').getImageData(0,0,lid.width,lid.height).data,o=new ImageData(w,h);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const u=x/w,v=y/h,z=g*u+q*v+1,X=Math.max(0,Math.min(lid.width-1,Math.round((A[0]*u+A[1]*v+A[2])/z))),Y=Math.max(0,Math.min(lid.height-1,Math.round((A[3]*u+A[4]*v+A[5])/z))),s=(Y*lid.width+X)*4,t=(y*w+x)*4;for(let j=0;j<4;j++)o.data[t+j]=from[s+j]}
+  const z=mk('canvas');z.width=w;z.height=h;z.getContext('2d').putImageData(o,0,0);lidUrl=z.toDataURL('image/jpeg',.85);board.ar=w/h;$('dlg').close();$('how').textContent='Matching pieces to the lid…';worker.postMessage({type:'solve',w,h,cols,rows,px:o.data})};
+// ---- start
+let fit=0;const ro=new ResizeObserver(()=>{const w=$('scroll').clientWidth;if(w!==fit){fit=w;size(W,H)}});ro.observe($('scroll'));
+const img=(i,u)=>new Promise((ok,no)=>{i.onload=ok;i.onerror=no;i.src=u});
+(async()=>{try{
+  const sh=new Image(),[meta]=await Promise.all([fetch('pieces.json').then(r=>r.json()),img(sh,'pieces.png'),img(photo,'start.jpg')]);const c=mk('canvas');c.width=sh.width;c.height=sh.height;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(sh,0,0);
+  start=meta.map((e,i)=>({n:e.n,g:e.g,x:e.x,y:e.y,...(e.part?{part:1}:{}),px:g.getImageData(i%9*S,(i/9|0)*S,S,S).data}));items=start.map(e=>({...e}));
+  const s=await load();if(s&&s.items&&s.items.length)({items,pos,solved,lidUrl,view}=s);
+  sendLib();original();board();list();document.fonts&&document.fonts.ready.then(draw);
+  dl={save:async({filename,data})=>{const a=mk('a');a.href=URL.createObjectURL(data);a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}};buttons()
+}catch(e){say('The pieces could not load. Reload the page to try again.')}})();
+}
+</script></body></html>
