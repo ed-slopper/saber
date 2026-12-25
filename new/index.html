@@ -174,7 +174,7 @@
 <script src="https://unpkg.com/three@0.149.0/build/three.min.js"></script>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-<script src="film.js?v=10"></script>
+<script src="film.js?v=11"></script>
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -370,13 +370,13 @@ const JOINT_R = {1:0.06, 2:0.095, 3:0.088, 4:0.058, 7:0.058, 5:0.043, 8:0.043, 1
 let gameTime = 0, lastSdt = MAX_SUB, stepCount = 0;
 let fighters = [], events = [], netEvents = [], over = null;
 let timeScale = 1;            // default: full speed (lower it in the menu for slow-mo vs the AI)
-const gameSpeed = () => role !== 'solo' || BOT.on ? 1 : timeScale;   // a match against a real player always runs at full speed
+const gameSpeed = () => role !== 'solo' ? 1 : timeScale;   // a match against a real player always runs at full speed
 // when someone dies the whole game (blades too) drops into super slow-mo, then eases back. Host/solo only:
 // the guest sees it through the snapshots.
 const HITSTOP = {until:0};
 const DEATH_SLOW = {at:0}, DS_HOLD = 2.0, DS_EASE = 1.0, DS_F = 0.1;   // fits inside the 3 s between rounds
 function deathSlow(){
-  if (!DEATH_SLOW.at) return performance.now() < HITSTOP.until && role === 'solo' && !BOT.on ? 0.12 : 1;
+  if (!DEATH_SLOW.at) return performance.now() < HITSTOP.until && role === 'solo' ? 0.12 : 1;
   const d = (performance.now() - DEATH_SLOW.at)/1000;
   if (d < DS_HOLD) return DS_F;
   if (d < DS_HOLD + DS_EASE) return DS_F + (1 - DS_F)*(d - DS_HOLD)/DS_EASE;
@@ -422,7 +422,6 @@ const DUMMY_COLORS = ['#3dff7a','#b05cff','#ffd23a','#ff7a2a','#2affea','#ff4fd8
 
 function resetRound(){
   gameTime = 0; over = null; events = []; netEvents = []; DEATH_SLOW.at = 0; READY.on = false;
-  if (MATCH.ph === 'done' && BOT.on && role === 'solo'){ BOT.on = false; pushMsg(`${BOT.name} left. Finding you a new opponent…`); }   // a bot plays one match
   if (MATCH.ph === 'done') matchReset();          // after a match: practice rounds again until both are ready for a rematch
   if (gameMode === 'practice' && role === 'solo'){
     const start = V(0,0,2.3);
@@ -440,7 +439,7 @@ function resetRound(){
     if (!(gameMode === 'split' && role === 'solo')) gameMode = 'duel';
     // names: split screen = the two typed-in names; online = yours and theirs; vs AI = yours and "AI"
     const n0 = role === 'guest' ? (remoteName || 'Host') : nameOf(1);
-    const n1 = gameMode === 'split' ? nameOf(2) : role === 'host' ? (remoteName || 'Opponent') : role === 'guest' ? nameOf(1) : BOT.on ? BOT.name : 'AI';
+    const n1 = gameMode === 'split' ? nameOf(2) : role === 'host' ? (remoteName || 'Opponent') : role === 'guest' ? nameOf(1) : 'AI';
     const c0 = (role === 'guest' ? '' : colOf(1)) || '#3aa0ff';
     const c1 = (gameMode === 'split' ? colOf(2) : role === 'host' ? remoteCol : role === 'guest' ? colOf(1) : '') || (c0 === '#ff3a3a' ? '#3aa0ff' : '#ff3a3a');
     fighters = [makeFighter(0, V(0,0,2.2), n0, c0, 1), makeFighter(1, V(0,0,-2.2), n1, c1, 0)];
@@ -1438,6 +1437,8 @@ function initPeer(){
   peer.on('disconnected', () => { try { peer.reconnect(); } catch(_){} });
 }
 // =====================================================================================
+// The family version (tools/family.js) sets window.FAMILY: no public lobby, no player count, no blood.
+const FAMILY = window.FAMILY || null;
 // Public lobby: everyone is paired up with other real players automatically, with no server of
 // our own. A few well-known meeting ids live on the PeerJS broker: if someone is waiting on one,
 // you knock and they hand you their game code; if it's empty, you wait there yourself.
@@ -1450,7 +1451,6 @@ let lobbyMatch = false;
 const LB_SKIP = new Map();
 const skipped = id => { const t = LB_SKIP.get(id); if (t && t > performance.now()) return true; LB_SKIP.delete(id); return false; };
 function lobbySkip(){
-  if (BOT.on){ botStop('Skipped. Finding you a new opponent…'); return; }
   if (!lobbyMatch || !conn) return;
   LB_SKIP.set(conn.peer, performance.now() + 10*60*1000);
   LB.handing = 0; LB.retryAt = 0;
@@ -1458,7 +1458,7 @@ function lobbySkip(){
 }
 // you have to be calibrated (swing range + walking) before you're put in the public lobby
 const calibrated = () => !!(armCal && pcFinger);
-function lobbyWanted(){ return peerReady && role === 'solo' && gameMode !== 'split' && !(conn && conn.open) && !CR.active && !pendingJoin && !BOT.on; }
+function lobbyWanted(){ return !FAMILY && peerReady && role === 'solo' && gameMode !== 'split' && !(conn && conn.open) && !CR.active && !pendingJoin; }
 // ranked: how far apart two Elos may be to get paired. Starts tight and widens the longer you've been looking.
 const lobbyWindow = () => Math.min(2000, 150 + 25*(LB.since ? (performance.now() - LB.since)/1000 : 0));
 function lobbyRelease(){ if (LB.peer){ const p = LB.peer; LB.peer = null; try { p.destroy(); } catch(_){} } if (LB.probe){ try { LB.probe.close(); } catch(_){} LB.probe = null; } }
@@ -1500,8 +1500,6 @@ function lobbyClaim(k){
 function lobbyTick(){
   const now = performance.now();
   if (!lobbyWanted()) LB.since = 0; else if (!LB.since) LB.since = now;
-  // nobody real at your level for a while: a ranked bot
-  if (lobbyWanted() && gameMode === 'duel' && LB.state !== 'joining' && now > LB.handing && LB.since && now - LB.since > BOT.wait && withSlot(1, usingPhone)){ botStart(); return; }
   if (!lobbyWanted()){
     if (LB.state !== 'idle' && LB.state !== 'joining'){ lobbyRelease(); LB.state = 'idle'; }
     if (LB.state === 'joining' && (role === 'guest' || now - LB.t > 12000)) LB.state = 'idle';
@@ -1548,6 +1546,7 @@ function hubJoin(){
 }
 function hubDropLink(){ const c = HUB.link; HUB.link = null; try { c && c.close(); } catch(_){} HUB.tryAt = performance.now() + Math.random()*1500; }
 function hubTick(){
+  if (FAMILY) return;
   const now = performance.now();
   if (HUB.peer){
     for (const c of HUB.conns) if (!c.open) HUB.conns.delete(c);
@@ -1566,11 +1565,11 @@ setInterval(hubTick, 2000);
 let onlineBadge = null;
 const AVATAR_SVG = s => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" style="vertical-align:-${Math.round(s*0.22)}px"><circle cx="12" cy="12" r="11.5" fill="#123d24" stroke="#3dff7a" stroke-width="1.2"/><circle cx="12" cy="9.2" r="4.3" fill="#3dff7a"/><path d="M4.6 20.2 C5.6 15.4 8.4 13.9 12 13.9 C15.6 13.9 18.4 15.4 19.4 20.2 A11 11 0 0 1 4.6 20.2 Z" fill="#3dff7a"/></svg>`;
 function onlineBadgeTick(){
-  if (!peerReady) return;
+  if (!peerReady || FAMILY) return;
   if (!onlineBadge){ onlineBadge = document.createElement('div'); onlineBadge.id = 'onlineBadge'; document.body.appendChild(onlineBadge); }
   const now = performance.now(), known = !!HUB.peer || (HUB.last > 0 && now - HUB.last < 10000);
   const waiting = role === 'solo' && gameMode !== 'practice' && gameMode !== 'split' && !CR.active && withSlot(1, usingPhone) && lobbyWanted();
-  const n = known ? HUB.count + botCrowd() + (BOT.on ? 1 : 0) : 0, key = (known ? n : '-') + (waiting ? 'W' : 'C') + (myRating ? myRating.r : '');
+  const n = known ? HUB.count : 0, key = (known ? n : '-') + (waiting ? 'W' : 'C') + (myRating ? myRating.r : '');
   if (onlineBadge.dataset.k === key) return;
   onlineBadge.dataset.k = key;
   onlineBadge.style.cssText = 'position:fixed;z-index:7;pointer-events:none;font-family:system-ui;font-weight:700;color:#3dff7a;text-shadow:0 1px 3px #000;white-space:nowrap;' +
@@ -1592,22 +1591,7 @@ const lobbyText = () => ({probing:'looking for a real player…', claiming:'look
 // =====================================================================================
 let myRating = null, oppRating = null;
 const myR = () => myRating ? myRating.r : 1000;
-// Ranked bots: if nobody real turns up soon, you get matched with a named bot whose Elo sits near yours;
-// the AI's skill follows its Elo. (The build label bottom-left ends in "ai" while you're playing one.)
-const BOT_NAMES = ['Kestrel', 'vexa_09', 'NoodleArm', 'Rook', 'saberkid22', 'Juno', 'Winnow', 'ghostline', 'TalonX', 'Orin', 'lumen', 'basil_fan', 'Cobalt_Kat', 'Zeph', 'Nyx88', 'Ashkii', 'redshift', 'Pallas', 'DuelMaster3000', 'Quill', 'Sora_v', 'HiltHunter', 'Marrow', 'Ixtli', 'novaa', 'Brakk', 'Tessaly', 'kai.r', 'Voss', 'Ember'];
-const BOT = {on:false, name:'', r:1000, skill:0.5, wait:18000 + Math.random()*12000, crowd:3 + Math.floor(Math.random()*6), crowdT:0, last:''};
-const botSkill = r => clamp(0.5 + (r - 1100)/600, 0.02, 1);     // 800 = clumsy, 1100 = the old default AI, 1400+ = fastest reflexes
-function botStart(){
-  const r = Math.round(clamp(myR() + (Math.random()*2 - 1)*90, 300, 3000));
-  let name; do { name = BOT_NAMES[Math.floor(Math.random()*BOT_NAMES.length)]; } while (name === BOT.last);
-  Object.assign(BOT, {on:true, name, r, skill:botSkill(r), last:name, wait:18000 + Math.random()*12000});
-  lobbyRelease(); LB.state = 'idle'; matchReset(); resetRound();
-  pushMsg(`Matched with ${name} (Elo ${r}). Ranked best of 7: hold your saber up to start.`);
-}
-function botStop(msg){ if (!BOT.on) return; BOT.on = false; matchReset(); resetRound(); if (msg) pushMsg(msg); }
-// a few extra "players online" that come and go slowly
-function botCrowd(){ const now = performance.now(); if (now > BOT.crowdT){ BOT.crowdT = now + 30000 + Math.random()*60000; BOT.crowd = clamp(BOT.crowd + (Math.random() < 0.5 ? -1 : 1), 2, 12); } return BOT.crowd; }
-setInterval(() => { const wm = document.getElementById('wm'); if (!wm) return; const t = BUILD.split(' (')[0] + (BOT.on ? ' ai' : ''); if (wm.textContent !== t) wm.textContent = t; }, 500);
+setInterval(() => { const wm = document.getElementById('wm'); if (!wm) return; const t = BUILD.split(' (')[0]; if (wm.textContent !== t) wm.textContent = t; }, 500);
 const MATCH = {ph:'warmup', ready:[false, false], wins:[0, 0]};
 const WIN_ROUNDS = 4;
 // Round start: everyone holds their saber straight up like the ghost saber (the Recenter pose) for half a second.
@@ -1645,7 +1629,7 @@ function readyStep(ctrls, dt, sabScale){
   }
 }
 function matchReset(){ MATCH.ph = 'warmup'; MATCH.ready = [false, false]; MATCH.wins = [0, 0]; }
-const matchOn = () => role === 'host' || (role === 'solo' && (gameMode === 'split' || (gameMode === 'duel' && BOT.on)));
+const matchOn = () => role === 'host' || (role === 'solo' && gameMode === 'split');
 function toggleReady(who){
   if (!matchOn() || MATCH.ph !== 'warmup') return;
   MATCH.ready[who] = !MATCH.ready[who];
@@ -1683,7 +1667,7 @@ function peerLeft(msg){
   if (VOICE.inCall){ try { VOICE.inCall.close(); } catch(_){} VOICE.inCall = null; VOICE.el.srcObject = null; }
   const c = conn; conn = null; remoteName = ''; oppRating = null; try { c && c.close(); } catch(_){}
   role = 'solo'; lobbyMatch = false; matchReset(); goreClear(); latestSnap = null; resetRound();
-  pushMsg(msg || 'The other player left. Back to the AI while we find someone new.');
+  pushMsg(msg || (FAMILY ? 'The other player left. Back to the AI.' : 'The other player left. Back to the AI while we find someone new.'));
 }
 setInterval(() => {
   if (!conn || role === 'solo') return;
@@ -2183,7 +2167,7 @@ function drawCape(cape){
 }
 const bootMat = new THREE.MeshStandardMaterial({color:0x1b1715, roughness:0.6});
 const charMat = new THREE.MeshStandardMaterial({color:0x160a06, roughness:1});
-const fleshMat = new THREE.MeshStandardMaterial({color:0x8a1212, roughness:0.45, emissive:0x2a0200});
+const fleshMat = new THREE.MeshStandardMaterial({color:FAMILY ? 0x15120f : 0x8a1212, roughness:0.45, emissive:FAMILY ? 0 : 0x2a0200});
 const boneMat = new THREE.MeshStandardMaterial({color:0xe6dccb, roughness:0.7});
 const holeMat = new THREE.MeshBasicMaterial({color:0x030000});
 const emberMat = new THREE.MeshBasicMaterial({color:0xff6a1a, transparent:true, opacity:0.95, blending:THREE.AdditiveBlending, depthWrite:false});
@@ -2289,8 +2273,9 @@ function addStain(x, z, r){
   stainMesh.setMatrixAt(stainNext, stainObj.matrix); stainMesh.instanceMatrix.needsUpdate = true;
   stainNext = (stainNext + 1) % STAINMAX; stainCount = Math.min(STAINMAX, stainCount + 1); stainMesh.count = stainCount;
 }
-function drip(x, y, z){ if (drops.length < BLOODMAX) drops.push({x, y, z, vx:(Math.random()-0.5)*0.15, vy:-0.2, vz:(Math.random()-0.5)*0.15, big:Math.random() < 0.3}); }
+function drip(x, y, z){ if (!FAMILY && drops.length < BLOODMAX) drops.push({x, y, z, vx:(Math.random()-0.5)*0.15, vy:-0.2, vz:(Math.random()-0.5)*0.15, big:Math.random() < 0.3}); }
 function spawnGore(e){
+  if (FAMILY) return;
   const [x, y, z] = e.p, [dx, dy, dz] = e.d;
   for (let i = 0; i < e.n; i++){
     if (drops.length >= BLOODMAX) drops.shift();
@@ -2408,7 +2393,7 @@ function handleEvent(e){
     const slot = e.f === myIdx() ? 1 : (S_MODE_SPLIT() && e.f === 1) ? 2 : 0;
     if (slot) withSlot(slot, () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'stat', s:e.s, p:e.p}); });
     // a ranked match result: your phone works out your new Elo
-    const opp = role === 'solo' ? (BOT.on ? BOT.r : null) : (oppRating ? oppRating.r : 1000);
+    const opp = role === 'solo' ? null : (oppRating ? oppRating.r : 1000);
     if (slot === 1 && (e.s === 'mw' || e.s === 'ml') && opp !== null) withSlot(1, () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'eloRes', w:e.s === 'mw' ? 1 : 0, opp}); });
   }
   else if (e.k === 'pr'){
@@ -2996,12 +2981,9 @@ function hudBody(c, S, me, Wd, Hd, part){
   if (S.online){
     c.font = 'bold 15px Jost, system-ui'; c.fillStyle = '#5dff9b';
     fitText(c, `Ranked: ${remoteName || 'Opponent'} (${oppRating ? oppRating.r : '?'}) vs you (${Math.round(myR())}) · you are ${me === 0 ? 'BLUE' : 'RED'}`, Wd/2, 44, Wd);
-  } else if (BOT.on && role === 'solo' && S.mode === 'duel'){
-    c.font = 'bold 15px Jost, system-ui'; c.fillStyle = '#5dff9b';
-    fitText(c, `Ranked: ${BOT.name} (${BOT.r}) vs you (${Math.round(myR())}) · you are BLUE`, Wd/2, 44, Wd);
   } else if (role === 'solo' && S.mode !== 'practice' && S.mode !== 'split' && !CR.active && usingPhone()){
     c.font = '15px Jost, system-ui'; c.fillStyle = '#9fb2cc';
-    fitText(c, LB.state === 'joining' ? 'Found a real player, joining…' : 'Waiting for a real player · playing the AI meanwhile', Wd/2, 44, Wd);
+    fitText(c, LB.state === 'joining' ? 'Found a real player, joining…' : FAMILY ? 'Playing the AI · to play someone, open the menu and choose Invite a friend' : 'Waiting for a real player · playing the AI meanwhile', Wd/2, 44, Wd);
   }
   if (mt){
     if (mt.ph !== 'warmup'){
@@ -3206,7 +3188,7 @@ function frame(now){
     if (conn && conn.open) conn.send({t:'c', c:myC, mv, ml:myMicLvl()});
     S = latestSnap;
   } else {
-    AI.skill = BOT.on ? BOT.skill : +document.getElementById('aiSkill').value;
+    AI.skill = +document.getElementById('aiSkill').value;
     // players' sabers run in real time; enough substeps that a real-time swing still cuts cleanly
     const spd = gameSpeed()*deathSlow(), gdt = rdt * spd, n = Math.max(1, Math.ceil(Math.max(gdt, rdt)/MAX_SUB)), sdt = gdt/n;
     const humanSab = 1/gameSpeed(), sabScale = role === 'host' || gameMode === 'split' ? [humanSab, humanSab] : [humanSab, gameMode === 'duel' ? aiArm(AI.skill) : 1];
@@ -3221,7 +3203,7 @@ function frame(now){
       step(sdt, [myC, c1], [mv, m1], sabScale);
     }
     if (over && !over.seen){ over.seen = 1;
-      if (role === 'solo' && gameMode === 'duel' && !BOT.on && !CR.active && aiAuto.checked && (usingPhone() || TOUCH.on) && fighters[0].alive !== fighters[1].alive) setAiSkill(+aiEl.value + (fighters[0].alive ? 0.05 : -0.05)); }
+      if (role === 'solo' && gameMode === 'duel' && !CR.active && aiAuto.checked && (usingPhone() || TOUCH.on) && fighters[0].alive !== fighters[1].alive) setAiSkill(+aiEl.value + (fighters[0].alive ? 0.05 : -0.05)); }
     const ev = events.splice(0);
     ev.forEach(handleEvent);
     S = makeSnap(ev);
@@ -3238,12 +3220,12 @@ function frame(now){
     if (!phoneConn || !phoneConn.open) return;
     const ph = CR.active && slot === 1 ? 'cal' : !S ? 'free' : S.over ? 'over' : S.rp ? 'ready' : (S.mode === 'duel' || S.mode === 'split') && !CR.active ? 'fight' : 'free';
     const wf = S && S.f[slot === 2 ? 1 : myIdx()], rc = ph === 'ready' && wf ? wf.rc || 0 : 0;
-    const sk = slot === 1 && ((lobbyMatch && conn && conn.open) || (BOT.on && role === 'solo')) ? 1 : 0;
+    const sk = slot === 1 && (lobbyMatch && conn && conn.open) ? 1 : 0;
     const st = JSON.stringify({show:false, ph, rc, sk});
     if (st !== phone.mstate){ phone.mstate = st; phoneConn.send({t:'mstate', ...JSON.parse(st)}); }
   });
   const ph = phoneConn ? (usingPhone() ? 'phone saber: active' + (phone.mv && (phone.mv.f || phone.mv.s || phone.cr) ? ` · walk ${phone.mv.f.toFixed(1)},${phone.mv.s.toFixed(1)} crouch ${(phone.cr||0).toFixed(1)}` : '') : 'phone saber: connected, no motion data') : 'phone saber: not connected';
-  const who = gameMode === 'split' && role === 'solo' ? `Split screen: ${nameOf(1)} (left) vs ${nameOf(2)} (right)` : role === 'guest' ? 'You are RED — vs a REAL PLAYER' : role === 'host' ? 'You are BLUE — vs a REAL PLAYER' : gameMode === 'practice' ? 'Practice room' : 'You are BLUE — vs AI (public lobby: ' + lobbyText() + ')';
+  const who = gameMode === 'split' && role === 'solo' ? `Split screen: ${nameOf(1)} (left) vs ${nameOf(2)} (right)` : role === 'guest' ? 'You are RED — vs a REAL PLAYER' : role === 'host' ? 'You are BLUE — vs a REAL PLAYER' : gameMode === 'practice' ? 'Practice room' : 'You are BLUE — vs AI' + (FAMILY ? '' : ' (public lobby: ' + lobbyText() + ')');
   stEl.textContent = `${who}\nnet: ${netStatus}\n${ph}` + (role !== 'solo' || VOICE.mic ? `\nvoice: ${voiceText()}` : '');
   requestAnimationFrame(frame);
 }
@@ -3257,6 +3239,7 @@ function closeModal(){ modal.hidden = true; const v = document.getElementById('t
 // the phone controls tutorial video (YouTube), shown the first time a phone connects and from the "Tutorial video" button
 const TUTORIAL_YT = 'HBUL9geqibU';
 function showTutorial(first){
+  if (FAMILY){ openModal(`<h3>${first ? 'Phone connected' : 'How to hold the phone'}</h3>${holdDiagram(lefty)}<p>Hold it like this, then swing it like a saber.</p>`); return; }
   // Browsers only allow sound once you've clicked or pressed a key on the page. If you have, it plays with sound;
   // if not, it starts muted and your first click or key anywhere on the page turns the sound on.
   const canSound = !!(navigator.userActivation ? navigator.userActivation.hasBeenActive : true);
@@ -3275,10 +3258,12 @@ function showTutorial(first){
     addEventListener('pointerdown', unmute, true); addEventListener('keydown', unmute, true);
   }
 }
-const baseUrl = () => location.href.split('#')[0];
+// the family version can be opened as an emailed file: its links and codes then point at its web page (FAMILY.url)
+const webUrl = () => FAMILY && FAMILY.url && location.protocol === 'file:' ? FAMILY.url : '';
+const baseUrl = () => webUrl() || location.href.split('#')[0];
 // phone links carry the PC's version, so a phone never opens an old copy from its cache
-const phoneBase = () => location.href.split(/[?#]/)[0] + '?v=' + BUILD.split(' ')[1];
-const isHttps = () => location.protocol === 'https:';
+const phoneBase = () => (webUrl() || location.href.split(/[?#]/)[0]) + '?v=' + BUILD.split(' ')[1];
+const isHttps = () => location.protocol === 'https:' || !!webUrl();
 function qrSvg(text){ if (typeof qrcode === 'undefined') return ''; const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag(4, 2); }
 function leaveOnline(){ if (conn){ const c = conn; conn = null; try { c.close(); } catch(_){} } role = 'solo'; }
 // your name: saved here, shown over your fighter, sent to an online opponent
@@ -3329,7 +3314,7 @@ document.getElementById('bHost').onclick = () => {
   const link = baseUrl() + '#join=' + myCode;
   openModal(`<h3>Invite a friend</h3>
     <p>Send them this link:</p><input readonly value="${link}" onclick="this.select()">
-    ${location.protocol === 'file:' ? '<p class="warn">This page is a local file, so the link only works on your PC. Open the game from its web page to invite a friend.</p>' : ''}
+    ${location.protocol === 'file:' && !webUrl() ? '<p class="warn">This page is a local file, so the link only works on your PC. Open the game from its web page to invite a friend.</p>' : ''}
     <p style="font-size:12px;opacity:.7">You keep fighting the AI until they connect.</p>`);
 };
 document.getElementById('bJoin').onclick = () => {
@@ -3940,7 +3925,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-24a (a phone can be the screen for other phones)';
+const BUILD = 'build 2026-12-24b (no more made-up online players)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -4882,11 +4867,12 @@ if (hash.get('import')){
 }
 if (matchMedia('(pointer:coarse)').matches || /[?&]touch\b/.test(location.search)) document.head.insertAdjacentHTML('beforeend', '<style>#wm,#pbuild{display:none!important}</style>');
 document.querySelectorAll('.ver').forEach(e => e.textContent = BUILD.split(' (')[0]);
+if (FAMILY){ document.getElementById('bAI').textContent = 'Play the AI'; document.getElementById('bTut').textContent = 'How to hold the phone'; }
 const isTouch = /[?&]touch\b/.test(location.search) || (matchMedia('(pointer:coarse)').matches && !matchMedia('(pointer:fine)').matches);
 const startPhone = (code, p) => { try { localStorage.setItem('saber.lastpc', JSON.stringify({c:code, p:p || ''})); } catch(_){} phoneMain(code); };
 function startGame(){
   film = FILM.create(renderer, scene, camera);
-  { const d = document.createElement('script'); d.src = 'duelists.js?v=5'; d.onerror = () => console.warn('duelists.js failed to load, keeping the simple figures'); document.head.appendChild(d); }
+  if (!window.DUELISTS){ const d = document.createElement('script'); d.src = 'duelists.js?v=5'; d.onerror = () => console.warn('duelists.js failed to load, keeping the simple figures'); document.head.appendChild(d); }
   resize(); resetRound(); initPeer();
   if (hash.get('join')) joinGame(hash.get('join'));
   requestAnimationFrame(frame);

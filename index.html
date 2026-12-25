@@ -273,7 +273,7 @@ const JOINT_R = {1:0.06, 2:0.095, 3:0.088, 4:0.058, 7:0.058, 5:0.043, 8:0.043, 1
 let gameTime = 0, lastSdt = MAX_SUB, stepCount = 0;
 let fighters = [], events = [], netEvents = [], over = null;
 let timeScale = 1;            // default: full speed (lower it in the menu for slow-mo vs the AI)
-const gameSpeed = () => role !== 'solo' || BOT.on ? 1 : timeScale;   // a match against a real player always runs at full speed
+const gameSpeed = () => role !== 'solo' ? 1 : timeScale;   // a match against a real player always runs at full speed
 // when someone dies the whole game (blades too) drops into super slow-mo, then eases back. Host/solo only:
 // the guest sees it through the snapshots.
 const DEATH_SLOW = {at:0}, DS_HOLD = 2.0, DS_EASE = 1.0, DS_F = 0.1;   // fits inside the 3 s between rounds
@@ -324,7 +324,6 @@ const DUMMY_COLORS = ['#3dff7a','#b05cff','#ffd23a','#ff7a2a','#2affea','#ff4fd8
 
 function resetRound(){
   gameTime = 0; over = null; events = []; netEvents = []; DEATH_SLOW.at = 0; READY.on = false;
-  if (MATCH.ph === 'done' && BOT.on && role === 'solo'){ BOT.on = false; pushMsg(`${BOT.name} left. Finding you a new opponent…`); }   // a bot plays one match
   if (MATCH.ph === 'done') matchReset();          // after a match: practice rounds again until both are ready for a rematch
   if (gameMode === 'practice' && role === 'solo'){
     const start = V(0,0,2.3);
@@ -342,7 +341,7 @@ function resetRound(){
     if (!(gameMode === 'split' && role === 'solo')) gameMode = 'duel';
     // names: split screen = the two typed-in names; online = yours and theirs; vs AI = yours and "AI"
     const n0 = role === 'guest' ? (remoteName || 'Host') : nameOf(1);
-    const n1 = gameMode === 'split' ? nameOf(2) : role === 'host' ? (remoteName || 'Opponent') : role === 'guest' ? nameOf(1) : BOT.on ? BOT.name : 'AI';
+    const n1 = gameMode === 'split' ? nameOf(2) : role === 'host' ? (remoteName || 'Opponent') : role === 'guest' ? nameOf(1) : 'AI';
     const c0 = (role === 'guest' ? '' : colOf(1)) || '#3aa0ff';
     const c1 = (gameMode === 'split' ? colOf(2) : role === 'host' ? remoteCol : role === 'guest' ? colOf(1) : '') || (c0 === '#ff3a3a' ? '#3aa0ff' : '#ff3a3a');
     fighters = [makeFighter(0, V(0,0,2.2), n0, c0, 1), makeFighter(1, V(0,0,-2.2), n1, c1, 0)];
@@ -1265,7 +1264,6 @@ let lobbyMatch = false;
 const LB_SKIP = new Map();
 const skipped = id => { const t = LB_SKIP.get(id); if (t && t > performance.now()) return true; LB_SKIP.delete(id); return false; };
 function lobbySkip(){
-  if (BOT.on){ botStop('Skipped. Finding you a new opponent…'); return; }
   if (!lobbyMatch || !conn) return;
   LB_SKIP.set(conn.peer, performance.now() + 10*60*1000);
   LB.handing = 0; LB.retryAt = 0;
@@ -1273,7 +1271,7 @@ function lobbySkip(){
 }
 // you have to be calibrated (swing range + walking) before you're put in the public lobby
 const calibrated = () => !!(armCal && pcFinger);
-function lobbyWanted(){ return peerReady && role === 'solo' && gameMode !== 'split' && !(conn && conn.open) && !CR.active && !pendingJoin && !BOT.on; }
+function lobbyWanted(){ return peerReady && role === 'solo' && gameMode !== 'split' && !(conn && conn.open) && !CR.active && !pendingJoin; }
 // ranked: how far apart two Elos may be to get paired. Starts tight and widens the longer you've been looking.
 const lobbyWindow = () => Math.min(2000, 150 + 25*(LB.since ? (performance.now() - LB.since)/1000 : 0));
 function lobbyRelease(){ if (LB.peer){ const p = LB.peer; LB.peer = null; try { p.destroy(); } catch(_){} } if (LB.probe){ try { LB.probe.close(); } catch(_){} LB.probe = null; } }
@@ -1315,8 +1313,6 @@ function lobbyClaim(k){
 function lobbyTick(){
   const now = performance.now();
   if (!lobbyWanted()) LB.since = 0; else if (!LB.since) LB.since = now;
-  // nobody real at your level for a while: a ranked bot
-  if (lobbyWanted() && gameMode === 'duel' && LB.state !== 'joining' && now > LB.handing && LB.since && now - LB.since > BOT.wait && withSlot(1, usingPhone)){ botStart(); return; }
   if (!lobbyWanted()){
     if (LB.state !== 'idle' && LB.state !== 'joining'){ lobbyRelease(); LB.state = 'idle'; }
     if (LB.state === 'joining' && (role === 'guest' || now - LB.t > 12000)) LB.state = 'idle';
@@ -1385,7 +1381,7 @@ function onlineBadgeTick(){
   if (!onlineBadge){ onlineBadge = document.createElement('div'); onlineBadge.id = 'onlineBadge'; document.body.appendChild(onlineBadge); }
   const now = performance.now(), known = !!HUB.peer || (HUB.last > 0 && now - HUB.last < 10000);
   const waiting = role === 'solo' && gameMode !== 'practice' && gameMode !== 'split' && !CR.active && withSlot(1, usingPhone) && lobbyWanted();
-  const n = known ? HUB.count + botCrowd() + (BOT.on ? 1 : 0) : 0, key = (known ? n : '-') + (waiting ? 'W' : 'C') + (myRating ? myRating.r : '');
+  const n = known ? HUB.count : 0, key = (known ? n : '-') + (waiting ? 'W' : 'C') + (myRating ? myRating.r : '');
   if (onlineBadge.dataset.k === key) return;
   onlineBadge.dataset.k = key;
   onlineBadge.style.cssText = 'position:fixed;z-index:7;pointer-events:none;font-family:system-ui;font-weight:700;color:#3dff7a;text-shadow:0 1px 3px #000;white-space:nowrap;' +
@@ -1407,22 +1403,7 @@ const lobbyText = () => ({probing:'looking for a real player…', claiming:'look
 // =====================================================================================
 let myRating = null, oppRating = null;
 const myR = () => myRating ? myRating.r : 1000;
-// Ranked bots: if nobody real turns up soon, you get matched with a named bot whose Elo sits near yours;
-// the AI's skill follows its Elo. (The build label bottom-left ends in "ai" while you're playing one.)
-const BOT_NAMES = ['Kestrel', 'vexa_09', 'DarthNoodle', 'Rook', 'saberkid22', 'Juno', 'MaceWinnow', 'ghostline', 'TalonX', 'Orin', 'lumen', 'Bastila_fan', 'Kyber_Kat', 'Zeph', 'Nyx88', 'Ashkii', 'redshift', 'Pallas', 'DuelMaster3000', 'Quill', 'Sora_v', 'HiltHunter', 'Marrow', 'Ixtli', 'novaa', 'Brakk', 'Tessaly', 'kai.r', 'Voss', 'Ember'];
-const BOT = {on:false, name:'', r:1000, skill:0.5, wait:18000 + Math.random()*12000, crowd:3 + Math.floor(Math.random()*6), crowdT:0, last:''};
-const botSkill = r => clamp(0.5 + (r - 1100)/600, 0.02, 1);     // 800 = clumsy, 1100 = the old default AI, 1400+ = fastest reflexes
-function botStart(){
-  const r = Math.round(clamp(myR() + (Math.random()*2 - 1)*90, 300, 3000));
-  let name; do { name = BOT_NAMES[Math.floor(Math.random()*BOT_NAMES.length)]; } while (name === BOT.last);
-  Object.assign(BOT, {on:true, name, r, skill:botSkill(r), last:name, wait:18000 + Math.random()*12000});
-  lobbyRelease(); LB.state = 'idle'; matchReset(); resetRound();
-  pushMsg(`Matched with ${name} (Elo ${r}). Ranked best of 7: hold your saber up to start.`);
-}
-function botStop(msg){ if (!BOT.on) return; BOT.on = false; matchReset(); resetRound(); if (msg) pushMsg(msg); }
-// a few extra "players online" that come and go slowly
-function botCrowd(){ const now = performance.now(); if (now > BOT.crowdT){ BOT.crowdT = now + 30000 + Math.random()*60000; BOT.crowd = clamp(BOT.crowd + (Math.random() < 0.5 ? -1 : 1), 2, 12); } return BOT.crowd; }
-setInterval(() => { const wm = document.getElementById('wm'); if (!wm) return; const t = BUILD.split(' (')[0] + (BOT.on ? ' ai' : ''); if (wm.textContent !== t) wm.textContent = t; }, 500);
+setInterval(() => { const wm = document.getElementById('wm'); if (!wm) return; const t = BUILD.split(' (')[0]; if (wm.textContent !== t) wm.textContent = t; }, 500);
 const MATCH = {ph:'warmup', ready:[false, false], wins:[0, 0]};
 const WIN_ROUNDS = 4;
 // Round start: everyone holds their saber straight up like the ghost saber (the Recenter pose) for half a second.
@@ -1459,7 +1440,7 @@ function readyStep(ctrls, dt, sabScale){
   }
 }
 function matchReset(){ MATCH.ph = 'warmup'; MATCH.ready = [false, false]; MATCH.wins = [0, 0]; }
-const matchOn = () => role === 'host' || (role === 'solo' && (gameMode === 'split' || (gameMode === 'duel' && BOT.on)));
+const matchOn = () => role === 'host' || (role === 'solo' && gameMode === 'split');
 function toggleReady(who){
   if (!matchOn() || MATCH.ph !== 'warmup') return;
   MATCH.ready[who] = !MATCH.ready[who];
@@ -2038,7 +2019,7 @@ function handleEvent(e){
     const slot = e.f === myIdx() ? 1 : (S_MODE_SPLIT() && e.f === 1) ? 2 : 0;
     if (slot) withSlot(slot, () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'stat', s:e.s, p:e.p}); });
     // a ranked match result: your phone works out your new Elo
-    const opp = role === 'solo' ? (BOT.on ? BOT.r : null) : (oppRating ? oppRating.r : 1000);
+    const opp = role === 'solo' ? null : (oppRating ? oppRating.r : 1000);
     if (slot === 1 && (e.s === 'mw' || e.s === 'ml') && opp !== null) withSlot(1, () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'eloRes', w:e.s === 'mw' ? 1 : 0, opp}); });
   }
   else if (e.k === 'rs'){ goreClear(); hlRoundEnd(); }
@@ -2583,9 +2564,6 @@ function hudBody(c, S, me, Wd, Hd, part){
   if (S.online){
     c.font = 'bold 15px system-ui'; c.fillStyle = '#5dff9b';
     c.fillText(`Ranked: ${remoteName || 'Opponent'} (${oppRating ? oppRating.r : '?'}) vs you (${Math.round(myR())}) · you are ${me === 0 ? 'BLUE' : 'RED'}`, Wd/2, 44);
-  } else if (BOT.on && role === 'solo' && S.mode === 'duel'){
-    c.font = 'bold 15px system-ui'; c.fillStyle = '#5dff9b';
-    c.fillText(`Ranked: ${BOT.name} (${BOT.r}) vs you (${Math.round(myR())}) · you are BLUE`, Wd/2, 44);
   } else if (role === 'solo' && S.mode !== 'practice' && S.mode !== 'split' && !CR.active && usingPhone()){
     c.font = '15px system-ui'; c.fillStyle = '#9fb2cc';
     c.fillText(LB.state === 'joining' ? 'Found a real player, joining…' : 'Waiting for a real player · playing the AI meanwhile', Wd/2, 44);
@@ -2789,7 +2767,7 @@ function frame(now){
     if (conn && conn.open) conn.send({t:'c', c:myC, mv, ml:myMicLvl()});
     S = latestSnap;
   } else {
-    AI.skill = BOT.on ? BOT.skill : +document.getElementById('aiSkill').value;
+    AI.skill = +document.getElementById('aiSkill').value;
     // players' sabers run in real time; enough substeps that a real-time swing still cuts cleanly
     const spd = gameSpeed()*deathSlow(), gdt = rdt * spd, n = Math.max(1, Math.ceil(Math.max(gdt, rdt)/MAX_SUB)), sdt = gdt/n;
     const humanSab = 1/gameSpeed(), sabScale = role === 'host' || gameMode === 'split' ? [humanSab, humanSab] : [humanSab];
@@ -2819,7 +2797,7 @@ function frame(now){
     if (!phoneConn || !phoneConn.open) return;
     const ph = CR.active && slot === 1 ? 'cal' : !S ? 'free' : S.over ? 'over' : S.rp ? 'ready' : (S.mode === 'duel' || S.mode === 'split') && !CR.active ? 'fight' : 'free';
     const wf = S && S.f[slot === 2 ? 1 : myIdx()], rc = ph === 'ready' && wf ? wf.rc || 0 : 0;
-    const sk = slot === 1 && ((lobbyMatch && conn && conn.open) || (BOT.on && role === 'solo')) ? 1 : 0;
+    const sk = slot === 1 && (lobbyMatch && conn && conn.open) ? 1 : 0;
     const st = JSON.stringify({show:false, ph, rc, sk});
     if (st !== phone.mstate){ phone.mstate = st; phoneConn.send({t:'mstate', ...JSON.parse(st)}); }
   });
@@ -3527,7 +3505,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-16p (PC keeps its code; phone goes back to the last PC)';
+const BUILD = 'build 2026-12-24q (no more made-up online players)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
