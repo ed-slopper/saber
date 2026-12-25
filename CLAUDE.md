@@ -19,7 +19,12 @@ Browser lightsaber-style duel. The PC (or TV) shows the game, the phone is the s
 - First-person view is 110 degrees, with a slider in the menu. A narrower "film" view was too hard to see with.
 - Look: Empire Strikes Back style lighting, but original characters, arena and names. No Star Wars characters or names.
 - Menus: full-bleed art, Italiana titles, Jost text, one white pill button, few words. The owner called an earlier busy design horrible.
+- No made-up online players: no named bots, no padded player count. The AI opponent stays and is labelled AI.
 - The owner prefers plain language, links and small pictures.
+
+## Family version
+- `node tools/family.js https://the-web-address/` packs the whole game into one file in `family/` (not in git): `index.html` goes on the web, `Saber Duel.html` is the same file for email.
+- Invite only, no blood, no tutorial video, and nothing in it may lead to this repo or the owner's accounts. Never write its web address in this repo.
 
 ## Testing
 - Real test: open the live page on the PC and scan the code with the phone. Phones only share motion data on https pages, so a page on localhost can't be tested with a phone.

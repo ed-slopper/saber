@@ -96,6 +96,7 @@ const SKIN_SURF = `
     float b1 = mix(.30, .15, torso), bone = smoothstep(b1 + .025, b1 - .01, R), mar = smoothstep(b1*.62, b1*.45, R);
     vec3 col = mix(meat, mix(vec3(.50, .40, .27)*(.75 + .4*g), vec3(.17, .025, .018), mar), bone);
     float ch = clamp(smoothstep(.80, 1.0, R + (g - .5)*.22) + smoothstep(.52, .78, n3(p*48. + 3.))*.75, 0., 1.); col = mix(col, vec3(.006, .005, .005), ch);
+    ${window.FAMILY ? 'col = vec3(.022, .019, .017)*(.6 + .8*fib);' : ''}
     diffuseColor.rgb = col; fMetal = 0.; fAO = 1.; fGlow = 0.; fRough = mix(.30, .9, ch); fBump = (sept*.0022 + fib*.0012)*(1. - bone) - mar*.003 + ch*g*.003;
     float cr = pow(1. - abs(n3(p*62. + uTime*.12) - .5)*2., 7.);
     fEm = HOT*(heat*(cr*2.6*(.15 + ch) + 3.*smoothstep(.93, 1.02, R)*(.3 + g)) + exp(-age*7.)*2.2*(.3 + .7*fib));
@@ -108,7 +109,7 @@ const SKIN_SURF = `
       float rr = abs(uWP[i].w), d = length(w - n*z)/rr; if (d > 3.4) continue; float e = d + (g - .5)*.9 + (g2 - .5)*.8, k = 1. - smoothstep(.75, 2.3, e); burn = max(burn, k);
       float core = 1. - smoothstep(.35, .85, d + (g - .5)*.35); if (uWP[i].w < 0.) core = (1. - smoothstep(.5, 1.5, e))*smoothstep(.80, .97, 1. - abs(n3(p*70.) - .5)*2.);      // a gash: ragged cracks, not a round hole
       hole = max(hole, core); wh = max(wh, exp(-uWN[i].w*.8)*(core*3. + .9*smoothstep(.35, 0., abs(k - .45))*step(.4, g))); }
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.008, .006, .006), burn*.95); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.12, .010, .008), hole*.8); fRough = mix(fRough, .55, burn); fMetal *= 1. - burn; fGlow *= 1. - burn; fBump -= hole*.010; fEm += HOT*wh;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.008, .006, .006), burn*.95); diffuseColor.rgb = mix(diffuseColor.rgb, ${window.FAMILY ? 'vec3(.01, .008, .007)' : 'vec3(.12, .010, .008)'}, hole*.8); fRough = mix(fRough, .55, burn); fMetal *= 1. - burn; fGlow *= 1. - burn; fBump -= hole*.010; fEm += HOT*wh;
   } }`.replace('NWOUND', NW);
 
 // ---- skinned duelists that can be cut anywhere ----

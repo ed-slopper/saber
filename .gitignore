@@ -13,3 +13,6 @@ marketing/src/o/
 marketing/src/earth.npz
 marketing/src/*.wav
 node_modules/
+
+# the family file and its web address stay out of the repo
+family/

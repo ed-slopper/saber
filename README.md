@@ -59,15 +59,12 @@ A phone can only sense turns and pushes, not its position. The game works out wh
 - **Start of a round:** hold the phone upright for half a second. If you don't, a countdown starts and readies you anyway.
 - **Match:** the first to win 4 rounds. A round where both die is replayed.
 - **Public lobby:** the game looks for a real player by itself. You fight the AI while you wait.
-- **Ranked bots:** if nobody close to your level turns up within about 18 to 30 seconds, you play a named bot. That match counts for your rating.
 - **Skip player:** leaves a lobby opponent. You won't be paired with that person again for 10 minutes.
 - **Invite a friend:** in the PC menu. Send them the link it shows.
 - **Local splitscreen:** two players on one PC, each with their own phone and QR code.
 - **Montage:** a match against a real player ends with a replay of the kills. Click or press Space to skip it.
 
 **Rating and stats:** you start at 1000 Elo. Your rating and stats are kept on your phone, with no account. **Your stats** on the connect screen can move your rating to another phone. Ratings are reported by each player's own phone, so a determined cheater could fake one.
-
-The players-online count includes a few bots.
 
 ## Fighting
 - **Speed cuts.** A fast swing takes off a limb or the head, or cuts a body in half. A slow one only burns, though holding the blade there melts its way through.
