@@ -318,8 +318,8 @@ function hudDraw(c, S, me, Wd, Hd, part){
   const big = (s, col, size, y) => { c.save(); c.textAlign = 'center'; c.font = `400 ${size}px Italiana, Georgia, serif`; c.shadowColor = '#000'; c.shadowBlur = 18; c.fillStyle = col; fitText(c, s, Wd/2, y, Wd); c.restore(); }, u = Math.min(Hd, Wd);
   const small = (s, y) => { c.save(); c.textAlign = 'center'; c.font = `400 ${part ? 18 : 22}px Jost, system-ui`; c.shadowColor = '#000'; c.shadowBlur = 8; c.fillStyle = '#f3f1ec'; fitText(c, s, Wd/2, y, Wd); c.restore(); };
   const lined = TOUCH.on || withSlot(slot, () => !!phone.g0), here = TOUCH.on || withSlot(slot, usingPhone);
-  // the sight
-  if (!TOUCH.on && f.al && f.sb.u > 0.5 && !S.over && !o.sh[me] && !o.j[me] && lined){ const k = 1/Math.tan(camera.fov*Math.PI/360), x = Wd/2 + f.sb.x*k/camera.aspect*Wd/2, y = Hd/2 - f.sb.y*k*Hd/2;
+  // the crosshair: only for lining up, before Steady. In the duel itself you aim by feel. (Not lined up yet: it marks the middle, to point at.)
+  if (!TOUCH.on && here && f.al && o.ph === 'ready' && !S.over && (f.sb.u > 0.5 || !lined)){ const k = lined ? 1/Math.tan(camera.fov*Math.PI/360) : 0, x = Wd/2 + f.sb.x*k/camera.aspect*Wd/2, y = Hd/2 - f.sb.y*k*Hd/2; hudDraw.sight = now;
     c.save(); c.strokeStyle = '#fff'; c.lineWidth = 2; c.shadowColor = '#000'; c.shadowBlur = 5; c.beginPath(); c.arc(x, y, 11, 0, 7); c.moveTo(x + 2, y); c.arc(x, y, 1.5, 0, 7); c.stroke(); c.restore(); }
   if (S.over || !here) return;
   if (o.j[me]) { big('Misfire', '#ff8a70', u*0.13, Hd*0.3); small('Your gun is jammed for this round', Hd*0.3 + 38); }
@@ -332,5 +332,5 @@ function hudDraw(c, S, me, Wd, Hd, part){
 }
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-mode]'); if (b){ e.stopPropagation(); pick(b.dataset.mode === 'gun'); } });
 const test = (F, x, y) => { const h = hitTest(foeOf(F), rayOf(F, x, y)); return h ? h.part + (VITAL[h.part] ? "*" : "") : "miss"; };
-return {test, set, pick, pickRow, reset, step, ctrl, tap, phoneShot, phoneUI, event, drawGun, hide, tick, replayFrame, hud:hudDraw, snap, snapGun, camFov, DIST, AIM_Y, Q, L, say};
+return {test, sightAt:() => hudDraw.sight || 0, set, pick, pickRow, reset, step, ctrl, tap, phoneShot, phoneUI, event, drawGun, hide, tick, replayFrame, hud:hudDraw, snap, snapGun, camFov, DIST, AIM_Y, Q, L, say};
 })();
