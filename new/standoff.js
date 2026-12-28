@@ -6,7 +6,7 @@
 //          3. 'fire'    raise, aim, tap. One shot each. Head or chest wins; anywhere else they survive the round.
 // Draw times are measured on each player's own screen, so a slow connection doesn't decide who was first.
 const SO = (() => {
-const DIST = 3.4, FOV = 52, FOV_UP = 40, AIM_Y = 1.56;        // how far from the middle each player stands; the view, and zoomed in with the gun up; the middle of the picture is the enemy's head, so it stays put while the view zooms
+const DIST = 3.4, FOV = 40, FOV_UP = 35, AIM_Y = 1.56;        // how far from the middle each player stands; the view, and zoomed in with the gun up; the middle of the picture is the enemy's head, so it stays put while the view zooms
 const DOWN = -0.8, UPISH = -0.5;                              // how far down the phone points (-1 = straight down): holstered / raised
 const GAIN = 1;                                               // the aim turns exactly as far as the phone. Calibrated by sighting along the phone's edge at the head, so sighting the same way hits it again
 const LIMIT = 8, STILL = 0.8;                                 // seconds to shoot after FIRE; seconds to hold still at your side
@@ -24,7 +24,9 @@ function set(on, quiet){
   document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('sel', (b.dataset.mode === 'gun') === on));
   const hp = document.getElementById('homeSub'); if (hp && !hash.get('join')) hp.textContent = on ? 'Shoot when the ref says fire' : '';
   const t = (id, a, b) => { const el = document.getElementById(id); if (el) el.textContent = on ? a : b; }; t('hPC', 'Use phone as gun', 'Use phone as saber'); t('hPCt', 'Your phone is the gun', 'Your phone is the saber');
+  document.querySelectorAll('[data-title]').forEach(e => { e.innerHTML = on ? 'Standoff' : 'Saber<br> Duel'; });
   if (was !== on) L.phone = {};
+  if (typeof film !== 'undefined' && film){ film.look(on); figLoad(); }
 }
 const pickRow = () => `<div class="modes"><button data-mode="saber" class="${GUN ? '' : 'sel'}">Saber duel</button><button data-mode="gun" class="${GUN ? 'sel' : ''}">Standoff</button></div>`;
 function pick(on){
@@ -136,7 +138,7 @@ function hold(F){
   const eye = F.pose[0] || W(0, 1.56, 0.04), S = F.pose[1] ? sight(F) : {f:B.f, r:B.r, u:UP}, kick = F.kick*0.42;
   const aim = norm(add(S.f, add(mul(S.r, F.gx), mul(S.u, F.gy + kick)))), down = norm(add(mul(B.f, 0.12), V(0, -1, 0)));
   const bd = u < 0.02 ? down : norm(add(add(mul(down, Math.cos(u*Math.PI/2)), mul(B.f, 0.55*Math.sin(u*Math.PI))), mul(aim, Math.sin(u*Math.PI/2))));
-  const hip = W(side*0.27, 0.84, 0.03), up = add(add(eye, mul(aim, 0.44)), add(mul(S.r, side*0.13), V(0, -0.15 + F.kick*0.03, 0)));
+  const hip = W(side*0.315, 0.77, 0.06), up = add(add(eye, mul(aim, 0.44)), add(mul(S.r, side*0.13), V(0, -0.15 + F.kick*0.03, 0)));
   s.h = lerpV(hip, up, u); const sh = F.pose[s.hand === 6 ? 4 : 7]; if (sh){ const off = sub(s.h, sh); if (len(off) > REACH) s.h = add(sh, mul(norm(off), REACH)); }
   // the fist closes round the grip, which leans back from the barrel
   const top = norm(add(mul(B.f, -bd.y), mul(UP, Math.max(0.02, dot(bd, B.f))))), g = norm(sub(top, mul(bd, dot(top, bd))));
@@ -212,6 +214,24 @@ function sfxClick(){ burst('highpass', 3500, 2500, 0.35, 0.03); burst('bandpass'
 function sfxBell(){ for (const [f, a] of [[880, 0.5], [2217, 0.22], [3520, 0.12]]) tone(f, f*0.995, a, 1.1); }
 function say(s){ try { if (SFX.vol <= 0 || !window.speechSynthesis) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(s); u.lang = 'en-US'; u.rate = s === 'Fire!' ? 1.3 : 0.85; u.pitch = 0.6; u.volume = clamp(SFX.vol*1.4, 0, 1); speechSynthesis.speak(u); } catch(_){} }
 
+// The song: loops under the whole mode on the game screen, never on the phone in your hand. It dips for the ref's
+// FIRE and the shots, and follows the Sound volume setting.
+const SONG = {url:'art/standoff.m4a', end:53, vol:0.5, buf:null, src:null, gain:null, busy:false};
+function music(){
+  const C = audio(), home = document.getElementById('home'), on = GUN && C && film && SFX.vol > 0 && !document.hidden && (!home || home.hidden || !home.offsetParent && getComputedStyle(home).display === 'none') && !document.getElementById('tutVid');
+  if (!C) return;
+  if (on && !SONG.buf && !SONG.busy){ SONG.busy = true; fetch(SONG.url).then(r => r.arrayBuffer()).then(b => new Promise((ok, no) => C.decodeAudioData(b, ok, no))).then(b => { SONG.buf = b; }).catch(e => console.warn('no music', e)); }
+  if (on && SONG.buf && !SONG.src){
+    const g = SONG.gain = C.createGain(), s = SONG.src = C.createBufferSource(); g.gain.value = 0.0001; g.connect(C.destination);
+    s.buffer = SONG.buf; s.loop = true; s.loopEnd = Math.min(SONG.end, SONG.buf.duration); s.connect(g); s.start(); }
+  if (!SONG.src) return;
+  const since = performance.now() - (L.bigT || -1e9), k = on ? SONG.vol*SFX.vol*(since < 1800 ? 0.35 : 1) : 0;
+  SONG.gain.gain.setTargetAtTime(k, C.currentTime, since < 1800 ? 0.05 : 0.4);
+  if (!on && !SONG.off) SONG.off = performance.now(); if (on) SONG.off = 0;
+  if (SONG.off && performance.now() - SONG.off > 2500 && !GUN){ SONG.src.stop(); SONG.src = null; SONG.off = 0; }      // back to the saber duel: next time it starts from the top
+}
+setInterval(music, 100);
+
 // ---- events (every screen) -------------------------------------------------------------------------------------
 function event(e){
   const now = performance.now();
@@ -236,28 +256,60 @@ function flash(m, h, k){
 // ---- the revolver, the bullet ----------------------------------------------------------------------------------
 let G = null; const guns = {};
 function parts(){
-  if (G) return G; const M = (c, r, m) => new THREE.MeshStandardMaterial({color:c, roughness:r, metalness:m}), steel = M(0x7d838c, 0.32, 0.85), dark = M(0x2a2c31, 0.4, 0.8), wood = M(0x5a2d14, 0.55, 0);
-  return G = {steel, dark, wood, brass:M(0xc98a3a, 0.28, 0.9)};
+  if (G) return G; const M = (o, fx) => { const m = FILM.filmMat(o, fx && '{ float n = n3(vRest*70.), f = n3(vRest*vec3(400., 400., 60.)); ' + fx + ' }'); m.envMapIntensity = 1.2; return m; };
+  return G = {
+    blue: M({color:0x11141b, roughness:.28, metalness:.85}, 'diffuseColor.rgb *= .75 + .6*n; fRough = .20 + .16*n + .06*f;'),
+    drum: M({color:0x12151c, roughness:.3, metalness:.85}, 'float e = smoothstep(.50, .56, n3(vRest*420.))*smoothstep(.35, .6, n3(vRest*95.)); diffuseColor.rgb *= .8 + .4*n + .45*e; fRough = .22 + .10*e; fBump = -e*.00008;'),      // with its engraved scene
+    hard: M({color:0x4d4636, roughness:.32, metalness:.85}, 'float q = n3(vRest*115. + n*2.); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.040, .050, .070), smoothstep(.35, .85, q)*.65); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.12, .075, .04), smoothstep(.5, .9, n)*.45); fRough = .26 + .2*q;'),      // colour-hardened steel
+    brass: M({color:0xb98a3a, roughness:.24, metalness:1}, 'fRough = .18 + .2*n;'),
+    wood: M({color:0x340b04, roughness:.35, metalness:0}, 'float g = n3(vec3(vRest.x*150., (vRest.y + vRest.z*.45)*30., (vRest.z - vRest.y*.45)*330.)); diffuseColor.rgb *= .62 + .55*g; fRough = .26 + .16*g;'),
+    dark: M({color:0x0b0b0d, roughness:.35, metalness:.7})};
 }
-// built with the barrel along +z, the top of the gun along +y, and the hand at the origin
+// The revolver: an 1860s percussion revolver, traced from a side-on photo of one. Points are in that photo's
+// pixels (barrel to the left); pt() turns them into the gun's own space: barrel along +z, top along +y, hand at 0.
+const PX = 0.00033, pt = (x, y) => [(965 - x)*PX, (362 - y)*PX];
+function slab(pts, w, bv, o = {}){      // an outline given thickness w and edges rounded by bv; curved: a smooth line, closed by a straight one
+  const v = pts.map(p => new THREE.Vector2(...pt(...p))), s = new THREE.Shape(o.curved ? new THREE.SplineCurve(v).getPoints(48) : v);
+  if (o.hole) s.holes.push(new THREE.Path(new THREE.SplineCurve(o.hole.concat([o.hole[0]]).map(p => new THREE.Vector2(...pt(...p)))).getPoints(40)));
+  const bt = o.round || bv, g = new THREE.ExtrudeGeometry(s, {depth:Math.max(.0004, w - 2*bt), bevelEnabled:true, bevelThickness:bt, bevelSize:bv, bevelOffset:-bv, bevelSegments:o.round ? 7 : 2, curveSegments:12});
+  g.translate(0, 0, -Math.max(.0004, w - 2*bt)/2); g.rotateY(-Math.PI/2); return g;
+}
 function revolver(){
-  const m = parts(), g = new THREE.Group(), put = (geo, mat, x, y, z, rx = 0, rz = 0) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.rotation.set(rx, 0, rz); o.castShadow = true; g.add(o); return o; }, H = Math.PI/2;
-  put(new THREE.CylinderGeometry(0.0095, 0.0105, 0.185, 14), m.steel, 0, 0.075, 0.205, H); put(new THREE.CylinderGeometry(0.0055, 0.0055, 0.002, 12), m.dark, 0, 0.075, 0.2985, H);      // barrel, bore
-  put(new THREE.CylinderGeometry(0.005, 0.005, 0.12, 8), m.dark, 0, 0.057, 0.165, H); put(new THREE.BoxGeometry(0.003, 0.012, 0.012), m.dark, 0, 0.09, 0.288);      // ejector rod, front sight
-  put(new THREE.BoxGeometry(0.014, 0.012, 0.125), m.steel, 0, 0.098, 0.065); put(new THREE.BoxGeometry(0.016, 0.02, 0.12), m.steel, 0, 0.036, 0.06); put(new THREE.BoxGeometry(0.02, 0.07, 0.022), m.steel, 0, 0.066, 0.006);      // frame
-  const drum = new THREE.Group(); drum.position.set(0, 0.067, 0.066); const dr = new THREE.Mesh(new THREE.CylinderGeometry(0.0235, 0.0235, 0.058, 18), m.steel); dr.rotation.x = H; dr.castShadow = true; drum.add(dr);
-  for (let i = 0; i < 6; i++){ const a = i*Math.PI/3, c = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.0595, 10), m.dark); c.rotation.x = H; c.position.set(Math.cos(a)*0.0155, Math.sin(a)*0.0155, 0); drum.add(c); } g.add(drum);
-  const ham = new THREE.Group(); ham.position.set(0, 0.078, -0.006); const hm = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.034, 0.01), m.dark); hm.position.y = 0.015; ham.add(hm); g.add(ham);
-  put(new THREE.TorusGeometry(0.02, 0.0028, 8, 18), m.steel, 0, 0.012, 0.045).rotation.y = H; put(new THREE.BoxGeometry(0.004, 0.02, 0.005), m.dark, 0, 0.018, 0.043);      // trigger guard, trigger
-  put(new THREE.BoxGeometry(0.026, 0.115, 0.036), m.wood, 0, -0.012, -0.014, 0.28);      // grip
+  const m = parts(), g = new THREE.Group(), H = Math.PI/2;
+  const put = (geo, mat, to = g) => { const o = new THREE.Mesh(geo, mat); o.castShadow = o.receiveShadow = true; to.add(o); return o; };
+  const rod = (x0, x1, y, r0, r1, mat, n = 28) => { const [z0, h] = pt(x0, y), [z1] = pt(x1, y), o = put(new THREE.CylinderGeometry(r0, r1, z0 - z1, n), mat); o.rotation.x = H; o.position.set(0, h, (z0 + z1)/2); return o; };      // x0 is the end nearer the muzzle
+  const screw = (x, y, r, w) => { const [z, h] = pt(x, y), o = put(new THREE.CylinderGeometry(r*PX, r*PX, w, 18), m.blue), k = put(new THREE.BoxGeometry(r*PX*.35, w + .0004, r*PX*1.7), m.dark); o.rotation.z = k.rotation.z = H; o.position.set(0, h, z); k.position.copy(o.position); k.rotation.set(.6, 0, H); };
+  rod(37, 480, 131, .0087, .0094, m.blue, 36); rod(36.4, 40, 131, .0056, .0056, m.dark); rod(35.6, 37.5, 131, .0076, .0087, m.blue, 36);                                                  // barrel and bore
+  { const [z, h] = pt(82, 101), b = put(new THREE.CapsuleGeometry(.0014, .0034, 5, 12), m.brass); b.position.set(0, h, z); }                                                              // bead sight
+  put(slab([[473, 103], [634, 98], [634, 250], [612, 250], [600, 226], [588, 206], [496, 197], [480, 184], [473, 166]], .0205, .0028), m.hard);                                          // barrel lug
+  rod(92, 415, 172, .0043, .0050, m.hard); put(slab([[84, 156], [98, 150], [101, 184], [86, 187]], .0085, .0012), m.blue); rod(492, 596, 214, .0040, .0040, m.hard);                      // loading lever
+  put(slab([[392, 182], [410, 166], [476, 163], [491, 188], [491, 222], [474, 241], [456, 236], [441, 208], [412, 192]], .0125, .0018), m.brass);
+  put(slab([[562, 165], [608, 163], [608, 187], [566, 187]], .0262, .0014), m.dark); screw(503, 169, 11, .0212); screw(587, 154, 9, .0212); screw(466, 215, 6, .0130);
+  rod(628, 650, 172, .0080, .0080, m.dark);
+  const drum = new THREE.Group(), [dz, dy] = pt(726.5, 169.5), L = 157*PX, R = .0205; drum.position.set(0, dy, dz); g.add(drum);
+  { const c = put(new THREE.LatheGeometry([[0, -L/2], [R - .0006, -L/2], [R, -L/2 + .0006], [R, L/2 - .0012], [R - .0012, L/2], [0, L/2]].map(p => new THREE.Vector2(...p)), 48), m.drum, drum); c.rotation.x = H; }
+  for (let i = 0; i < 6; i++){ const a = H + i*Math.PI/3, c = put(new THREE.CylinderGeometry(.0048, .0048, .001, 16), m.dark, drum); c.rotation.x = H; c.position.set(Math.cos(a)*.0127, Math.sin(a)*.0127, L/2); }
+  { const [z, h] = pt(807, 168), o = put(new THREE.SphereGeometry(1, 32, 20, 0, Math.PI*2, 0, H).scale(.0203, 76*PX, .0203), m.hard); o.rotation.x = -H; o.position.set(0, h, z); }      // round recoil shield
+  put(slab([[636, 235], [800, 232], [842, 206], [862, 193], [888, 193], [892, 292], [842, 292], [670, 268], [638, 252]], .0180, .0016), m.hard); screw(868, 235, 11, .0188); screw(793, 256, 9, .0188); screw(816, 263, 9, .0188);      // frame
+  const ham = new THREE.Group(), [hz, hy] = pt(868, 235); ham.position.set(0, hy, hz); g.add(ham);
+  { const o = put(slab([[858, 225], [860, 150], [872, 122], [886, 108], [890, 92], [908, 83], [904, 96], [901, 114], [890, 132], [882, 150], [884, 225]], .0078, .0011), m.hard, ham); o.position.set(0, -hy, -hz); }
+  put(slab([[886, 199], [902, 203], [914, 222], [922, 246], [886, 248]], .0190, .0022), m.brass); put(slab([[664, 266], [892, 290], [892, 322], [862, 317], [728, 286], [668, 273]], .0120, .0012), m.brass);
+  put(slab([[728, 284], [730, 318], [742, 346], [768, 365], [806, 371], [838, 360], [860, 334], [876, 312], [892, 300]], .0100, .0012, {curved:true, hole:[[740, 296], [741, 318], [752, 340], [774, 355], [806, 360], [832, 350], [848, 328], [852, 308], [800, 298]]}), m.brass);      // trigger guard
+  put(slab([[818, 290], [831, 290], [832, 324], [814, 358], [806, 356], [820, 324]], .0048, .0008), m.dark);
+  put(slab([[956, 537], [964, 470], [961, 405], [936, 350], [889, 314], [889, 245], [928, 243], [985, 262], [1040, 310], [1090, 390], [1155, 543]], .0300, .0085, {curved:true, round:.0118}), m.wood);      // grip
+  put(slab([[886, 308], [932, 340], [962, 398], [968, 470], [962, 537], [943, 531], [950, 470], [947, 405], [924, 358], [886, 325]], .0150, .0016), m.brass);
+  { const [z, h] = pt(1052, 552), s = put(new THREE.SphereGeometry(.0042, 16, 12), m.dark), r = put(new THREE.TorusGeometry(.0128, .0020, 12, 36), m.dark), [z2, h2] = pt(1043, 595); s.position.set(0, h, z); r.position.set(0, h2, z2); r.rotation.y = H; }      // lanyard ring
   g.userData = {drum, ham}; g.visible = false; scene.add(g); return g;
 }
+const M_HOL = new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0.10, -0.995), new THREE.Vector3(0, -0.995, -0.10));
 const mat4 = () => new THREE.Matrix4(), vec = a => new THREE.Vector3(a[0], a[1], a[2]);
 function place(o, at, z, y){ const Z = z.clone().normalize(), X = new THREE.Vector3().crossVectors(y, Z); if (X.lengthSq() < 1e-6) X.set(1, 0, 0); X.normalize(); const YY = new THREE.Vector3().crossVectors(Z, X); o.quaternion.setFromRotationMatrix(mat4().makeBasis(X, YY, Z)); o.position.copy(at); }
 function drawGun(fv, s, fr, i){
   for (const k of ['hilt', 'core', 'glow', 'trail']) fv[k].visible = false; if (fv.x2) for (const k of ['core', 'glow', 'trail']) fv.x2[k].visible = false; trailHist[i] = [];
   const g = guns[i] || (guns[i] = revolver()); g.visible = true;
-  if (s.held) place(g, vec(s.h), vec(s.b), vec(s.t));
+  const th = s.held && s.u < FILM.HOLSTERED && fv.skin && fv.skin.thigh;
+  if (th){ g.position.set(0.212, 0.925, 0.088); g.quaternion.setFromRotationMatrix(M_HOL); g.updateMatrix(); g.matrix.premultiply(th); g.matrix.decompose(g.position, g.quaternion, g.scale); g.scale.set(1, 1, 1); }      // in its holster: barrel down, butt to the back
+  else if (s.held) place(g, vec(s.h), vec(s.b), vec(s.t));
   else if (fr){ const a = vec(fr.slice(0, 3)), b = vec(fr.slice(3)); const at = a.clone().lerp(b, 0.3); at.y = Math.max(at.y, 0.03); place(g, at, b.sub(a), new THREE.Vector3(1, 0.15, 0)); }
   else g.visible = false;
   const c = REPLAY && REPLAY.gun && REPLAY.sh.e.f === i ? REPLAY.cock : 0; g.userData.ham.rotation.x = -0.9*c; g.userData.drum.rotation.z = c*Math.PI/3;
@@ -319,19 +371,19 @@ function replayHud(R){
 const camFov = f => FOV + (FOV_UP - FOV)*clamp((f.sb && f.sb.u) || 0, 0, 1) + (camera.aspect < 0.8 ? 10 : 0);
 function hudDraw(c, S, me, Wd, Hd, part){
   const o = S.so, now = performance.now(), slot = part === 2 ? 2 : 1, f = S.f[me]; if (!o || !f) return;
-  const big = (s, col, size, y) => { c.save(); c.textAlign = 'center'; c.font = `400 ${size}px Italiana, Georgia, serif`; c.shadowColor = '#000'; c.shadowBlur = 18; c.fillStyle = col; fitText(c, s, Wd/2, y, Wd); c.restore(); }, u = Math.min(Hd, Wd);
-  const small = (s, y) => { c.save(); c.textAlign = 'center'; c.font = `400 ${part ? 18 : 22}px Jost, system-ui`; c.shadowColor = '#000'; c.shadowBlur = 8; c.fillStyle = '#f3f1ec'; fitText(c, s, Wd/2, y, Wd); c.restore(); };
+  const big = (s, col, size, y) => { c.save(); c.textAlign = 'center'; c.font = `400 ${size}px Italiana, Georgia, serif`; c.shadowColor = '#fff1d8'; c.shadowBlur = 26; c.fillStyle = col; fitText(c, s, Wd/2, y, Wd); c.restore(); }, u = Math.min(Hd, Wd);
+  const small = (s, y) => { c.save(); c.textAlign = 'center'; c.font = `400 ${part ? 18 : 22}px Jost, system-ui`; c.shadowColor = '#fff1d8'; c.shadowBlur = 12; c.fillStyle = '#1c110a'; fitText(c, s, Wd/2, y, Wd); c.restore(); };
   const lined = TOUCH.on || withSlot(slot, () => !!phone.g0), here = TOUCH.on || withSlot(slot, usingPhone);
   // (no crosshair, ever: the side of the phone is the sights)
   if (S.over || !here) return;
   if (o.ph === 'ready'){
-    if (!lined){ big('Line up your sights', '#f4ead6', u*0.10, Hd*0.76); small(`Look along the ${lefty ? 'left' : 'right'} side of your phone at their head, then tap Calibrate`, Hd*0.76 + 38); }
-    else { big(o.rd[me] ? 'Ready' : TOUCH.on ? 'Get ready' : 'Holster', '#f4ead6', u*0.10, Hd*0.76); small(o.rd[me] ? (o.rd.every(x => x) ? '' : 'Waiting for the other player') : 'Hold your phone down at your side, and keep it still', Hd*0.76 + 38); }
+    if (!lined){ big('Line up your sights', '#2b1509', u*0.10, Hd*0.76); small(`Look along the ${lefty ? 'left' : 'right'} side of your phone at their head, then tap Calibrate`, Hd*0.76 + 38); }
+    else { big(o.rd[me] ? 'Ready' : TOUCH.on ? 'Get ready' : 'Holster', '#2b1509', u*0.10, Hd*0.76); small(o.rd[me] ? (o.rd.every(x => x) ? '' : 'Waiting for the other player') : 'Hold your phone down at your side, and keep it still', Hd*0.76 + 38); }
   }
-  else if (o.ph === 'steady') big('Steady…', '#f4ead6', u*0.10, Hd*0.3);
-  else if (o.ph === 'fire' && now - L.bigT < 1100){ const q = (now - L.bigT)/1100; c.globalAlpha = 1 - q*q; big('FIRE!', '#fff', u*(0.24 + 0.05*q), Hd*0.34); c.globalAlpha = 1; }
+  else if (o.ph === 'steady') big('Steady…', '#2b1509', u*0.10, Hd*0.3);
+  else if (o.ph === 'fire' && now - L.bigT < 1100){ const q = (now - L.bigT)/1100; c.globalAlpha = 1 - q*q; big('FIRE!', '#7a1208', u*(0.24 + 0.05*q), Hd*0.34); c.globalAlpha = 1; }
 }
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-mode]'); if (b){ e.stopPropagation(); pick(b.dataset.mode === 'gun'); } });
 const test = (F, x, y) => { const h = hitTest(foeOf(F), rayOf(F, x, y)); return h ? h.part + (VITAL[h.part] ? "*" : "") : "miss"; };
-return {test, set, pick, pickRow, reset, step, ctrl, tap, phoneShot, phoneUI, event, drawGun, hide, tick, replayFrame, hud:hudDraw, snap, snapGun, camFov, DIST, AIM_Y, Q, L, say};
+return {SONG, test, set, pick, pickRow, reset, step, ctrl, tap, phoneShot, phoneUI, event, drawGun, hide, tick, replayFrame, hud:hudDraw, snap, snapGun, camFov, DIST, AIM_Y, Q, L, say};
 })();
