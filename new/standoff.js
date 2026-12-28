@@ -29,6 +29,7 @@ function set(on, quiet){
 const pickRow = () => `<div class="modes"><button data-mode="saber" class="${GUN ? '' : 'sel'}">Saber duel</button><button data-mode="gun" class="${GUN ? 'sel' : ''}">Standoff</button></div>`;
 function pick(on){
   if (role === 'guest'){ pushMsg('The player who invited you picks the game.'); messages.push({s:'The player who invited you picks the game.', t:performance.now()}); return; }
+  if (!on && /[#&]standoff\b/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);      // they chose the saber: a refresh keeps it
   if (on === GUN) return;
   if (REPLAY) stopReplay(); if (typeof CR !== 'undefined' && CR.active) crStop();
   lobbyRelease(); LB.state = 'idle'; set(on);
@@ -163,6 +164,8 @@ function ctrl(){
   return {g:1, have:1, hs:c && p.el < DOWN && len(phone.av || V()) < 1.2 ? 1 : 0, el:r3(p.el), tx:r3(held ? g.tx : tx), ty:r3(held ? g.ty : ty), n:g.n, rt:g.rt, jm:phone.jm, lh:lefty};
 }
 function phoneShot(){      // a tap on the phone
+  if (REPLAY){ if (REPLAY.gun){ L.skipAt = performance.now(); stopReplay(); } return; }      // skips the replay
+  if (L.replayAt || performance.now() - (L.skipAt || 0) < 600) return;                       // a second tap right after the shot or the skip must not move the aim
   if (!usingPhone() || curSlot > 2) return; const S = live(), p = read(); if (!S) return;
   if (S.ph === 'ready' || S.ph === 'done'){
     if (p.el > UPISH){ phone.g0 = p; buzzPhone(0, 'hit', 0.6); if (role !== 'guest') sfxClick(); }
@@ -185,7 +188,7 @@ function phoneTell(S){
   for (const slot of [1, 2]) withSlot(slot, () => {
     if (!phoneConn || !phoneConn.open || (slot === 2 && gameMode !== 'split')) return;
     const i = slot === 2 ? 1 : myIdx(), o = S.so, up = usingPhone() && read().el > UPISH;
-    const s = o.j[i] ? ['Misfire', 'bad'] : !phone.g0 ? [`Look along the ${lefty ? 'left' : 'right'} side of your phone at their head`, 'aim', 'Calibrate'] : S.over ? up ? ['Sights on their head?', 'aim', 'Calibrate again'] : ['Round over', ''] : o.sh[i] ? ['Shot fired', ''] :
+    const s = REPLAY && REPLAY.gun ? ['Replay', '', 'Skip'] : o.j[i] ? ['Misfire', 'bad'] : !phone.g0 ? [`Look along the ${lefty ? 'left' : 'right'} side of your phone at their head`, 'aim', 'Calibrate'] : S.over ? up ? ['Sights on their head?', 'aim', 'Calibrate again'] : ['Round over', ''] : o.sh[i] ? ['Shot fired', ''] :
       o.ph === 'ready' ? (o.rd[i] ? ['Ready. Stay still', ''] : up ? ['Sights on their head? Then lower it to your side', 'aim', 'Calibrate again'] : ['Hold it down at your side', 'down']) : o.ph === 'steady' ? ['Steady…', 'down'] : o.ph === 'fire' ? ['FIRE!', 'fire'] : ['', ''];
     const k = s.join('|'); if (phone.gk === k) return; phone.gk = k; phoneConn.send({t:'gun', on:1, s:s[0], c:s[1], b:s[2] || ''});
   });
@@ -309,7 +312,7 @@ function replayHud(R){
   const g = hctx, dpr = devicePixelRatio, W = hud.width/dpr, H = hud.height/dpr, bar = Math.round(H*0.09), k = R.K.e, sec = x => x < 0 ? 'no shot' : (x/1000).toFixed(2) + ' s';
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H); g.fillStyle = '#000'; g.fillRect(0, 0, W, bar); g.fillRect(0, H - bar, W, bar); g.textBaseline = 'middle'; g.textAlign = 'center';
   g.fillStyle = '#f4ead6'; g.font = `400 ${Math.min(30, W*0.05)}px Italiana, Georgia, serif`; g.fillText(`${R.names[k.s]}  ${sec(k.rt)}     ${R.names[k.f]}  ${sec(k.ort)}`, W/2, bar/2);
-  g.font = '14px Jost, system-ui'; g.fillStyle = '#bbb'; g.fillText(TOUCH.on || document.body.classList.contains('display') ? 'Tap to skip' : 'Click or press Space to skip', W/2, H - bar/2); g.textBaseline = 'alphabetic';
+  g.font = '14px Jost, system-ui'; g.fillStyle = '#bbb'; g.fillText(TOUCH.on || document.body.classList.contains('display') ? 'Tap to skip' : withSlot(1, usingPhone) ? 'Tap your phone to skip' : 'Click or press Space to skip', W/2, H - bar/2); g.textBaseline = 'alphabetic';
 }
 
 // ---- on the screen ---------------------------------------------------------------------------------------------
