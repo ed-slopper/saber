@@ -119,6 +119,7 @@
   /* ---- title screen on a phone, and playing on the phone itself ---- */
   #home{position:fixed;inset:0;z-index:30;background:linear-gradient(#0000 34%,#05070dcc 60%,#05070d 80%),url(art/hero.jpg) 50% 0/auto 92% no-repeat,var(--night);display:flex;flex-direction:column;overflow-y:auto;touch-action:pan-y;box-sizing:border-box;padding:24px 34px calc(env(safe-area-inset-bottom) + 26px)}
   /* ---- choosing the game, and the Standoff mode ---- */
+  body.figs::after{content:'Loading…';position:fixed;left:0;right:0;top:44%;z-index:4;text-align:center;font:400 40px var(--show);color:var(--ink);pointer-events:none}
   .modes{display:flex;gap:26px;margin:0 0 14px} #ui .modes button,#home .modes button,#modal .box .modes button{all:unset;flex:none;cursor:pointer;font:400 21px var(--text,Jost),Jost,system-ui;color:var(--dim);padding:8px 0;min-height:0;border-bottom:2px solid #0000}
   #ui .modes button.sel,#home .modes button.sel,#modal .box .modes button.sel{color:var(--ink);border-color:var(--ink)} #modal .modes{justify-content:center;margin:0} body.gun #pdiag{display:none} .modes button:focus-visible{outline:2px solid var(--ink)!important;outline-offset:4px}
   body.gun #touch .ring,body.gun.replaying #onlineBadge{display:none!important} body.gun #lShowIn{display:none}
@@ -2446,7 +2447,10 @@ function handleEvent(e){
   }
 }
 
+// the sculpted duelists are a big file: until it's here nobody is drawn and the round waits. The simple figures are only for when it can't be loaded at all.
+let figFail = false; const figWait = () => !window.DUELISTS && !figFail;
 function drawFighter(f, i, isMe){
+  if (figWait()){ hideView(viewOf(i)); SO.hide(); return; }
   const fv = viewOf(i), P = k => [f.p[3*k], f.p[3*k+1], f.p[3*k+2]], Pv = k => V(f.p[3*k], f.p[3*k+1], f.p[3*k+2]);
   const fp = isMe && view === 'fp' && !(CR.active && CR.phase === 'walk');
   if (fv.suitCol !== f.col){ fv.suitCol = f.col; fv.suit = suitMats(f.col); }
@@ -3216,7 +3220,7 @@ function frame(now){
     const humanSab = 1/gameSpeed(), sabScale = role === 'host' || gameMode === 'split' ? [humanSab, humanSab] : [humanSab, gameMode === 'duel' ? aiArm(AI.skill) : 1];
     // split screen: player 2 plays with the second phone
     const p2C = gameMode === 'split' ? (() => { const c = withSlot(2, localCtrl), o = offCtrl(4); if (o) c.c2 = o; return c; })() : null, p2M = gameMode === 'split' ? withSlot(2, () => usingPhone() && phone.mv ? phoneMv() : {f:0, s:0}) : null;
-    if (!((REPLAY || menuPause()) && role === 'solo')) for (let k = 0; k < n; k++){
+    if (!figWait() && !((REPLAY || menuPause()) && role === 'solo')) for (let k = 0; k < n; k++){
       let c1, m1;
       if (role === 'host'){ c1 = remote.c && !!remote.c.g === GUN ? remote.c : null; m1 = remote.mv; }
       else if (gameMode === 'practice' || gameMode === 'calib'){ c1 = null; m1 = null; }
@@ -3947,7 +3951,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-27f (Standoff: tap the phone to skip the replay)';
+const BUILD = 'build 2026-12-27g (no simple figures while loading)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -4897,7 +4901,8 @@ const isTouch = /[?&]touch\b/.test(location.search) || (matchMedia('(pointer:coa
 const startPhone = (code, p) => { try { localStorage.setItem('saber.lastpc', JSON.stringify({c:code, p:p || ''})); } catch(_){} phoneMain(code); };
 function startGame(){
   film = FILM.create(renderer, scene, camera);
-  if (!window.DUELISTS){ const d = document.createElement('script'); d.src = 'duelists.js?v=5'; d.onerror = () => console.warn('duelists.js failed to load, keeping the simple figures'); document.head.appendChild(d); }
+  if (!window.DUELISTS){ const d = document.createElement('script'), done = bad => { if (bad && !window.DUELISTS){ figFail = true; console.warn('duelists.js failed to load, using the simple figures'); } document.body.classList.remove('figs'); };
+    d.src = 'duelists.js?v=5'; d.onload = () => done(); d.onerror = () => done(true); setTimeout(done, 45000, true); document.body.classList.add('figs'); document.head.appendChild(d); }
   resize(); resetRound(); initPeer();
   if (hash.get('join')) joinGame(hash.get('join'));
   requestAnimationFrame(frame);
