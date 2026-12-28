@@ -1,14 +1,14 @@
 // Standoff: the cowboy game mode. Same site, same phones, same fighters and hall as the saber duel; index.html
 // switches to this file's code while GUN is true. (Everything here runs after index.html has loaded, so it can use its names.)
 //
-// A round: 1. 'ready'   everyone holds their phone down at their side, still. (First time: point at the screen and tap, to line up the aim.)
-//          2. 'steady'  the ref says Steady, then waits 2 to 6 seconds. Raising the gun now is a misfire: it jams for this round.
+// A round: 1. 'ready'   everyone holds their phone down at their side, still. (First time: sight along the phone's edge at the enemy's head and tap Calibrate.)
+//          2. 'steady'  the ref says Steady, then waits 2 to 6 seconds. Raising the gun now is a misfire, and the round starts again.
 //          3. 'fire'    raise, aim, tap. One shot each. Head or chest wins; anywhere else they survive the round.
 // Draw times are measured on each player's own screen, so a slow connection doesn't decide who was first.
 const SO = (() => {
-const DIST = 3.4, FOV = 52, FOV_UP = 40, AIM_Y = 1.22;        // how far from the middle each player stands; the view, and zoomed in with the gun up
+const DIST = 3.4, FOV = 52, FOV_UP = 40, AIM_Y = 1.56;        // how far from the middle each player stands; the view, and zoomed in with the gun up; the middle of the picture is the enemy's head, so it stays put while the view zooms
 const DOWN = -0.8, UPISH = -0.5;                              // how far down the phone points (-1 = straight down): holstered / raised
-const GAIN = 0.6;                                             // aim turns this much of how far the phone turns, so small shakes matter less
+const GAIN = 1;                                               // the aim turns exactly as far as the phone. Calibrated by sighting along the phone's edge at the head, so sighting the same way hits it again
 const LIMIT = 8, STILL = 0.8;                                 // seconds to shoot after FIRE; seconds to hold still at your side
 const PARTS = {head:0.135, neck:0.09, upperTorso:0.19, lowerTorso:0.15, shoulderR:0.09, shoulderL:0.09};
 const VITAL = {head:1, neck:1, upperTorso:1};
@@ -48,7 +48,7 @@ function aiCtrl(F, dt){
   const k = AI.skill, c = {have:1, hs:1, el:-1, tx:0, ty:0, n:0, rt:0};
   if (Q.ph !== 'fire'){ AIM.t = 0; return c; }
   if (!AIM.t){ const sd = 0.36 - 0.25*k, g = () => (Math.random() + Math.random() + Math.random() - 1.5)*1.15;
-    AIM.t = 1.35 - 0.7*k + Math.random()*0.35; AIM.x = g()*sd/(2*DIST); AIM.y = g()*sd/(2*DIST); AIM.r = 0.34 - 0.12*k; }
+    AIM.t = 1.35 - 0.7*k + Math.random()*0.35; AIM.x = g()*sd/(2*DIST); AIM.y = (g()*sd - 0.3)/(2*DIST); AIM.r = 0.34 - 0.12*k; }
   const t = Q.t; c.el = t > AIM.t - AIM.r ? -0.1 : -1; c.tx = AIM.x; c.ty = AIM.y;
   if (t >= AIM.t){ c.n = 1; c.rt = AIM.t*1000; }
   return c;
@@ -106,8 +106,9 @@ function step(dt, ctrls){
       if (matchOn() && MATCH.ph === 'warmup'){ MATCH.ph = 'match'; MATCH.wins = [0, 0]; pushMsg('Best of 7: first to 4 round wins.'); }
     }
   } else if (Q.ph === 'steady' || Q.ph === 'fire'){
-    fighters.forEach((F, i) => { if (!F.jam && !F.fired && (C[i].jm === Q.id || (Q.ph === 'steady' && role !== 'host' && up(C[i])))){ F.jam = true; pushEv({k:'gj', f:F.idx}); pushMsg(`Misfire! ${F.name} drew too early.`); } });
-    if (Q.ph === 'steady' && fighters.every(F => F.jam)) nobody('Both players drew too early');
+    fighters.forEach((F, i) => { if (!F.jam && !F.fired && (C[i].jm === Q.id || (Q.ph === 'steady' && role !== 'host' && up(C[i])))){ F.jam = true; pushEv({k:'gj', f:F.idx}); } });
+    const early = fighters.filter(F => F.jam);
+    if (early.length){ Q.pend = []; Q.ph = 'done'; over = {t:'MISFIRE', r:`${early.map(F => F.name).join(' and ')} drew too early`, at:performance.now() - 900}; }      // no shot, no point: the round starts again
     else if (Q.ph === 'steady' && Q.t > Q.wait){ Q.ph = 'fire'; Q.t = 0; pushEv({k:'gf'}); }
   }
   for (const F of fighters){
@@ -184,19 +185,19 @@ function phoneTell(S){
   for (const slot of [1, 2]) withSlot(slot, () => {
     if (!phoneConn || !phoneConn.open || (slot === 2 && gameMode !== 'split')) return;
     const i = slot === 2 ? 1 : myIdx(), o = S.so, up = usingPhone() && read().el > UPISH;
-    const s = !phone.g0 ? ['Point at the middle of the screen, then tap', 'aim'] : S.over ? [up ? 'Tap to line up your aim again' : 'Round over', ''] : o.j[i] ? ['Misfire', 'bad'] : o.sh[i] ? ['Shot fired', ''] :
-      o.ph === 'ready' ? (o.rd[i] ? ['Ready. Stay still', ''] : up ? ['Tap to line up your aim, then lower it to your side', ''] : ['Hold it down at your side', 'down']) : o.ph === 'steady' ? ['Steady…', 'down'] : o.ph === 'fire' ? ['FIRE!', 'fire'] : ['', ''];
-    const k = s.join('|'); if (phone.gk === k) return; phone.gk = k; phoneConn.send({t:'gun', on:1, s:s[0], c:s[1]});
+    const s = o.j[i] ? ['Misfire', 'bad'] : !phone.g0 ? [`Look along the ${lefty ? 'left' : 'right'} side of your phone at their head`, 'aim', 'Calibrate'] : S.over ? up ? ['Sights on their head?', 'aim', 'Calibrate again'] : ['Round over', ''] : o.sh[i] ? ['Shot fired', ''] :
+      o.ph === 'ready' ? (o.rd[i] ? ['Ready. Stay still', ''] : up ? ['Sights on their head? Then lower it to your side', 'aim', 'Calibrate again'] : ['Hold it down at your side', 'down']) : o.ph === 'steady' ? ['Steady…', 'down'] : o.ph === 'fire' ? ['FIRE!', 'fire'] : ['', ''];
+    const k = s.join('|'); if (phone.gk === k) return; phone.gk = k; phoneConn.send({t:'gun', on:1, s:s[0], c:s[1], b:s[2] || ''});
   });
 }
 const phoneOff = () => { for (const slot of [1, 2]) withSlot(slot, () => { if (phone.gk && phoneConn && phoneConn.open){ phone.gk = ''; phoneConn.send({t:'gun', on:0}); } }); };
 // on the phone's own page
 function phoneUI(d, send){
   const P = document.getElementById('phone'); let g = document.getElementById('pgun');
-  if (!g){ g = document.createElement('div'); g.id = 'pgun'; g.innerHTML = '<svg viewBox="0 0 120 200" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><rect x="38" y="60" width="44" height="86" rx="8"/><path d="M60 48V12M46 26l14-14 14 14"/></svg><div></div>'; P.appendChild(g);
+  if (!g){ g = document.createElement('div'); g.id = 'pgun'; g.innerHTML = '<svg viewBox="0 0 120 200" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><rect x="38" y="60" width="44" height="86" rx="8"/><path d="M60 48V12M46 26l14-14 14 14"/></svg><div></div><span></span>'; P.appendChild(g);
     g.addEventListener('pointerdown', e => { e.preventDefault(); sfxInit(); send({t:'shot'}); if (g.className === 'fire'){ try { if (navigator.vibrate) navigator.vibrate(60); } catch(_){} g.classList.add('shot'); setTimeout(() => g.classList.remove('shot'), 160); } }); }
   P.classList.toggle('gunmode', !!d.on); g.hidden = !d.on; if (!d.on) return;
-  g.className = d.c || ''; g.lastChild.textContent = d.s || ''; if (d.c === 'fire' || d.c === 'bad') try { if (navigator.vibrate) navigator.vibrate(d.c === 'bad' ? [60, 40, 60] : 30); } catch(_){}
+  g.className = d.c || ''; g.children[1].textContent = d.s || ''; g.lastChild.textContent = d.b || ''; g.lastChild.hidden = !d.b; if (d.c === 'fire' || d.c === 'bad') try { if (navigator.vibrate) navigator.vibrate(d.c === 'bad' ? [60, 40, 60] : 30); } catch(_){}
 }
 
 // ---- sounds ----------------------------------------------------------------------------------------------------
@@ -318,13 +319,12 @@ function hudDraw(c, S, me, Wd, Hd, part){
   const big = (s, col, size, y) => { c.save(); c.textAlign = 'center'; c.font = `400 ${size}px Italiana, Georgia, serif`; c.shadowColor = '#000'; c.shadowBlur = 18; c.fillStyle = col; fitText(c, s, Wd/2, y, Wd); c.restore(); }, u = Math.min(Hd, Wd);
   const small = (s, y) => { c.save(); c.textAlign = 'center'; c.font = `400 ${part ? 18 : 22}px Jost, system-ui`; c.shadowColor = '#000'; c.shadowBlur = 8; c.fillStyle = '#f3f1ec'; fitText(c, s, Wd/2, y, Wd); c.restore(); };
   const lined = TOUCH.on || withSlot(slot, () => !!phone.g0), here = TOUCH.on || withSlot(slot, usingPhone);
-  // the crosshair: only for lining up, before Steady. In the duel itself you aim by feel. (Not lined up yet: it marks the middle, to point at.)
+  // the crosshair: only for lining up, before Steady. In the duel itself you aim by feel. (Not lined up yet: it marks their head, to sight at.)
   if (!TOUCH.on && here && f.al && o.ph === 'ready' && !S.over && (f.sb.u > 0.5 || !lined)){ const k = lined ? 1/Math.tan(camera.fov*Math.PI/360) : 0, x = Wd/2 + f.sb.x*k/camera.aspect*Wd/2, y = Hd/2 - f.sb.y*k*Hd/2; hudDraw.sight = now;
     c.save(); c.strokeStyle = '#fff'; c.lineWidth = 2; c.shadowColor = '#000'; c.shadowBlur = 5; c.beginPath(); c.arc(x, y, 11, 0, 7); c.moveTo(x + 2, y); c.arc(x, y, 1.5, 0, 7); c.stroke(); c.restore(); }
   if (S.over || !here) return;
-  if (o.j[me]) { big('Misfire', '#ff8a70', u*0.13, Hd*0.3); small('Your gun is jammed for this round', Hd*0.3 + 38); }
-  else if (o.ph === 'ready'){
-    if (!lined){ big('Line up your aim', '#f4ead6', u*0.10, Hd*0.76); small('Point the top of your phone at the middle of this screen, then tap it', Hd*0.76 + 38); }
+  if (o.ph === 'ready'){
+    if (!lined){ big('Line up your sights', '#f4ead6', u*0.10, Hd*0.76); small(`Look along the ${lefty ? 'left' : 'right'} side of your phone at their head, then tap Calibrate`, Hd*0.76 + 38); }
     else { big(o.rd[me] ? 'Ready' : TOUCH.on ? 'Get ready' : 'Holster', '#f4ead6', u*0.10, Hd*0.76); small(o.rd[me] ? (o.rd.every(x => x) ? '' : 'Waiting for the other player') : 'Hold your phone down at your side, and keep it still', Hd*0.76 + 38); }
   }
   else if (o.ph === 'steady') big('Steady…', '#f4ead6', u*0.10, Hd*0.3);

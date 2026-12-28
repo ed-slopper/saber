@@ -123,7 +123,7 @@
   #ui .modes button.sel,#home .modes button.sel,#modal .box .modes button.sel{color:var(--ink);border-color:var(--ink)} #modal .modes{justify-content:center;margin:0} body.gun #pdiag{display:none} .modes button:focus-visible{outline:2px solid var(--ink)!important;outline-offset:4px}
   body.gun #touch .ring,body.gun.replaying #onlineBadge{display:none!important} body.gun #lShowIn{display:none}
   #pgun{position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:30px;padding:30px;text-align:center;touch-action:none;background:var(--night);color:var(--ink)} #pgun[hidden]{display:none}
-  #pgun div{font:400 42px/1.1 var(--show);max-width:9.5em} #pgun svg{width:104px;opacity:.75} #pgun.down svg{transform:rotate(180deg)} #pgun.fire{background:#f3f1ec;color:#0b0d12} #pgun.fire div{font-size:88px} #pgun.fire svg{display:none} #pgun.bad{background:#5a140c} #pgun.shot{background:#ffb45a}
+  #pgun div{font:400 42px/1.1 var(--show);max-width:9.5em} #pgun svg{width:104px;opacity:.75} #pgun span{background:var(--ink);color:#0b0d12;border-radius:32px;font:500 21px var(--sans);padding:19px 46px} #pgun span[hidden]{display:none} #pgun.aim div{font-size:36px} #pgun.down svg{transform:rotate(180deg)} #pgun.fire{background:#f3f1ec;color:#0b0d12} #pgun.fire div{font-size:88px} #pgun.fire svg{display:none} #pgun.bad{background:#5a140c} #pgun.shot{background:#ffb45a}
   #phone.gunmode #pCols,#phone.gunmode #pIgn,#phone.gunmode #prc,#phone.gunmode .hilt,#phone.gunmode #pRestart{display:none!important}
   @media (min-aspect-ratio:46/100){ #home{background-size:auto,cover,auto} }
   #home[hidden]{display:none}
@@ -182,7 +182,7 @@
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script src="film.js?v=11"></script>
-<script src="standoff.js?v=2"></script>
+<script src="standoff.js?v=3"></script>
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -3947,7 +3947,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-27b (Standoff: crosshair only while lining up)';
+const BUILD = 'build 2026-12-27c (Standoff: calibrate on the head, like gun sights)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -3961,7 +3961,7 @@ function phoneMain(code){
   const st = document.getElementById('pst'), diag = document.getElementById('pdiag'), panel = document.getElementById('pcal');
   const pad = document.getElementById('pad'), pctx = pad.getContext('2d');
   let left = false, cal = loadCal();
-  diag.innerHTML = holdDiagram(left); if (hash.get('g')) st.textContent = 'Your phone is the gun: its top end is the barrel.';
+  diag.innerHTML = holdDiagram(left); if (hash.get('g')) st.textContent = 'Your phone is the gun: its top end is the barrel, its side is the sights.';
   // The picture stays put on the phone itself: if the browser turns the page mid-swing, turn it back the same amount.
   const PV = {w:innerWidth, h:innerHeight, a:0}, box = document.getElementById('phone');
   function layoutPhone(){
