@@ -182,7 +182,7 @@
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script src="film.js?v=11"></script>
-<script src="standoff.js?v=5"></script>
+<script src="standoff.js?v=6"></script>
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -3947,7 +3947,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-27e (Standoff: 5 to 20 seconds of Steady)';
+const BUILD = 'build 2026-12-27f (Standoff: tap the phone to skip the replay)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -4890,7 +4890,8 @@ if (hash.get('import')){
 }
 if (matchMedia('(pointer:coarse)').matches || /[?&]touch\b/.test(location.search)) document.head.insertAdjacentHTML('beforeend', '<style>#wm,#pbuild{display:none!important}</style>');
 document.querySelectorAll('.ver').forEach(e => e.textContent = BUILD.split(' (')[0]);
-SO.set(hash.get('phone') ? hash.get('g') : store.get('saber.mode') === 'gun', !!hash.get('phone'));
+SO.set(hash.get('phone') ? hash.get('g') : hash.has('standoff') || store.get('saber.mode') === 'gun', !!hash.get('phone') || hash.has('standoff'));   // …/#standoff opens straight in Standoff
+addEventListener('hashchange', () => { if (!hash.get('phone') && new URLSearchParams(location.hash.slice(1)).has('standoff')) SO.pick(true); });
 if (FAMILY){ document.getElementById('bAI').textContent = 'Play the AI'; document.getElementById('bTut').textContent = 'How to hold the phone'; }
 const isTouch = /[?&]touch\b/.test(location.search) || (matchMedia('(pointer:coarse)').matches && !matchMedia('(pointer:fine)').matches);
 const startPhone = (code, p) => { try { localStorage.setItem('saber.lastpc', JSON.stringify({c:code, p:p || ''})); } catch(_){} phoneMain(code); };
