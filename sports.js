@@ -1,6 +1,6 @@
-// Table tennis, tennis and bowling: three quick test versions, all in the saber duel's hall, to see whether they are fun
-// before they get places of their own. SPORT is 'pong', 'tennis', 'bowl' or ''. One player (against the AI, or alone at
-// bowling). Everything here works from how the phone turns; the saber's hand tracking is not involved.
+// Table tennis, tennis, bowling and boxing: four quick test versions, all in the saber duel's hall, to see whether they are fun
+// before they get places of their own. SPORT is 'pong', 'tennis', 'bowl', 'box' or ''. One player (against the AI, or alone at
+// bowling). The ball games work from how the phone turns; boxing reads the saber's hand tracking and never changes it.
 const SP = (() => {
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), sm = x => { x = clamp(x, 0, 1); return x*x*(3 - 2*x); }, rand = (a, b) => a + Math.random()*(b - a);
 const GAMES = {
@@ -18,6 +18,7 @@ const cfg = () => GAMES[SPORT];
 const wrap = a => a - 2*Math.PI*Math.round(a/(2*Math.PI));
 const turned = (v, c) => { const q = Math.cos(c), s = Math.sin(c); return V(v.x*q - v.y*s, v.z, -(v.x*s + v.y*q)); };      // phone (earth) directions → the hall, with the screen straight ahead
 function ctrl(){
+  if (SPORT === 'box') return boxCtrl();
   if (curSlot === 1 && TOUCH.on && !usingPhone()){ const t = SP.tp || {n:0, x:0}; return {have:1, touch:1, n:t.n, w:9, aim:t.x, hook:0, d:V(.25, .9, -.35), f:V(0, .2, -1), lh:lefty}; }
   if (!usingPhone()) return {have:0, lh:lefty};
   const R = phoneNow(), c = phone.g0 ? phone.g0.yaw : Math.atan2(R.y.x, R.y.y), d = turned(R.y, c), f = turned(R.z, c), av = phone.av || V(), w = len(av), now = performance.now(), s = phone.sp || (phone.sp = {n:0, at:0, arm:true, pk:0, aim:0, hook:0, hang:0});
@@ -28,9 +29,11 @@ function ctrl(){
   } else { const need = cfg().swing; if (w < need*.55) s.arm = true; if (phone.g0 && s.arm && w > need && now - s.at > 260){ s.arm = false; s.at = now; s.n++; } }
   return {have:1, cal:!!phone.g0, n:s.n, w:SPORT === 'bowl' ? s.pw || 0 : s.pk, aim:s.aim, hook:s.hook, d, f, lh:lefty};
 }
-function phoneTap(){ if (!usingPhone() || curSlot > 1) return; const p = SO.read(); if (Math.abs(p.pitch) > .9) return; phone.g0 = p; if (phone.sp) phone.sp.hang = 0; buzzPhone(0, 'hit', .6); SO.sfxClick(); }
-function tap(e){ const t = SP.tp || (SP.tp = {n:0, x:0}); t.n++; t.x = SPORT === 'bowl' ? (e.clientX/innerWidth*2 - 1)*.5 : 0; }
-function phoneTell(){ withSlot(1, () => { if (!phoneConn || !phoneConn.open) return;
+function phoneTap(){ if (SPORT === 'box'){ if (usingPhone() && !phone.g0){ phone.g0 = SO.read(); recenterPhone(); buzzPhone(0, 'hit', .6); SO.sfxClick(); } else if (usingPhone() && K.ph === 'wait') recenterPhone(); return; } if (!usingPhone() || curSlot > 1) return; const p = SO.read(); if (Math.abs(p.pitch) > .9) return; phone.g0 = p; if (phone.sp) phone.sp.hang = 0; buzzPhone(0, 'hit', .6); SO.sfxClick(); }
+function tap(e){ const t = SP.tp || (SP.tp = {n:0, x:0}); t.n++; if (SPORT === 'box'){ const x = e.clientX/innerWidth - .5, y = e.clientY/innerHeight; t.x = x; t.z = y > .62 ? x < -.06 ? 'liver' : 'body' : y > .50 ? 'upper' : Math.abs(x) > .10 ? 'temple' : 'nose'; return; } t.x = SPORT === 'bowl' ? (e.clientX/innerWidth*2 - 1)*.5 : 0; }
+function phoneTell(){ if (SPORT === 'box') for (const sl of [1, 3]) withSlot(sl, () => { if (!phoneConn || !phoneConn.open) return;
+  const s = !phone.g0 ? [`Hold it upright in your fist, screen facing ${holdSide(sl === 3 ? !lefty : lefty)}`, 'aim', 'Ready'] : [K.ph === 'down' && K.down === 0 ? 'Punch to get up!' : K.ph === 'over' ? 'Punch to fight again' : K.ph === 'fight' ? 'Punch!' : 'Get ready', 'aim', ''], k = 'b' + s.join('|');
+  if (phone.gk !== k){ phone.gk = k; phoneConn.send({t:'gun', on:1, s:s[0], c:s[1], b:s[2]}); } }); else withSlot(1, () => { if (!phoneConn || !phoneConn.open) return;
   const s = !phone.g0 ? ['Point your phone at the screen', 'aim', 'Calibrate'] : SPORT === 'bowl' ? [B.ph === 'aim' ? 'Point it at the floor, then swing it up at the screen. Keep hold of it!' : 'Rolling…', 'aim', ''] : [Q.ph === 'serve' && Q.srv === 0 ? 'Swing to serve' : Q.ph === 'over' ? 'Game over' : 'Swing!', 'aim', ''];
   const k = 'p' + s.join('|'); if (phone.gk === k) return; phone.gk = k; phoneConn.send({t:'gun', on:1, s:s[0], c:s[1], b:s[2]}); }); }
 
@@ -132,18 +135,134 @@ function stepBowl(dt, c){
   const d = c.have && c.d ? c.d : V(0, -1, -.05), S = F.pose[s > 0 ? 4 : 7] || V(s*.18, 1.4, F.pos.z), dn = norm(lerpV(V(0, -1, -.1), d, .85)); F.pos.x = -s*.22; F.pos.z = LANE.foul + .75; F.ah = F.ah ? lerpV(F.ah, add(S, mul(dn, .54)), 1 - Math.exp(-dt*25)) : add(S, mul(dn, .54)); F.rn = V(0, 0, -1); reach(F, F.ah, V(s, .05, 0), s);
 }
 
+// ---- boxing ------------------------------------------------------------------------------------------------------------
+// The glove follows the phone (the saber's hand reading, used as it is). A quick push throws a punch: pushed ahead it is
+// straight, across it is a hook to the temple, up it is an uppercut to the chin, and from a low hand it goes to the body.
+// The AI's gloves only cover part of him, so the open place is the one to hit. A second phone is the other glove.
+const K = {ph:'wait', t:0, rd:1, clk:0, th:0, turn:1, down:-1, n:0, need:0, up:0, next:2, slow:0, eye:0, last:null};
+const BOX = {rounds:3, len:60, near:.90, need:.24, REACH:.565};
+const COVER = {high:['nose', 'chin'], wide:['temple'], low:['body', 'liver', 'upper']}, HARM = {nose:.80, chin:1.15, upper:1.60, temple:1.35, body:.55, liver:1.0};
+const WORDS = {nose:'In the face', chin:'On the chin!', upper:'Under the chin!', temple:'Temple!', body:'Body shot', liver:'Liver shot!', block:'Blocked'};
+const thud = (k, soft) => { SO.burst('lowpass', soft ? 420 : 900, 120, .9*k + .2, .10); SO.tone(soft ? 95 : 140, 45, .9*k + .1, .13); if (!soft) SO.burst('bandpass', 1900, 700, .55*k, .045); }, bell = (n = 1) => { for (let i = 0; i < n; i++) for (const [f, a] of [[1180, .4], [2660, .18], [4100, .07]]) SO.tone(f, f*.996, a, .9, 'sine', i*.28); };
+function boxCtrl(){
+  if (curSlot === 1 && TOUCH.on && !usingPhone()){ const t = SP.tp || {n:0, x:0, y:0}; return {have:1, cal:1, touch:1, n:t.n, pk:.75, z:t.z || 'nose', sd:t.x < 0 ? -1 : 1, h:V(lefty ? -.12 : .12, .10, .24), lh:lefty}; }
+  if (!usingPhone()) return {have:0, h:V(lefty ? -.12 : .12, .10, .24), lh:lefty};
+  const h = phoneCtrl().h, now = performance.now(), s = phone.bx || (phone.bx = {n:0, at:0, arm:true, pk:0, H:[], mv:V(), low:0}), pw = phone.sw ? phonePower(phone.sw) : 0, hard = phone.sw ? clamp(Math.max((phone.sw.a - 6)/52, (phone.sw.g - 4)/24), .06, 1.15) : 0, at = add(phone.w ? phoneLocal(phone.w.I) : V(), mul(h, .5));
+  s.H.push({t:now, p:at, y:h.y}); while (s.H.length > 2 && now - s.H[0].t > 130) s.H.shift();
+  if (pw < BOX.need*.6) s.arm = true;
+  if (phone.g0 && s.arm && pw > BOX.need && now - s.at > 360){ s.arm = false; s.at = now; s.n++; s.pk = 0; s.from = s.H[0].p; s.low = s.H[0].y < -.06 ? 1 : 0; s.R0 = phone.R0; }
+  if (s.from && now - s.at < 170){ s.pk = Math.max(s.pk, hard); if (s.R0 === phone.R0) s.mv = sub(at, s.from); }
+  return {have:1, cal:!!phone.g0, n:s.n, pk:s.pk, mv:s.mv, low:s.low, h, lh:lefty};
+}
+const boxReady = c => c.have && c.cal;
+// which punch a push is: across = hook, up = uppercut, otherwise straight. s: the hand (1 right, -1 left)
+function kind(c, s){
+  if (c.touch) return c.z; const m = c.mv || V(), inn = -s*m.x, z = Math.max(m.z, 0);
+  if (m.y > .045 && m.y > z*.75 && m.y > inn) return 'upper';
+  if (c.low || m.y < -.05 - z*.45) return inn > z*.6 && s < 0 ? 'liver' : 'body';
+  if (inn > .045 && inn > z*.80) return 'temple';
+  return m.y < -.01 ? 'chin' : 'nose';
+}
+function spot(O, zone, s){      // where a punch from hand s lands, and which way the glove comes in
+  const b = basisOf(O), hd = V(O.pts[0].x, O.pts[0].y, O.pts[0].z), bd = V(O.pts[2].x, O.pts[2].y, O.pts[2].z), at = (o, x, y, z) => toWorld(b, o, V(x, y, z)), k = -s;
+  return zone === 'temple' ? at(hd, k*.19, .02, .06) : zone === 'upper' ? at(hd, k*.01, -.19, .11) : zone === 'chin' ? at(hd, 0, -.08, .19) : zone === 'body' ? at(bd, 0, .02, .23) : zone === 'liver' ? at(bd, k*.20, .0, .13) : at(hd, 0, .0, .20);
+}
+function throwP(F, s, zone, pk, tel){ if (F.pun[s]) return; const tired = .45 + .55*F.st; F.pun[s] = {s, zone, pk, tired, t:-tel, tel, tf:F.idx ? .17 : clamp(.17 - .05*pk, .10, .17)}; F.st = Math.max(0, F.st - .10 - .08*pk); }
+function guardAt(F, s, c){      // where a glove is when it isn't punching
+  const b = basisOf(F), o = F.anchor || add(F.pos, V(0, 1.36, 0)), bob = .008*Math.sin(gameTime*3.1 + s + F.idx*2), L = (x, y, z) => toWorld(b, o, V(x, y + bob, z));
+  if (F.idx === 0){ if (K.ph === 'down' || K.ph === 'over' || K.ph === 'rest') return L(s*.27, -.24, .26); const main = s === (c.lh ? -1 : 1), q = main ? c : c.c2; if (q && q.h) return L(q.h.x + s*.03, q.h.y - .05, q.h.z + .15); return L(s*.17, -.04, .33); }
+  if (F.daze > .6 || K.ph !== 'fight') return L(s*.19, -.10, .24);
+  return F.gd === 'wide' ? L(s*.165, .20, .13) : F.gd === 'low' ? L(s*.11, -.17, .25) : L(s*.068, .16, .25);
+}
+function glove(F, s, c, dt){      // moves one glove and tells when a punch arrives
+  const g = guardAt(F, s, c), q = s > 0 === (F.saber.hand === 6) ? F.saber : F.saber2, p = F.pun[s], O = fighters[1 - F.idx], key = 'gl' + s; let h = F[key] ? lerpV(F[key], g, 1 - Math.exp(-dt*(F.idx ? 13 : 30))) : g, hit = false;
+  if (p){ p.t += dt; const src = p.from || (p.from = {...h}), b = basisOf(F);
+    if (p.t < 0){ const u = sm(1 + p.t/p.tel); h = lerpV(src, add(g, add(mul(b.f, -.10), mul(b.r, s*(p.zone === 'temple' || p.zone === 'liver' ? .20 : .05)))), u); p.a = {...h}; }      // the wind-up shows what is coming
+    else { const a = p.a || src, T = spot(O, p.zone, s), mid = add(lerpV(a, T, .5), p.zone === 'temple' || p.zone === 'liver' ? mul(b.r, s*.24) : p.zone === 'upper' ? mul(UP, -.24) : V()), u = Math.min(1, p.t/p.tf), e = u*u*(1.6 - .6*u);
+      if (p.t <= p.tf){ h = lerpV(lerpV(a, mid, e), lerpV(mid, T, e), e); p.end = h; } if (u >= 1 && !p.done){ p.done = hit = true; p.T = T; p.end = h = T; }
+      if (p.t > p.tf){ const w = sm((p.t - p.tf - .05)/.22); h = lerpV(p.end, g, w); if (w >= 1) F.pun[s] = null; } } }
+  const S = F.pose[s > 0 ? 4 : 7]; if (S){ const off = sub(h, S), l = len(off); if (l > BOX.REACH) h = add(S, mul(off, BOX.REACH/l)); } F[key] = q.h = h; const el = F.pose[s > 0 ? 5 : 8] || S || F.pos, f = norm(sub(h, el)), dd = sub(UP, mul(f, f.y)); q.d = len(dd) > .15 ? norm(dd) : norm(mul(F.fwd, -1)); q.v = V(); q.dv = V(); q.fa = f; return hit ? p : null;
+}
+function land(F, O, p){      // a punch has arrived
+  const me = F.idx === 0, stun = O.daze > .6; let blocked = false; if (O.fallen || K.ph !== 'fight') return;
+  if (O.idx === 1){ const free = !stun && !O.pun[1] && !O.pun[-1]; blocked = free && COVER[O.gd].includes(p.zone); if (free && !blocked && Math.random() < .55*AI.skill){ blocked = true; O.gd = Object.keys(COVER).find(k => COVER[k].includes(p.zone)); O.gdT = .8; } } else { const A = p.T, Bq = add(A, mul(sub(F.pose[p.s > 0 ? 4 : 7], A), .4)); for (const s of [1, -1]) if (!O.pun[s] && O['gl' + s]){ const g = O['gl' + s], d = sub(Bq, A), t = clamp(dot(sub(g, A), d)/dot(d, d), 0, 1); if (dist(g, add(A, mul(d, t))) < .185) blocked = true; } }
+  const head = p.zone !== 'body' && p.zone !== 'liver', force = (.25 + p.pk)*p.tired, imp = force*HARM[p.zone]*(blocked ? .14 : 1)*(me ? 1 : .85 + .45*AI.skill), dir = norm(sub(O.pos, F.pos)), side = basisOf(F).r;
+  thud(clamp(.25 + imp*.5, .2, 1), blocked || !head); if (me){ F.pts2 += blocked ? 0 : 1; lastBuzz = 0; withSlot(p.s === (lefty ? -1 : 1) ? 1 : 3, () => buzzPhone(0, 'hit', clamp(.35 + imp*.5, 0, 1))); K.last = {z:blocked ? 'block' : p.zone, imp}; } else { shake(blocked ? .25 : .45 + .4*imp); if (!blocked){ hurtT = performance.now(); hurtA = clamp(.3 + .5*imp, 0, 1); F.pts2++; } lastBuzz = 0; withSlot(1, () => buzzPhone(0, blocked ? 'parry' : 'hurt', .8)); }
+  O.daze = Math.min(1.2, O.daze + imp*(head ? .27 : .12)); O.dmg = Math.min(1, O.dmg + imp*(head ? .055 : .07)); if (!head) O.st = Math.max(0, O.st - imp*.22);
+  const push = p.zone === 'temple' ? mul(side, -p.s) : p.zone === 'upper' ? norm(add(UP, mul(dir, .7))) : dir; if (head) O.snv = add(O.snv, mul(push, clamp(imp, .1, 1.6)*2.0)); else O.dip = clamp(imp*.5, .1, .6);
+  if (!blocked && O.idx === 1 && Math.random() < .25 + .55*AI.skill){ O.gd = p.zone === 'temple' ? 'wide' : head && p.zone !== 'upper' ? 'high' : 'low'; O.gdT = rand(.7, 1.5); }
+  if (me && !blocked && imp > .55) say(WORDS[p.zone]);
+  const limit = 1.60 - .65*O.dmg - (stun ? .35 : 0); if (!blocked && (head ? imp > limit || O.daze >= 1.15 : p.zone === 'liver' && imp > 1.12 - .4*O.dmg)) O.drop = {t:head ? 0 : .45, push, imp, head};      // a liver shot takes a moment
+}
+function fall(O, d){
+  O.fallen = true; O.drop = null; O.kd++; O.pun = {}; fighters[1 - O.idx].pun = {}; K.ph = 'down'; K.t = 0; K.down = O.idx; K.n = 0; K.slow = .9; K.up = 0; O.free = true; const k = clamp(d.imp, .6, 2.2)*.0085;
+  for (const p of O.pts){ p.ctl = false; const w = p.j === 0 ? 1.7 : p.y > 1 ? 1 : p.y > .6 ? .4 : 0; p.px = p.x - d.push.x*k*w; p.py = p.y - Math.max(0, d.push.y)*k*w*.4; p.pz = p.z - d.push.z*k*w; }
+  thud(1); K.at = O.kd >= 3 || d.imp > 2.35 ? 99 : 3 + 4.5*O.dmg + d.imp*1.1 + rand(-.5, 1.5); if (O.idx === 1 && K.at < 99 && K.at > 9.4) K.at = Math.random() < .5 ? 9 : 99; K.need = 4 + Math.round(5*O.dmg) + O.kd; K.up = 0; say(O.idx ? 'He\'s down!' : 'You\'re down!'); SO.burst('lowpass', 260, 70, 1, .22, .45);
+}
+function rise(O){ O.fallen = false; O.rise = 0; O.lie = O.pts.slice(0, 16).map(p => V(p.x, p.y, p.z)); const m = O.pts[3], r = Math.hypot(m.x, m.z), k = r > 6 ? 6/r : 1; O.pos = V(m.x*k, 0, m.z*k); O.feet = null; for (const p of O.pts) p.ctl = true; O.daze = .45; O.st = Math.max(O.st, .5); O.snv = V(); O.sn = V(); K.ph = 'walk'; K.t = 0; K.down = -1; }
+function finish(w, why){ K.ph = 'over'; K.t = 0; K.win = w; K.why = why; bell(3); w === 0 ? snd.win() : 0; }
+function boxReset(){
+  Object.assign(K, {ph:'wait', t:0, rd:1, clk:BOX.len, th:0, down:-1, slow:0, up:0, next:2, last:null, eye:0, lk:null, seen:0});
+  for (const F of fighters){ Object.assign(F, {dmg:0, daze:0, st:1, kd:0, pts2:0, pun:{}, gd:'high', gdT:1, sn:V(), snv:V(), dip:0, drop:null, fallen:false, free:false, rise:1, lie:null, gl1:null, 'gl-1':null, bn:[null, null]}); const m = F.idx === 0 && lefty ? 9 : 6; F.saber.hand = m; F.saber.held = true; F.saber2 = {h:V(), v:V(), d:V(0, 1, 0), dv:V(), held:true, on:false, hand:m === 6 ? 9 : 6, free:null, dropT:0}; }
+}
+function stepBox(dt, c){
+  const F = fighters[0], O = fighters[1], sk = AI.skill; if (K.slow > 0){ K.slow -= dt; dt *= .35; } Q.t += dt; K.t += dt; const main = c.lh ? -1 : 1, before = K.ph;
+  if (K.ph === 'wait' && boxReady(c)){ K.ph = 'walk'; K.t = 0; }
+  // how far apart they want to be; they walk there by themselves, and circle a little while they fight
+  const gap = K.ph === 'wait' ? 6.6 : K.ph === 'down' || K.ph === 'rest' || K.ph === 'over' ? 2.3 : BOX.near; if (K.ph === 'fight'){ if (Math.random() < dt*.15) K.turn *= -1; K.th += K.turn*.10*dt; }
+  const ax = V(Math.sin(K.th), 0, Math.cos(K.th)); let reached = true;
+  for (const P of fighters){ if (P.fallen || P.rise < 1) { reached = false; continue; } const E = fighters[1 - P.idx], to = E.fallen ? add(V(E.pts[3].x, 0, E.pts[3].z), mul(ax, (P.idx ? -1 : 1)*gap)) : mul(ax, (P.idx ? -1 : 1)*gap/2), d = sub(to, P.pos); d.y = 0; const l = len(d), v = Math.min(K.ph === 'walk' && K.t > .1 ? 1.45 : 1.1, l*7); if (l > .002) P.pos = add(P.pos, mul(d, Math.min(1, v*dt/l))); P.pos.y = 0; if (l > .07) reached = false; }
+  for (const P of fighters){ const E = fighters[1 - P.idx], d = E.fallen ? sub(V(E.pts[3].x, 0, E.pts[3].z), P.pos) : sub(E.pos, P.pos); d.y = 0; if (!P.fallen && len(d) > .1) P.fwd = norm(lerpV(P.fwd, norm(d), 1 - Math.exp(-dt*9))); }
+  if (K.ph === 'walk' && reached && K.t > .8){ K.ph = 'fight'; K.t = 0; K.next = rand(1.3, 2.2); if (K.seen !== K.rd){ K.seen = K.rd; bell(); say(`Round ${K.rd}`); } }
+  // your punches
+  [[c, main], [c.c2, -main]].forEach(([q, s], i) => { if (!q || !q.have) return; const was = F.bn[i]; F.bn[i] = q.n; if (was === null || q.n <= was) { const p = F.pun[s]; if (p && !p.done && !q.touch && p.t < p.tf*.75){ p.pk = Math.max(p.pk, q.pk); p.zone = kind(q, s); if (q.mv && q.mv.z < -.05 && Math.abs(q.mv.x) < .05 && q.mv.y < .04) F.pun[s] = null; } return; }      // pulling the hand back is not a punch
+    if (K.ph === 'fight'){ const h = q.touch ? q.sd : s; throwP(F, h, kind(q, h), q.pk || .25, 0); snd.swish(); } else if (K.ph === 'down' && K.down === 0 && K.t > 1) K.up++; else if (K.ph === 'over' && K.t > 2.5) boxReset(); });
+  // the AI: moves his guard about, and punches with a wind-up you can see
+  O.gdT -= dt; if (O.gdT < 0){ O.gd = ['high', 'wide', 'low'][Math.floor(Math.random()*3)]; O.gdT = rand(.9, 2.0) - .6*sk; }
+  if (K.ph === 'fight'){ K.clk -= dt; K.next -= dt*(O.daze > .6 ? .2 : 1); if (K.next < 0 && !O.pun[1] && !O.pun[-1]){ const r = Math.random(), s = Math.random() < .6 ? -1 : 1; throwP(O, s, r < .45 ? 'nose' : r < .72 ? 'temple' : r < .85 ? 'upper' : s < 0 ? 'liver' : 'body', .15 + rand(.05, .55) + .40*sk, .52 - .24*sk); K.next = Math.random() < .25 + .3*sk ? .12 : rand(1.0, 2.0) - .85*sk; }
+    if (K.clk <= 0){ bell(2); if (K.rd >= BOX.rounds){ const a = F.pts2 - 4*F.kd, b = O.pts2 - 4*O.kd; finish(a === b ? -1 : a > b ? 0 : 1, 'on points'); } else { K.ph = 'rest'; K.t = 0; K.rd++; K.clk = BOX.len; } } }
+  else if (K.ph === 'rest' && K.t > 5){ K.ph = 'walk'; K.t = 0; }
+  else if (K.ph === 'down'){ const n = Math.max(0, Math.floor((K.t - 1)/.95)), D = fighters[K.down]; if (n > K.n && n <= 10){ K.n = n; SO.tone(n === 10 ? 330 : 520, 500, .16, .10, 'triangle'); } if (K.n >= 10) finish(1 - K.down, 'by knockout'); else if (D.kd >= 3 && K.t > 2.2) finish(1 - K.down, 'three knockdowns'); else if (K.down ? K.t > 1 + K.at*.95 : K.up >= K.need && K.t > 2.2) rise(D); }
+  else if (K.ph === 'over' && K.t > 9) boxReset();
+  if (K.ph !== 'fight' && before === 'fight') for (const P of fighters) P.pun = {};
+  for (const P of fighters){
+    P.st = Math.min(1, P.st + dt*(K.ph === 'fight' ? .16 : .4)); P.daze = Math.max(0, P.daze - dt*(K.ph === 'fight' ? .17 : .3)); P.dip = Math.max(0, P.dip - dt*1.6); P.crouch = P.fallen ? 0 : P.dip + (K.ph === 'fight' ? .10 : 0);
+    if (P.drop && !P.fallen){ P.drop.t -= dt; if (P.drop.t <= 0 && K.ph === 'fight') fall(P, P.drop); }
+    P.snv = add(P.snv, mul(add(mul(P.sn, 190), mul(P.snv, 17)), -dt)); P.sn = add(P.sn, mul(P.snv, dt)); const m = len(P.sn); if (m > .16) P.sn = mul(P.sn, .16/m);
+    if (P.fallen){ const h6 = P.pts[P.saber.hand], h9 = P.pts[P.saber2.hand]; for (const [q, h, e] of [[P.saber, h6, P.pts[P.saber.hand - 1]], [P.saber2, h9, P.pts[P.saber2.hand - 1]]]){ q.h = V(h.x, h.y, h.z); q.fa = norm(sub(h, e)); const d = sub(UP, mul(q.fa, q.fa.y)); q.d = len(d) > .15 ? norm(d) : V(1, 0, 0); } bodyStep(P, dt, P.ratio || 1); continue; }
+    const hits = [1, -1].map(s => glove(P, s, c, dt)), pu = P.pun[1] || P.pun[-1], lunge = pu && pu.t > 0 ? .20*Math.sin(Math.PI*clamp(pu.t/(pu.tf*2 + .1), 0, 1)) : 0, o = P.pos; P.pos = add(o, mul(P.fwd, lunge)); computePose(P); P.pos = o;
+    const wob = P.daze > .6 && K.ph === 'fight' ? .035 : 0, sw = add(P.sn, V(wob*Math.sin(gameTime*5), 0, wob*Math.cos(gameTime*4.1))); P.pose[0] = add(P.pose[0], sw); P.pose[1] = add(P.pose[1], mul(sw, .3));
+    if (P.rise < 1){ P.rise = Math.min(1, P.rise + dt/1.5); const e = sm(P.rise); for (let j = 0; j < 16; j++) P.pose[j] = lerpV(P.lie[j], P.pose[j], e); for (const q of [P.saber, P.saber2]) q.h = {...P.pose[q.hand]}; }
+    bodyStep(P, dt, 1); for (const p of hits) if (p) land(P, fighters[1 - P.idx], p);
+  }
+}
+const handled = () => { const F = fighters[0]; return F && F.fallen ? 1 : 0; };
+function boxCam(S, me, tall){
+  const a = S.f[me].p, b = S.f[1 - me].p, F = fighters[0], O = fighters[1]; K.eye += (handled() - K.eye)*.07; const e = sm(K.eye), up = F.rise < 1 ? sm(F.rise) : 1;
+  const p = v3(a[0], a[1] + .05, a[2]).addScaledVector(v3(F.fwd.x, 0, F.fwd.z), .03); if (e > .002){ const low = v3(F.pos.x - F.fwd.x*.5, .30, F.pos.z - F.fwd.z*.5); p.lerp(low, e); }
+  const t = v3(b[0], b[1] - (O.fallen ? 0 : .10), b[2]).lerp(v3(O.pos.x, 1.5, O.pos.z), e); K.lk = K.lk && K.lk.distanceTo(t) < 3 ? K.lk.lerp(t, .16) : t; const f = 74 + tall; if (camera.fov !== f){ camera.fov = f; camera.updateProjectionMatrix(); } camera.position.copy(p); camera.lookAt(K.lk); if (e > .002) camera.rotateZ(.30*e*up);
+}
+function boxHud(c, Wd, Hd, text, u){
+  const F = fighters[0], O = fighters[1]; if (!F || !O || !O.pun) return; const w = Math.min(300, Wd*.30), y = Wd < 620 ? 84 : TOUCH.on ? 30 : 74, bar = (x, P, name, right) => { const k = clamp(1 - P.dmg*.62 - P.daze*.38, 0, 1); c.save(); c.fillStyle = '#05070da0'; c.fillRect(x, y, w, 7); c.fillStyle = k < .35 ? '#ff5a3a' : '#f3f1ec'; c.fillRect(right ? x + w*(1 - k) : x, y, w*k, 7); c.fillStyle = '#f3f1ec70'; c.fillRect(right ? x + w*(1 - P.st) : x, y + 10, w*P.st, 2); c.font = '500 17px Jost, system-ui'; c.textAlign = right ? 'right' : 'left'; c.fillStyle = '#f3f1ec'; c.shadowColor = '#000'; c.shadowBlur = 8; c.fillText(name, right ? x + w : x, y - 8); c.restore(); };
+  bar(Wd/2 - w - 60, F, 'You', true); bar(Wd/2 + 60, O, 'AI', false); const cl = Math.max(0, Math.ceil(K.clk)); text(`${Math.floor(cl/60)}:${String(cl%60).padStart(2, '0')}`, 1, 34, y + 10);
+  if (K.ph === 'down'){ if (K.n) text(String(K.n), 1, u*.24, Hd*.46); if (K.down === 0 && K.t > 1) text(TOUCH.on ? 'Tap to get up!' : 'Punch to get up!', 0, 28, Hd*.80); }
+  else if (K.ph === 'rest') text(`Round ${K.rd}`, 1, u*.12, Hd*.42); else if (K.ph === 'over'){ text(K.win < 0 ? 'Draw' : K.win ? 'AI wins' : 'You win!', 1, u*.14, Hd*.42); text(K.win < 0 ? '' : K.why, 0, 24, Hd*.42 + 40); if (K.t > 2.5) text(TOUCH.on ? 'Tap to fight again' : 'Punch to fight again', 0, 24, Hd*.88); }
+  else if (K.ph === 'fight' && K.rd === 1 && K.clk > BOX.len - 9) text(TOUCH.on ? 'Tap where you want to hit him' : 'Hit him where his gloves aren\'t', 0, 24, Hd*.90);
+}
+
 // ---- each round, each step ---------------------------------------------------------------------------------------------
-function setup(){ const g = cfg(), z = g ? g.stand : LANE.foul + .75, c = colOf(1) || '#3aa0ff'; fighters = [makeFighter(0, V(0, 0, z), nameOf(1), c, 1, V(0, 0, -1)), makeFighter(1, g ? V(0, 0, -z) : V(-2.4, 0, 4.6), 'AI', c === '#ff3a3a' ? '#3aa0ff' : '#ff3a3a', 0, g ? V(0, 0, 1) : norm(V(1, 0, -1.2)))]; }
+function setup(){ const g = cfg() || (SPORT === 'box' ? {stand:3.3} : null), z = g ? g.stand : LANE.foul + .75, c = colOf(1) || '#3aa0ff'; fighters = [makeFighter(0, V(0, 0, z), nameOf(1), c, 1, V(0, 0, -1)), makeFighter(1, g ? V(0, 0, -z) : V(-2.4, 0, 4.6), 'AI', c === '#ff3a3a' ? '#3aa0ff' : '#ff3a3a', 0, g ? V(0, 0, 1) : norm(V(1, 0, -1.2)))]; }
 function reset(){
   READY.on = false; Object.assign(Q, {t:0, wait:0, sc:[0, 0], n:0, msg:'', msgT:-9}); for (const F of fighters){ F.sn = null; F.swT = -9; F.pw = 0; F.ah = F.ad = null; F.rn = V(0, 0, 1); F.rdy = true; F.saber.on = false; }
-  Q.ball.p = V(0, -5, 0); Q.ball.v = V(); if (SPORT === 'bowl'){ B.ph = 'aim'; B.rolls = []; B.t = 0; rack(); } else serve();
+  Q.ball.p = V(0, -5, 0); Q.ball.v = V(); if (SPORT === 'box') boxReset(); else if (SPORT === 'bowl'){ B.ph = 'aim'; B.rolls = []; B.t = 0; rack(); } else serve();
 }
 function step(dt, ctrls){
   if (!(dt > 0)) return; gameTime += dt; stepCount++; const ratio = lastSdt > 0 ? dt/lastSdt : 1; lastSdt = dt; const c = ctrls[0] || {}, F = fighters[0], O = fighters[1];
+  if (SPORT === 'box') return stepBox(dt, c);
   if (SPORT === 'bowl'){ stepBowl(dt, c); O.saber.h = toWorld(basisOf(O), O.pos, V(.3, .84, .05)); O.saber.d = V(0, 1, 0); O.saber.held = false; } else { O.saber.held = true; const n = Math.max(1, Math.ceil(dt/.004)); for (let i = 0; i < n; i++) stepBall(dt/n, i ? {...c, n:F.sn === null ? c.n : F.sn} : c); arm(F, 0, c, dt); arm(O, 1, {}, dt); }
   for (const P of fighters){ computePose(P); bodyStep(P, dt, ratio); }
 }
-const snapR = F => ({sp:1, n:P3(F.rn || V(0, 0, 1))}), snap = () => ({k:SPORT});
+const snapR = (F, q) => SPORT === 'box' ? {sp:1, n:P3((q || F.saber).fa || V(0, 0, 1))} : ({sp:1, n:P3(F.rn || V(0, 0, 1))}), snap = () => ({k:SPORT});
 
 // ---- what it looks like: plain shapes in the hall for now -----------------------------------------------------------------
 let G = null; const sets = {}, bats = {}, X = {};
@@ -170,13 +289,18 @@ function bat(i){      // handle at 0, the head along +y, its face along z
   else { const c = M(i ? 0x9c1410 : 0x1450a0, .3, .3), h = add(new THREE.TorusGeometry(.13, .0095, 10, 44), c, .50); h.scale.y = 1.28; const s = add(new THREE.CircleGeometry(.128, 36), X.netM.clone(), .50); s.scale.y = 1.28; const u = s.geometry.attributes.uv; for (let q = 0; q < u.count; q++) u.setXY(q, u.getX(q)*14, u.getY(q)*14); for (const e of [-1, 1]){ const r = add(new THREE.CylinderGeometry(.0075, .0075, .17, 8), c, .275); r.position.x = e*.032; r.rotation.z = -e*.40; } add(new THREE.CylinderGeometry(.013, .012, .13, 12), c, .15); add(new THREE.CylinderGeometry(.0165, .0175, .19, 12), M(0x0c0c0e, .85), .0); }
   scene.add(g); return g;
 }
+function mitt(i, s){      // a boxing glove: the fist along +z, the thumb side up
+  const k = 'box' + i, F = fighters[+String(i).replace('b', '')], sig = F ? F.color + F.saber.hand : ''; let g = bats[k]; if (g && g.userData.sig !== sig){ scene.remove(g); g = null; } if (!g){ g = bats[k] = new THREE.Group(); g.userData.sig = sig; const M = X.mat, main = String(i)[0] !== 'b', red = F && /^#(ff|b0)/.test(F.color), hand = main === (F.saber.hand === 6) ? 1 : -1, c = M(red ? 0xa01008 : 0x0c3c9a, .34), ball = (x, y, z, a, b, d) => { const o = new THREE.Mesh(new THREE.SphereGeometry(1, 30, 22), c); o.position.set(x, y, z); o.scale.set(a, b, d); o.castShadow = true; g.add(o); return o; }, cuff = (z, r0, r1, l, m) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, l, 28).rotateX(Math.PI/2), m); o.position.z = z; o.castShadow = true; g.add(o); };
+    ball(0, 0, .038, .074, .084, .088); ball(0, -.004, -.018, .066, .074, .075); ball(-hand*.012, .068, .018, .030, .030, .056).rotation.x = -.25; cuff(-.095, .054, .060, .085, c); cuff(-.082, .0575, .0575, .022, M(0xc8ccd2, .6)); scene.add(g); }
+  g.visible = !!s.held; const z = v3(...s.n).normalize(), y = v3(...s.d); y.addScaledVector(z, -y.dot(z)); if (y.lengthSq() < 1e-4) y.set(1, 0, 0); y.normalize(); g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(v3().crossVectors(y, z), y, z)); g.position.set(...s.h); g.scale.setScalar(+String(i).replace('b', '') === 0 ? .98 : 1);
+}
 function racket(fv, s, i){
-  for (const k of ['hilt', 'core', 'glow', 'trail']) fv[k].visible = false; if (typeof i !== 'number' || SPORT === 'bowl' || !X.mat) return; const g = bat(i); g.visible = !!s.held;
+  for (const k of ['hilt', 'core', 'glow', 'trail']) fv[k].visible = false; if (SPORT === 'box'){ if (X.mat) mitt(i, s); return; } if (typeof i !== 'number' || SPORT === 'bowl' || !X.mat) return; const g = bat(i); g.visible = !!s.held;
   const y = v3(...s.d).normalize(), z = v3(...(s.n || [0, 0, 1])); z.addScaledVector(y, -z.dot(y)).normalize(); g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(v3().crossVectors(y, z), y, z)); g.position.set(...s.h);
 }
 function tick(){      // every frame, after the round has moved on
   for (const k in bats) if (!SPORT || !k.startsWith(SPORT)) bats[k].visible = false; if (!SPORT || !film){ if (G) G.visible = false; return; }
-  build(); G.visible = true; for (const k in sets) sets[k].visible = k === SPORT; for (const k in X.ball) X.ball[k].visible = k === SPORT; X.trail.visible = SPORT !== 'bowl'; phoneTell();
+  build(); G.visible = true; for (const k in sets) sets[k].visible = k === SPORT; for (const k in X.ball) X.ball[k].visible = k === SPORT; X.trail.visible = !!cfg(); phoneTell(); if (SPORT === 'box'){ X.shade.visible = false; return; }
   if (SPORT === 'bowl'){
     X.shade.visible = false; X.pins.forEach((o, i) => { const p = B.pins[i]; o.visible = !!p && !p.gone; if (!o.visible) return; o.position.set(p.x, .003 + p.y + .045*Math.sin(p.a), p.z); o.quaternion.setFromAxisAngle(v3(p.dz, 0, -p.dx), p.a); });
     const F = fighters[0], hand = B.ph !== 'roll'; X.bowl.visible = B.ph === 'aim' || (B.ph === 'roll' && B.p.y > -2); if (hand) X.bowl.position.set(F.saber.h.x, F.saber.h.y - .11, F.saber.h.z); else { X.bowl.position.set(B.p.x, B.p.y, B.p.z); X.bowl.rotation.set(-B.spin, 0, 0); } return; }
@@ -184,7 +308,7 @@ function tick(){      // every frame, after the round has moved on
   X.tr.unshift([p.x, p.y, p.z]); X.tr.length = Math.min(X.tr.length, 14); const a = X.trail.geometry.attributes, live = Q.ph === 'rally'; for (let i = 0; i < 14; i++){ const q = X.tr[Math.min(i, X.tr.length - 1)], k = live ? .5*(1 - i/13) : 0; a.position.setXYZ(i, ...q); a.color.setXYZ(i, k, k*.8, k*.5); } a.position.needsUpdate = a.color.needsUpdate = true;
 }
 function cam(S, me, aspect){
-  const F = fighters[0], tall = aspect < .8 ? 14 : 0; let p, l, f; X.cx = (X.cx || 0) + ((F ? F.pos.x : 0) - (X.cx || 0))*.12;
+  const F = fighters[0], tall = aspect < .8 ? 14 : 0; if (SPORT === 'box') return boxCam(S, me, tall); let p, l, f; X.cx = (X.cx || 0) + ((F ? F.pos.x : 0) - (X.cx || 0))*.12;
   if (SPORT === 'pong'){ const e = S.f[me].p; p = v3(e[0]*.9, 1.62, GAMES.pong.stand - .02); l = v3(X.cx*.45, .72, -.75); f = 58; }
   else if (SPORT === 'tennis'){ p = v3(X.cx*.55, 3.0, 11.6); l = v3(X.cx*.35, .75, -1.2); f = 46; }
   else { const go = B.ph === 'roll' || B.ph === 'score' ? 1 : 0; B.cam += (go - B.cam)*(go ? .02 : .08); const k = sm(B.cam); p = v3(0, 1.70 - .35*k, LANE.foul + .85 - k*8.2); l = v3(0, .25 + .05*k, -3.6 - 3.4*k); f = 50; }
@@ -193,12 +317,13 @@ function cam(S, me, aspect){
 function hudDraw(c, Wd, Hd){
   const u = Math.min(Hd, Wd), text = (s, big, size, y, a = 1) => { c.save(); c.globalAlpha = a; c.textAlign = 'center'; c.font = `${big ? '400' : '500'} ${size}px ${big ? 'Italiana, Georgia, serif' : 'Jost, system-ui'}`; c.shadowColor = '#000'; c.shadowBlur = 12; c.fillStyle = '#f3f1ec'; fitText(c, s, Wd/2, y, Wd); c.restore(); };
   if (!TOUCH.on && !withSlot(1, usingPhone)) return;
-  if (!TOUCH.on && withSlot(1, () => !phone.g0)){ text('Get ready', 1, u*.09, Hd*.74); text('Point your phone at the middle of the screen and tap Calibrate', 0, 22, Hd*.74 + 36); return; }
+  if (!TOUCH.on && withSlot(1, () => !phone.g0)){ text('Get ready', 1, u*.09, Hd*.74); text(SPORT === 'box' ? 'Hold your phone upright in your fist, then tap it' : 'Point your phone at the middle of the screen and tap Calibrate', 0, 22, Hd*.74 + 36); if (SPORT === 'box' && !withSlot(3, usingPhone)) text('For two gloves, add a second phone in Options on your phone', 0, 17, Hd*.74 + 66, .75); return; }
+  if (SPORT === 'box') boxHud(c, Wd, Hd, text, u); else
   if (SPORT === 'bowl'){
     const fr = frames(), w = Math.min(64, (Wd - 24)/10), x0 = Wd/2 - w*5, y0 = TOUCH.on ? 8 : 54, h = 50; c.save(); c.textAlign = 'center'; fr.forEach((f, i) => { const x = x0 + i*w; c.fillStyle = '#05070dc0'; c.fillRect(x, y0, w - 2, h); c.fillStyle = '#f3f1ec'; c.font = '500 16px Jost, system-ui'; c.fillText(f.m.join(' '), x + w/2 - 1, y0 + 19); c.font = '400 18px Jost, system-ui'; if (f.sum !== null) c.fillText(f.sum, x + w/2 - 1, y0 + 42); }); c.restore();
     if (B.ph === 'aim' && B.rolls.length < 3) text(TOUCH.on ? 'Tap to bowl: tap left or right to aim' : 'Point your phone at the floor, then swing it up at the screen. Keep hold of it!', 0, 22, Hd*.88); }
   else { text(scoreText(), 1, 40, TOUCH.on ? 44 : 92); if (Q.ph === 'serve' && Q.srv === 0) text(TOUCH.on ? 'Tap to serve' : 'Swing to serve', 0, 24, Hd*.88); else if (Q.sc[0] + Q.sc[1] < 2 && Q.ph === 'rally' && Q.turn === 0) text(TOUCH.on ? 'Tap as the ball reaches you' : 'Swing as the ball reaches you', 0, 24, Hd*.88); }
   const age = Q.t - Q.msgT; if (Q.msg && age < 1.6) text(Q.msg, 1, u*.13, Hd*.40, clamp((1.6 - age)*2, 0, 1));
 }
-return {GAMES, ctrl, phoneTap, tap, setup, reset, step, snapR, snap, racket, tick, cam, hud:hudDraw, third:() => SPORT === 'tennis', frames, afterRoll, Q, B, NAMES:{pong:'Table tennis', tennis:'Tennis', bowl:'Bowling'}};
+return {GAMES, ctrl, phoneTap, tap, setup, reset, step, snapR, snap, racket, tick, cam, hud:hudDraw, third:() => SPORT === 'tennis', frames, afterRoll, Q, B, K, NAMES:{pong:'Table tennis', tennis:'Tennis', bowl:'Bowling', box:'Boxing'}};
 })();

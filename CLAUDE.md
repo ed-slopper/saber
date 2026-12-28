@@ -34,9 +34,10 @@ Browser lightsaber-style duel. The PC (or TV) shows the game, the phone is the s
 - Modelled on a picture of hickok45's range, set at the end of the Standoff street with trees down the sides. Lever-action rifle; the phone is held sideways in two hands and sighted along its top edge at the red spot, which is always the exact middle of the picture. No crosshair. Tap shoots, tipping the phone upright works the lever after every shot.
 - Steel must ring with a nice ping. Bottles, melons and fruit break. The owner's song stays in Standoff only.
 
-## Table tennis, tennis and bowling (first tries)
-- Code in `sports.js`, on while `SPORT` is `pong`, `tennis` or `bowl` (`GUN` and `RANGE` are off). They use the saber hall and fighters on purpose: the owner wants to try them before paying for settings of their own. Links: `#tabletennis`, `#tennis`, `#bowling`.
-- One player, never in the public lobby. The player runs to the ball by themselves; the phone only gives the swing (timing sets direction, speed sets power). They read how the phone turns and leave the saber hand tracking alone.
+## Table tennis, tennis, bowling and boxing (first tries)
+- Code in `sports.js`, on while `SPORT` is `pong`, `tennis`, `bowl` or `box` (`GUN` and `RANGE` are off). They use the saber hall and fighters on purpose: the owner wants to try them before paying for settings of their own. Links: `#tabletennis`, `#tennis`, `#bowling`, `#boxing`.
+- Boxing: big gloves, first person, and the owner wants the phone just gripped, with all walking automatic. One phone is one glove (the other guards by itself); a second phone is the other glove. The glove reads the saber hand tracking (never changes it); a push throws the punch. Where it lands (temple, under the chin, liver) and how hard decide knockdowns. Bare knuckle was mentioned as a maybe for later.
+- One player, never in the public lobby. In the ball games the player runs to the ball by themselves; the phone only gives the swing (timing sets direction, speed sets power). They read how the phone turns and leave the saber hand tracking alone.
 
 ## Family version
 - `node tools/family.js https://the-web-address/` packs the whole game into one file in `family/` (not in git): `index.html` goes on the web, `Saber Duel.html` is the same file for email.
