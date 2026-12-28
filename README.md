@@ -66,6 +66,16 @@ A phone can only sense turns and pushes, not its position. The game works out wh
 
 **Rating and stats:** you start at 1000 Elo. Your rating and stats are kept on your phone, with no account. **Your stats** on the connect screen can move your rating to another phone. Ratings are reported by each player's own phone, so a determined cheater could fake one.
 
+## Standoff mode
+Pick **Standoff** in the menu, on the title screen or in the window with the code. Two gunslingers, one shot each.
+
+1. **Line up:** point the top of your phone at the middle of the screen and tap it. Once is enough, and you can tap again between rounds.
+2. **Holster:** hold the phone down at your side and keep it still. The ref says "Steady", then waits 2 to 6 seconds.
+3. **FIRE:** raise the phone, aim and tap to shoot. Raise it before FIRE and your gun misfires: no shot that round.
+4. A hit in the head, neck or chest wins the round. Anywhere else, they survive it. First to 4 wins.
+
+The winning shot is replayed in slow motion, following the bullet. It works against the AI, in local splitscreen and online. Online, each player's draw is timed on their own screen, so a slow connection doesn't decide who was first. Playing on the phone itself: tap where you want to shoot. Standoff doesn't change your Elo or stats.
+
 ## Fighting
 - **Speed cuts.** A fast swing takes off a limb or the head, or cuts a body in half. A slow one only burns, though holding the blade there melts its way through.
 - **Instant kills:** a fast strike to the brain or heart. The heart glows faintly so you know where to aim.
@@ -114,6 +124,7 @@ There is no build step. Keep these together:
 | File | What it is |
 |---|---|
 | `index.html` | The game, the phone controller and online play |
+| `standoff.js` | The Standoff mode |
 | `film.js` | The renderer and the arena |
 | `duelists.js` | The two fighters, made by `art/sculpt.py` |
 | `art/` | Title pictures, fonts, and the scripts that make the fighters and hands |

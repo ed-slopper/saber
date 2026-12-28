@@ -14,7 +14,8 @@ const data = f => `data:${MIME[f.split('.').pop()]};base64,${fs.readFileSync(pat
   const sub = (re, fn) => { if (!re.test(h)) throw Error('not found: ' + re); h = h.replace(re, fn); };
   const libs = [...h.matchAll(/<script src="(https:[^"]+)"><\/script>/g)];
   if (libs.length !== 3) throw Error('expected 3 libraries, found ' + libs.length);
-  sub(/<script src="film\.js[^"]*"><\/script>/, () => js('window.FAMILY = ' + JSON.stringify({url}) + ';') + '\n' + js(read('duelists.js')) + '\n' + js(read('film.js')));
+  sub(/<script src="film\.js[^"]*"><\/script>/, () => js('window.FAMILY = ' + JSON.stringify({url}) + ';') + '\n' + js(read('duelists.js')) + '\n' + js(read('film.js')) + '\n' + js(read('standoff.js')));
+  sub(/<script src="standoff\.js[^"]*"><\/script>\s*/, () => '');
   sub(/<link rel="manifest"[^>]*>/, () => '<meta name="robots" content="noindex">');
   sub(/const BUILD = '[^']*'/, m => `const BUILD = '${m.match(/build \S+/)[0]}-family'`);
   h = h.replace(/(href="|url\()(art\/[\w\/.-]+)/g, (_, a, f) => a + data(f));
