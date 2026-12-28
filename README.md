@@ -70,7 +70,7 @@ A phone can only sense turns and pushes, not its position. The game works out wh
 Pick **Standoff** in the menu, on the title screen or in the window with the code. Two gunslingers, one shot each.
 
 1. **Calibrate:** hold the phone out like a gun, look along its right side (left side for left-handers) at the enemy's head on the screen, and tap **Calibrate**. In the duel, line the phone's side up with their head the same way and that's where you shoot. You can calibrate again before any round.
-2. **Holster:** hold the phone down at your side and keep it still. The ref says "Steady", then waits 2 to 6 seconds.
+2. **Holster:** hold the phone down at your side and keep it still. The ref says "Steady", then waits 5 to 20 seconds.
 3. **FIRE:** raise the phone, aim and tap to shoot. If anyone raises it before FIRE, it's a misfire and the round starts again, with no point for anyone.
 4. A hit in the head, neck or chest wins the round. Anywhere else, they survive it. First to 4 wins.
 
