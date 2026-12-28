@@ -24,7 +24,7 @@ Browser lightsaber-style duel. The PC (or TV) shows the game, the phone is the s
 
 ## Standoff mode (cowboy duel)
 - One site: it is a mode picked in the menu, not a separate game. Its code is in `standoff.js`; `index.html` switches to it while `GUN` is true.
-- One shot each per round. Head or chest wins, anywhere else they survive. Raising early is a misfire. No fake-out calls from the ref. The crosshair shows only while lining up, never from Steady on. The winning shot replays in slow motion, following the bullet.
+- One shot each per round. Head or chest wins, anywhere else they survive. Raising early is a misfire: the round just restarts, with no free shot and no point. No fake-out calls from the ref. Aim is calibrated by sighting along the phone's edge at the enemy's head (always the middle of the picture) and turns 1:1 with the phone. The crosshair shows only while lining up, never from Steady on. The winning shot replays in slow motion, following the bullet.
 - For now it reuses the saber duel's fighters and hall, with simple revolvers.
 
 ## Family version
