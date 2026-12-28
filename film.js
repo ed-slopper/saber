@@ -114,14 +114,16 @@ const SKIN_SURF = `
 
 // ---- skinned duelists that can be cut anywhere ----
 const PARTS = [[3,2],[2,1],[1,0],[1,4],[4,5],[5,6],[1,7],[7,8],[8,9],[3,10],[10,11],[11,12],[3,13],[13,14],[14,15]];
+const HOLSTERED = 0.10;                   // how far a gun arm has to come up before the gun is out of its holster
 const WRIST = 0.045, WRISTZ = 0.0902, WRISTX = 0.036, WRISTY = 0.004;                // from art/hand.py: wrist before the forearm's end, and behind the grip
 const EXTRA = {15:5, 16:8, 17:11, 18:14, 19:2};      // hands, feet, head hang off these parts
 const PARENT = [-1, 0, 1, 1, 1, 4, 1, 1, 7, 0, 0, 10, 0, 0, 13], NSLOT = 64;
 let REST = null; const MODELS = {};
-function decode(){
-  if (REST || !window.DUELISTS) return !!REST;
-  for (const k of ['warlord', 'drifter']){
-    const d = DUELISTS[k], s = atob(d.b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+// the saber duelists (duelists.js) or, for Standoff, the two gunslingers (cowboys.js)
+function decode(west){
+  const src = west ? window.COWBOYS : window.DUELISTS, kinds = west ? ['gunman', 'wanderer'] : ['warlord', 'drifter']; if (MODELS[kinds[0]] || !src) return !!MODELS[kinds[0]];
+  for (const k of kinds){
+    const d = src[k], s = atob(d.b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
     let o = 0; const n = d.n, take = b => { const r = u.slice(o, o + b); o += b; return r; };
     const q = new Int16Array(take(n*6).buffer), pos = new Float32Array(n*3); for (let i = 0; i < n*3; i++) pos[i] = q[i]/32767*1.1 + (i%3 === 1 ? 0.9 : 0);
     const nb = new Int8Array(take(n*3).buffer), nor = new Float32Array(n*3); for (let i = 0; i < n*3; i++) nor[i] = nb[i]/127;
@@ -129,13 +131,13 @@ function decode(){
     // the hands' other pose (relaxed)
     const m = MODELS[k], h = n - d.fist, oq = new Int16Array(take(h*6).buffer), on = new Int8Array(take(h*3).buffer); m.opos = Float32Array.from(oq, (v, i) => v/32767*1.1 + (i%3 === 1 ? 0.9 : 0)); m.onor = Float32Array.from(on, v => v/127);
   }
-  REST = DUELISTS.rest.map(p => v3(...p)); return true;
+  REST = REST || src.rest.map(p => v3(...p)); return true;
 }
 function makeBody(scene, kind){
   const M = MODELS[kind], sk = new THREE.Skeleton(Array.from({length:NSLOT}, () => new THREE.Bone())), mats = Array.from({length:NSLOT}, () => new THREE.Matrix4());
   sk.computeBoneTexture(); sk.update = function(){};
   const un = {uWP:{value:Array.from({length:NW}, () => new THREE.Vector4())}, uWN:{value:Array.from({length:NW}, () => new THREE.Vector4())}, uWC:{value:0}};
-  const bodyMat = filmMat({side:THREE.DoubleSide}, SKIN_SURF, true, un);
+  const bodyMat = filmMat({side:THREE.DoubleSide}, kind === 'gunman' || kind === 'wanderer' ? WEST.SURF.replace('NWOUND', NW) : SKIN_SURF, true, un);
   const mk = () => { const m = new THREE.SkinnedMesh(new THREE.BufferGeometry(), bodyMat); m.bind(sk, new THREE.Matrix4()); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; scene.add(m); return m; };
   return {kind, M, sk, mats, body:mk(), head:mk(), key:'', subs:null, un, born:new Map()};
 }
@@ -221,7 +223,7 @@ const quatFrom = (y, x) => { va.copy(y).normalize(); vb.copy(x).addScaledVector(
 function poseBody(B, f, fwd, isFp){
   const moved = {}, raw = i => v3(f.p[3*i], f.p[3*i+1], f.p[3*i+2]), pt = i => moved[i] ? moved[i].clone() : raw(i);
   // which hand is round which hilt; the other one hangs relaxed
-  const grip = {}; for (const sb of [f.sb, f.sb2]) if (sb && sb.held){ const hp = v3(...sb.h), a = raw(6).distanceTo(hp), b = raw(9).distanceTo(hp), h = grip[6] || (!grip[9] && b < a) ? 9 : 6; if (Math.min(a, b) < 0.25) grip[h] = sb; }
+  const grip = {}; for (const sb of [f.sb, f.sb2]) if (sb && sb.held && !(sb.g && sb.u < HOLSTERED)){ const hp = v3(...sb.h), a = raw(6).distanceTo(hp), b = raw(9).distanceTo(hp), h = grip[6] || (!grip[9] && b < a) ? 9 : 6; if (Math.min(a, b) < 0.25) grip[h] = sb; }
   B.open = [!grip[6], !grip[9]];
   const key = f.st.join() + '|' + f.cu.join() + '|' + B.open; if (key !== B.key){ B.key = key; B.subs = topology(f); buildGeometry(B, B.subs); }
   const right = v3(-fwd.z, 0, fwd.x), subs = B.subs, qp = [];            // qp: how each part is turned, by part
@@ -257,6 +259,7 @@ function poseBody(B, f, fwd, isFp){
   const shiftArm = c => { let best = 0.1, sh = null; for (const [a, b] of [[4, 5], [5, 6], [7, 8], [8, 9]]){ if (!moved[b]) continue; const A = raw(a), AB = raw(b).sub(A), t = Math.max(0, Math.min(1, c.clone().sub(A).dot(AB)/AB.lengthSq())), d = A.clone().addScaledVector(AB, t).distanceTo(c);
       if (d < best){ best = d; sh = pt(a).sub(raw(a)).lerp(pt(b).sub(raw(b)), t); } } if (sh) c.add(sh); };
   const last = part => { let r = null; for (const s of subs) if (s.part === part && Math.abs(s.t1 - 1) < 1e-3) r = s; return r; };
+  { const s = first(10); B.thigh = s ? B.mats[s.i] : null; }      // the holster is tied to the right thigh
   // hands: round the hilt they hold, or simply carrying on from the forearm
   for (const [slot, part, h] of [[0, 5, 6], [1, 8, 9]]){
     const s = last(part); if (!s) continue; const H = hands[h], out = B.mats[NSLOT - 5 + slot]; if (!H){ out.copy(B.mats[s.i]); continue; }
@@ -351,15 +354,17 @@ const QUAD_V = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(posi
 function create(renderer, scene, camera){
   const gl2 = renderer.capabilities.isWebGL2; renderer.outputEncoding = THREE.LinearEncoding; renderer.toneMapping = THREE.NoToneMapping; renderer.physicallyCorrectLights = false;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.autoClear = true;
-  { const had = new Set(scene.children); buildSet(scene); scene.children.forEach(o => { if (!had.has(o)) o.traverse(q => { q.userData.set = true; }); }); }      // only the set shows in reflections
-  scene.add(new THREE.HemisphereLight(0x24406e, 0x5a2408, 0.22));
-  const keys = KEYDIR.map(d => { const l = new THREE.DirectionalLight(0x4f8dff, 2.1); l.castShadow = true; l.shadow.mapSize.set(FILM.lite ? 512 : 1024, FILM.lite ? 512 : 1024); const c = l.shadow.camera; c.left = c.bottom = -3.4; c.right = c.top = 3.4; c.near = 1; c.far = 24; l.shadow.bias = -0.0012; l.shadow.normalBias = 0.012; l.shadow.radius = 3; l.userData.d = d; scene.add(l, l.target); return l; });
-  { const top = new THREE.DirectionalLight(0xa9c4ff, 0.34); top.position.set(0.5, 10, 0.8); scene.add(top); }
-  FANS.forEach(f => { const w = new THREE.DirectionalLight(0xff6a1c, 0.62); w.position.set(-Math.cos(f)*10, 0.8, -Math.sin(f)*10); scene.add(w); });
+  // two looks: the hall for the saber duel, the frontier street (west.js) for Standoff. Each is built the first time it's needed.
+  const hall = new THREE.Group(); scene.add(hall); let west = null, now = hall, W = null, hallEnv = null;
+  buildSet(hall); hall.traverse(q => { q.userData.set = true; });      // only the set shows in reflections
+  hall.add(new THREE.HemisphereLight(0x24406e, 0x5a2408, 0.22));
+  const keys = KEYDIR.map(d => { const l = new THREE.DirectionalLight(0x4f8dff, 2.1); l.castShadow = true; l.shadow.mapSize.set(FILM.lite ? 512 : 1024, FILM.lite ? 512 : 1024); const c = l.shadow.camera; c.left = c.bottom = -3.4; c.right = c.top = 3.4; c.near = 1; c.far = 24; l.shadow.bias = -0.0012; l.shadow.normalBias = 0.012; l.shadow.radius = 3; l.userData.d = d; hall.add(l, l.target); return l; });
+  { const top = new THREE.DirectionalLight(0xa9c4ff, 0.34); top.position.set(0.5, 10, 0.8); hall.add(top); }
+  FANS.forEach(f => { const w = new THREE.DirectionalLight(0xff6a1c, 0.62); w.position.set(-Math.cos(f)*10, 0.8, -Math.sin(f)*10); hall.add(w); });
   // reflections: the set itself, captured once
   const cubeRT = new THREE.WebGLCubeRenderTarget(256, {type:THREE.HalfFloatType}), cc = new THREE.CubeCamera(0.1, 60, cubeRT); cc.position.set(0, 1.4, 0);
-  let envDone = false; const captureEnv = () => { envDone = true; const pm = new THREE.PMREMGenerator(renderer), vis = []; scene.traverse(o => { if (o.isMesh && !o.userData.set) { vis.push([o, o.visible]); o.visible = false; } }); cc.update(renderer, scene); scene.environment = pm.fromCubemap(cubeRT.texture).texture; vis.forEach(([o, v]) => o.visible = v); };
-  if (!gl2) return {render:(x, y, w, h) => { renderer.setViewport(x, y, w, h); renderer.render(scene, camera); }, frame(){}, resize(){}, setBlades(){}, flash(){}};
+  let envDone = false; const captureEnv = () => { envDone = true; const pm = new THREE.PMREMGenerator(renderer), vis = []; scene.traverse(o => { if (o.isMesh && !o.userData.set) { vis.push([o, o.visible]); o.visible = false; } }); cc.children.forEach(c => { c.far = now === west ? 1500 : 60; c.updateProjectionMatrix(); }); scene.environment = null; cc.update(renderer, scene); now.userData.env = scene.environment = pm.fromCubemap(cubeRT.texture).texture; pm.dispose(); vis.forEach(([o, v]) => o.visible = v); };
+  if (!gl2) return {look(){}, render:(x, y, w, h) => { renderer.setViewport(x, y, w, h); renderer.render(scene, camera); }, frame(){}, resize(){}, setBlades(){}, flash(){}};
 
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)), qs = new THREE.Scene(), qc = new THREE.Camera(); quad.frustumCulled = false; qs.add(quad);
   const pass = (mat, rt) => { quad.material = mat; renderer.setRenderTarget(rt); renderer.render(qs, qc); };
@@ -423,6 +428,9 @@ function create(renderer, scene, camera){
     float l = dot(c, vec3(.3, .59, .11)); c = mix(vec3(l), c, .94); c = mix(c, c*vec3(1.05, 1., .93), smoothstep(.3, .9, l)); c = max(c, vec3(.0)) + vec3(.004, .006, .011)*(1. - l);
     c = pow(c, vec3(1./2.2)); vec2 gp = gl_FragCoord.xy; float g = h31(vec3(gp, uT)) + h31(vec3(floor(gp*.5), uT + 7.)) - 1.; c += g*.034*(1. - .6*l); gl_FragColor = vec4(c, 1.); }`, FP);
 
+  let wp = null;
+  const look = on => { if (on && !west){ west = new THREE.Group(); scene.add(west); W = WEST.build(west, {filmMat, merge, M4, NOISE, U, lite:FILM.lite}); west.userData.sun = WEST.lights(west, FILM.lite); west.traverse(q => { q.userData.set = true; }); W.weed.traverse(q => { q.userData.set = false; }); wp = WEST.passes(mk, {NOISE, U, lite:FILM.lite, VP, CP, FP}); }
+    const g = on ? west : hall; if (g === now) return; now = g; hall.visible = !on; if (west) west.visible = on; camera.far = on ? 1500 : 90; camera.updateProjectionMatrix(); envDone = !!g.userData.env; scene.environment = g.userData.env || null; };
   const sets = new Map(); let scale = 1, dpr = 1, slow = 0, seed = 0, plain = false;      // plain: this graphics chip can't do the film passes, so draw without them
   function targets(w, h){
     const key = w + 'x' + h; let t = sets.get(key); if (t) return t;
@@ -438,21 +446,22 @@ function create(renderer, scene, camera){
     const W = Math.max(64, Math.round(w*dpr*scale)), H = Math.max(64, Math.round(h*dpr*scale)), t = targets(W, H);
     if (plain){ renderer.setRenderTarget(null); renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h); renderer.setScissorTest(true); renderer.render(scene, camera); renderer.setScissorTest(false); return; }
     renderer.setScissorTest(false); renderer.setRenderTarget(t.main); if (!t.ok){ t.ok = true; const gl = renderer.getContext(); if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE){ plain = true; renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = THREE.ACESFilmicToneMapping; scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; }); return; } } renderer.render(scene, camera);
-    keys.forEach((l, i) => { VP['uSM' + i].value = l.shadow.map ? l.shadow.map.texture : null; VP.uSMx.value[i].copy(l.shadow.matrix); });
-    VP.tD.value = t.main.depthTexture; VP.uInv.value.copy(camera.matrixWorld).multiply(camera.projectionMatrixInverse); VP.uCam.value.setFromMatrixPosition(camera.matrixWorld); VP.uSeed.value = seed = (seed + 1)%8; pass(haze, t.vol);
+    const day = now === west; if (day){ const l = west.userData.sun; wp.sunT.value = l.shadow.map ? l.shadow.map.texture : null; wp.sunM.value.copy(l.shadow.matrix); }
+    else keys.forEach((l, i) => { VP['uSM' + i].value = l.shadow.map ? l.shadow.map.texture : null; VP.uSMx.value[i].copy(l.shadow.matrix); });
+    VP.tD.value = t.main.depthTexture; VP.uInv.value.copy(camera.matrixWorld).multiply(camera.projectionMatrixInverse); VP.uCam.value.setFromMatrixPosition(camera.matrixWorld); VP.uSeed.value = seed = (seed + 1)%8; pass(day ? wp.haze : haze, t.vol);
     AP.tD.value = t.main.depthTexture; AP.uPI.value.copy(camera.projectionMatrixInverse); AP.uR.value.set(0.17*camera.projectionMatrix.elements[0], 0.17*camera.projectionMatrix.elements[5]); pass(aoM, t.ao);
-    CP.tA.value = t.ao.texture; CP.uVPm.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); CP.tC.value = t.main.texture; CP.tD.value = t.main.depthTexture; CP.tV.value = t.vol.texture; CP.uVS.value.set(t.vol.width, t.vol.height); CP.uNF.value.set(camera.near, camera.far); pass(comp, t.hdr);
+    CP.tA.value = t.ao.texture; CP.uVPm.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); CP.tC.value = t.main.texture; CP.tD.value = t.main.depthTexture; CP.tV.value = t.vol.texture; CP.uVS.value.set(t.vol.width, t.vol.height); CP.uNF.value.set(camera.near, camera.far); pass(day ? wp.comp : comp, t.hdr);
     let src = t.hdr; t.dn.forEach((d, i) => { DP.tC.value = src.texture; DP.uPx.value.set(1/src.width, 1/src.height); DP.uFirst.value = i ? 0 : 1; pass(down, d); src = d; });
     for (let i = t.dn.length - 2; i >= 0; i--){ UP.tC.value = src.texture; UP.tB.value = t.dn[i].texture; UP.uPx.value.set(1/src.width, 1/src.height); UP.uK.value = 0.85; pass(upm, t.up[i]); src = t.up[i]; }
     FP.tC.value = t.hdr.texture; FP.tB.value = src.texture; FP.uPx.value.set(0.6/W, 0.6/H); FP.uT.value = (performance.now()*0.024|0)%97;
-    renderer.setRenderTarget(null); renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h); renderer.setScissorTest(true); quad.material = film; renderer.render(qs, qc); renderer.setScissorTest(false);
+    renderer.setRenderTarget(null); renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h); renderer.setScissorTest(true); quad.material = day ? wp.film : film; renderer.render(qs, qc); renderer.setScissorTest(false);
   }
   const flashV = U.uFlash.value;
-  return {render,
+  return {render, look, get west(){ return W; },
     resize(){ dpr = renderer.getPixelRatio(); },
     // once per frame: time, shadow area follows the duel, and drop the resolution if this computer can't keep up
     frame(dt, centre){
-      U.uTime.value = (performance.now()/1000)%3600; flashV.multiplyScalar(Math.exp(-dt*14)); for (const [m, s] of spinners) m.rotation.z += s*dt;
+      U.uTime.value = (performance.now()/1000)%3600; flashV.multiplyScalar(Math.exp(-dt*14)); if (now === west){ W.tick(dt); } else for (const [m, s] of spinners) m.rotation.z += s*dt;
       keys.forEach(l => { l.target.position.copy(centre); l.position.copy(centre).addScaledVector(l.userData.d, 12); });
       if (document.hidden || dt <= 0 || FILM.fixed) return; slow = slow*0.97 + dt*0.03;
       if (slow > 1/42 && scale > 0.4 && performance.now() > (render.next || 4000)){ scale = Math.max(0.4, scale*0.85); render.next = performance.now() + 1500; slow = 1/60; }
@@ -461,5 +470,5 @@ function create(renderer, scene, camera){
     flash(p, k, c){ U.uFlashP.value.set(...p); flashV.set(1, .75, .5).lerp(v3(c.r, c.g, c.b), .3).multiplyScalar(k); },
     get scale(){ return scale; }, get sets(){ return sets; }};
 }
-return {DECK_R, filmMat, decode, makeBody, poseBody, removeBody, create, MODELS, fixed:false};
+return {HOLSTERED, DECK_R, filmMat, decode, makeBody, poseBody, removeBody, create, MODELS, fixed:false};
 })();

@@ -67,14 +67,14 @@ A phone can only sense turns and pushes, not its position. The game works out wh
 **Rating and stats:** you start at 1000 Elo. Your rating and stats are kept on your phone, with no account. **Your stats** on the connect screen can move your rating to another phone. Ratings are reported by each player's own phone, so a determined cheater could fake one.
 
 ## Standoff mode
-Pick **Standoff** in the menu, on the title screen or in the window with the code. Two gunslingers, one shot each. Add `#standoff` to the game's address to open straight in it.
+Pick **Standoff** in the menu, on the title screen or in the window with the code. Two gunslingers on a dusty frontier street, one shot each. Add `#standoff` to the game's address to open straight in it.
 
 1. **Calibrate:** hold the phone out like a gun, look along its right side (left side for left-handers) at the enemy's head on the screen, and tap **Calibrate**. In the duel, line the phone's side up with their head the same way and that's where you shoot. You can calibrate again before any round.
 2. **Holster:** hold the phone down at your side and keep it still. The ref says "Steady", then waits 5 to 20 seconds.
 3. **FIRE:** raise the phone, aim and tap to shoot. If anyone raises it before FIRE, it's a misfire and the round starts again, with no point for anyone.
 4. A hit in the head, neck or chest wins the round. Anywhere else, they survive it. First to 4 wins.
 
-The winning shot is replayed in slow motion, following the bullet. Tap your phone to skip it. It works against the AI, in local splitscreen and online. Online, each player's draw is timed on their own screen, so a slow connection doesn't decide who was first. Playing on the phone itself: tap where you want to shoot. Standoff doesn't change your Elo or stats.
+The winning shot is replayed in slow motion, following the bullet. Tap your phone to skip it. It works against the AI, in local splitscreen and online. Online, each player's draw is timed on their own screen, so a slow connection doesn't decide who was first. Playing on the phone itself: tap where you want to shoot. Standoff doesn't change your Elo or stats. A song plays in the background; **Sound volume** in the menu changes it, and browsers only start sound after a click or key on the page.
 
 ## Fighting
 - **Speed cuts.** A fast swing takes off a limb or the head, or cuts a body in half. A slow one only burns, though holding the blade there melts its way through.
@@ -125,8 +125,10 @@ There is no build step. Keep these together:
 |---|---|
 | `index.html` | The game, the phone controller and online play |
 | `standoff.js` | The Standoff mode |
-| `film.js` | The renderer and the arena |
-| `duelists.js` | The two fighters, made by `art/sculpt.py` |
+| `west.js` | Standoff's street, desert, daylight and surfaces |
+| `film.js` | The renderer and the saber arena |
+| `duelists.js` | The two saber fighters, made by `art/sculpt.py` |
+| `cowboys.js` | The two gunslingers, made by `art/west.mjs` |
 | `art/` | Title pictures, fonts, and the scripts that make the fighters and hands |
 | `swing.html` | A small test page for hand tracking |
 | `tools/` | Screenshot tool and test scripts |

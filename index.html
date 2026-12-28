@@ -10,7 +10,7 @@
   @font-face{font-family:Italiana;src:url(art/fonts/italiana.woff2) format('woff2');font-display:swap}
   @font-face{font-family:Jost;font-weight:400;src:url(art/fonts/jost-400.woff2) format('woff2');font-display:swap}
   @font-face{font-family:Jost;font-weight:500 700;src:url(art/fonts/jost-500.woff2) format('woff2');font-display:swap}
-  :root{--ink:#f3f1ec;--dim:#f3f1eca8;--line:#ffffff2e;--night:#05070d;--sans:Jost,system-ui,sans-serif;--show:Italiana,Georgia,serif}
+  :root{--hero:url(art/hero.jpg);--herowide:url(art/hero-wide.jpg);--ink:#f3f1ec;--dim:#f3f1eca8;--line:#ffffff2e;--night:#05070d;--sans:Jost,system-ui,sans-serif;--show:Italiana,Georgia,serif}
   html,body{margin:0;height:100%;background:var(--night);color:var(--ink);font:400 16px/1.4 var(--sans);overflow:hidden;touch-action:none}
   button,input,select,textarea{font-family:var(--sans)}
   button{-webkit-tap-highlight-color:transparent}
@@ -96,7 +96,7 @@
   #phone #pDrawX{margin-top:18px;min-height:62px;font-size:21px}
   #pdraw .grid .gone{display:none!important}
   /* connect */
-  #pconnect{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;overflow-y:auto;touch-action:pan-y;padding:calc(env(safe-area-inset-top) + 36px) 34px 34px;box-sizing:border-box;background:linear-gradient(#05070d99,#05070df0 46%,#05070d 70%),url(art/hero.jpg) 50% 12%/cover,var(--night)}
+  #pconnect{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;overflow-y:auto;touch-action:pan-y;padding:calc(env(safe-area-inset-top) + 36px) 34px 34px;box-sizing:border-box;background:linear-gradient(#05070d99,#05070df0 46%,#05070d 70%),var(--hero) 50% 12%/cover,var(--night)}
   #pconnect>*{flex:none;box-sizing:border-box}
   #pconnect h1{font:400 56px/.95 var(--show);margin:0 0 14px}
   #pdiag{flex:1 0 auto;display:grid;place-items:center} #pdiag svg{width:min(240px,62vw)!important}
@@ -113,12 +113,13 @@
   #pdualq{position:absolute;inset:0;z-index:20;background:var(--night);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:30px;text-align:center} #pdualq h3{font:400 44px/1 var(--show)}
   @media (max-height:600px) and (orientation:portrait){ #phone{--r:60px} #pCols{top:18px} #phone #pCols button{min-height:44px} #ptop{bottom:70px} #ptop button{height:50px} #pIgn,#pGear,#pSkip{bottom:12px} #pdraw{padding-top:22px} #pdraw h3{font-size:36px} #pdraw .grid button{min-height:44px} #pconnect{padding-top:18px} #pconnect h1{font-size:42px;margin:0} #pdiag svg{width:130px!important} #pName{margin:2px 0 14px} }
   @media (max-height:600px) and (orientation:portrait){ #home h1{font-size:54px!important} #home h1 br{display:none} #home .sub{margin:6px 0 10px auto} }
-  @media (orientation:landscape){ #phone:not(.on) #pconnect{padding:20px 40px 20px 50vw;background:linear-gradient(90deg,#0000 20%,#05070de0 50%,#05070d 80%),url(art/hero-wide.jpg) 0 30%/cover,var(--night)} #pconnect h1{font-size:40px;margin:0} #pconnect h1 br,#pdiag{display:none!important} #pName{margin:4px 0 14px} }
+  @media (orientation:landscape){ #phone:not(.on) #pconnect{padding:20px 40px 20px 50vw;background:linear-gradient(90deg,#0000 20%,#05070de0 50%,#05070d 80%),var(--herowide) 0 30%/cover,var(--night)} #pconnect h1{font-size:40px;margin:0} #pconnect h1 br,#pdiag{display:none!important} #pName{margin:4px 0 14px} }
   body.pon #pbuild{display:none}
   body.replaying #status, body.replaying #help{display:none!important}
   /* ---- title screen on a phone, and playing on the phone itself ---- */
-  #home{position:fixed;inset:0;z-index:30;background:linear-gradient(#0000 34%,#05070dcc 60%,#05070d 80%),url(art/hero.jpg) 50% 0/auto 92% no-repeat,var(--night);display:flex;flex-direction:column;overflow-y:auto;touch-action:pan-y;box-sizing:border-box;padding:24px 34px calc(env(safe-area-inset-bottom) + 26px)}
+  #home{position:fixed;inset:0;z-index:30;background:linear-gradient(#0000 34%,#05070dcc 60%,#05070d 80%),var(--hero) 50% 0/auto 92% no-repeat,var(--night);display:flex;flex-direction:column;overflow-y:auto;touch-action:pan-y;box-sizing:border-box;padding:24px 34px calc(env(safe-area-inset-bottom) + 26px)}
   /* ---- choosing the game, and the Standoff mode ---- */
+  body.gun{--hero:url(art/west.jpg);--herowide:url(art/west-wide.jpg)} body.gun #wm{color:#2b1a0e!important;text-shadow:none!important;opacity:.7!important}
   body.figs::after{content:'Loading…';position:fixed;left:0;right:0;top:44%;z-index:4;text-align:center;font:400 40px var(--show);color:var(--ink);pointer-events:none}
   .modes{display:flex;gap:26px;margin:0 0 14px} #ui .modes button,#home .modes button,#modal .box .modes button{all:unset;flex:none;cursor:pointer;font:400 21px var(--text,Jost),Jost,system-ui;color:var(--dim);padding:8px 0;min-height:0;border-bottom:2px solid #0000}
   #ui .modes button.sel,#home .modes button.sel,#modal .box .modes button.sel{color:var(--ink);border-color:var(--ink)} #modal .modes{justify-content:center;margin:0} body.gun #pdiag{display:none} .modes button:focus-visible{outline:2px solid var(--ink)!important;outline-offset:4px}
@@ -144,7 +145,7 @@
   #homePC button{width:100%} #homePC #hBack{border:0}
   #home.pc h1,#home.pc .sub,#home.pc>.ver{display:none}
   @media (orientation:landscape){
-    #home{background:linear-gradient(90deg,#0000 32%,#05070dcc 58%,#05070d 86%),url(art/hero-wide.jpg) 0 30%/cover,var(--night);padding-block:14px;justify-content:center}
+    #home{background:linear-gradient(90deg,#0000 32%,#05070dcc 58%,#05070d 86%),var(--herowide) 0 30%/cover,var(--night);padding-block:14px;justify-content:center}
     #home::before{display:none} #home>*{width:min(360px,44vw);margin-right:0;margin-left:auto}
     #home h1{font-size:clamp(46px,8vw,92px)} #home h1 br{display:none} #home .sub{margin:6px 0 12px auto} #home button{min-height:46px} #home button.go{min-height:54px} #homePC h2{font-size:32px;margin-bottom:6px} #homePC ol{margin-bottom:6px} #homePC input{height:46px;margin-bottom:10px} .ver{margin-top:4px}
   }
@@ -182,8 +183,9 @@
 <script src="https://unpkg.com/three@0.149.0/build/three.min.js"></script>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-<script src="film.js?v=11"></script>
-<script src="standoff.js?v=6"></script>
+<script src="west.js?v=1"></script>
+<script src="film.js?v=12"></script>
+<script src="standoff.js?v=7"></script>
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -224,7 +226,7 @@
   <button id="tView" aria-label="Change camera"><svg viewBox="0 0 24 24" fill="none" stroke="#dfe7f2" stroke-width="2" stroke-linejoin="round"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.6"/></svg></button>
 </div>
 <div id="home" hidden>
-  <h1>Saber<br> Duel</h1><div class="sub" id="homeSub"></div>
+  <h1 data-title>Saber<br> Duel</h1><div class="sub" id="homeSub"></div>
   <div class="acts" id="homeActs">
     <div class="modes"><button data-mode="saber" class="sel">Saber duel</button><button data-mode="gun">Standoff</button></div>
     <button id="hPlay" class="go">Fight</button>
@@ -256,7 +258,7 @@
     <button id="pSet" style="display:none"></button><button id="pMove" style="display:none"></button>
   </div>
   <div id="pask" hidden><div id="paskQ">Calibrate movement?</div><div style="font-size:18px;margin:12px 0 18px">You walk by putting a finger on the back camera.</div><button id="paskYes">Yes</button><button id="paskNo">No</button></div>
-  <div id="pconnect"><h1>Saber<br> Duel</h1>
+  <div id="pconnect"><h1 data-title>Saber<br> Duel</h1>
     <div id="pdiag"></div>
     <input id="pName" maxlength="16" autocomplete="off" placeholder="Your name">
     <button id="pconnectBtn">Connect</button>
@@ -356,7 +358,7 @@ const MAX_SUB = 1/240, GRAV = 9.8;
 const ARENA = 8.4;             // walkable radius (m)
 // ---- ground height: the flat round deck; past its edge is the pit, so anything knocked over falls into it ----
 const VOID_Y = -60;
-const groundAt = (x, z) => x*x + z*z < FILM.DECK_R*FILM.DECK_R ? 0 : VOID_Y;
+const groundAt = (x, z) => GUN || x*x + z*z < FILM.DECK_R*FILM.DECK_R ? 0 : VOID_Y;
 const PEERCFG = {host:'0.peerjs.com', port:443, secure:true, path:'/', debug:1};
 // joints: 0 head,1 neck,2 chest,3 pelvis,4 shR,5 elR,6 handR,7 shL,8 elL,9 handL,10 hipR,11 knR,12 ftR,13 hipL,14 knL,15 ftL
 const BASE_STICKS = [[3,2,'lowerTorso'],[2,1,'upperTorso'],[1,0,'neck'],
@@ -677,7 +679,7 @@ function computePose(F){
   p[10] = L(V(0.1,py-0.03,0)); p[13] = L(V(-0.1,py-0.03,0));
   const fwdPole = B.f;
   // feet stay planted while the body moves over them, and step when it has gone too far
-  const rest = [L(V(0.14,0,0.2)), L(V(-0.14,0,-0.15))], dtF = clamp(gameTime - (F.footT ?? gameTime), 0, 0.1); F.footT = gameTime;
+  const rest = GUN ? [L(V(0.19,0,-0.02)), L(V(-0.19,0,0.06))] : [L(V(0.14,0,0.2)), L(V(-0.14,0,-0.15))], dtF = clamp(gameTime - (F.footT ?? gameTime), 0, 0.1); F.footT = gameTime;
   if (!F.feet || F.legsUp !== 2 || rest.some((h, i) => dist(h, F.feet[i].at) > 0.8)) F.feet = rest.map(h => ({at:h, from:h, to:h, u:1}));
   const lead = F.lastPos ? mul(sub(o, F.lastPos), dtF > 0 ? 0.13/dtF : 0) : V(); F.lastPos = {...o}; lead.y = 0;
   F.feet.forEach((q, i) => {
@@ -688,8 +690,8 @@ function computePose(F){
   let k = ik(p[10], F.feet[0].at, TH, SH, fwdPole); p[11]=k.m; p[12]=k.e;
   k = ik(p[13], F.feet[1].at, TH, SH, fwdPole); p[14]=k.m; p[15]=k.e;
   const s2 = F.saber2, inHand = h => (s.held && s.hand===h) ? s.h : (s2 && s2.held && s2.hand===h) ? s2.h : null;
-  const hR = inHand(6) || L(V(0.24, py+0.12, 0.12));
-  const hL = inHand(9) || L(V(-0.24, py+0.12, 0.12));
+  const hR = inHand(6) || (GUN ? L(V(0.31, py-0.095, 0.06)) : L(V(0.24, py+0.12, 0.12)));
+  const hL = inHand(9) || (GUN ? L(V(-0.31, py-0.095, 0.06)) : L(V(-0.24, py+0.12, 0.12)));
   k = ik(p[4], hR, UA, FA, add(mul(B.r,0.6), mul(B.u,-1))); p[5]=k.m; p[6]=k.e;
   k = ik(p[7], hL, UA, FA, add(mul(B.r,-0.6), mul(B.u,-1))); p[8]=k.m; p[9]=k.e;
 }
@@ -2448,7 +2450,12 @@ function handleEvent(e){
 }
 
 // the sculpted duelists are a big file: until it's here nobody is drawn and the round waits. The simple figures are only for when it can't be loaded at all.
-let figFail = false; const figWait = () => !window.DUELISTS && !figFail;
+const figBad = {}, figFile = () => GUN ? 'cowboys' : 'duelists', figWait = () => !window[figFile().toUpperCase()] && !figBad[figFile()];
+function figLoad(){      // fetches the fighters this mode needs, once
+  if (!film) return; const n = figFile(); document.body.classList.toggle('figs', figWait()); if (!figWait() || figLoad[n]) return; figLoad[n] = 1;
+  const d = document.createElement('script'), done = bad => { if (bad && !window[n.toUpperCase()]){ figBad[n] = true; console.warn(n + '.js failed to load, using the simple figures'); } document.body.classList.toggle('figs', figWait()); };
+  d.src = n + '.js?v=6'; d.onload = () => done(); d.onerror = () => done(true); setTimeout(done, 45000, true); document.head.appendChild(d);
+}
 function drawFighter(f, i, isMe){
   if (figWait()){ hideView(viewOf(i)); SO.hide(); return; }
   const fv = viewOf(i), P = k => [f.p[3*k], f.p[3*k+1], f.p[3*k+2]], Pv = k => V(f.p[3*k], f.p[3*k+1], f.p[3*k+2]);
@@ -2456,7 +2463,7 @@ function drawFighter(f, i, isMe){
   if (fv.suitCol !== f.col){ fv.suitCol = f.col; fv.suit = suitMats(f.col); }
   const dark = f.col === DARK_COL;
   const suit = f.al ? fv.suit.live : fv.suit.dead, skin = f.al ? (dark ? ashMat : skinMat) : skinDeadMat;
-  const nPts = f.p.length/3, real = FILM.decode();      // real: the sculpted duelists are loaded (else: simple shapes)
+  const nPts = f.p.length/3, real = FILM.decode(GUN);      // real: the sculpted duelists are loaded (else: simple shapes)
   // which way the body faces, from the shoulders (works for ragdolls and cut-off pieces too)
   const shR = sub(Pv(4), Pv(7)), hipR = sub(Pv(10), Pv(13));
   // a severed shoulder or hip says nothing about where the body faces: use the pair that is still whole
@@ -2493,7 +2500,7 @@ function drawFighter(f, i, isMe){
   fv.head.position.set(h.x, h.y, h.z); fv.head.scale.setScalar(HEAD_R);
   fv.brain.position.set(h.x, h.y, h.z); fv.brain.scale.setScalar(BRAIN_R*0.9);
   if (real){
-    const kind = dark ? 'warlord' : 'drifter';
+    const kind = GUN ? (dark ? 'gunman' : 'wanderer') : dark ? 'warlord' : 'drifter';
     if (fv.skin && fv.skin.kind !== kind){ FILM.removeBody(scene, fv.skin); fv.skin = null; }
     if (!fv.skin) fv.skin = FILM.makeBody(scene, kind);
     FILM.poseBody(fv.skin, f, new THREE.Vector3(fwd.x, 0, fwd.z), fp && f.al);
@@ -2522,7 +2529,7 @@ function drawFighter(f, i, isMe){
     const hp = add(add(h, mul(hf, -0.012)), mul(u, 0.012)); fv.hood.position.set(hp.x, hp.y, hp.z);
     fv.hood.scale.set(HEAD_R*1.3, HEAD_R*1.3, HEAD_R*1.36); fv.hood.visible = true;
   } else fv.hood.visible = false;
-  if (cnt[4] && cnt[7] && cnt[1]){ if (drawPass === 0) simCape(fv.cape, Pv, fwd, performance.now()); if (fv.cape.p) drawCape(fv.cape); }
+  if (cnt[4] && cnt[7] && cnt[1] && !GUN){ if (drawPass === 0) simCape(fv.cape, Pv, fwd, performance.now()); if (fv.cape.p) drawCape(fv.cape); }
   else { fv.cape.m.visible = false; fv.cape.p = null; }
   const beat = f.al ? 1 + 0.2*Math.max(0, Math.sin(performance.now()/130)) : 0.85;
   fv.heart.position.set(...f.ht); fv.heart.scale.setScalar(HEART_R*0.8*beat); fv.heart.visible = !f.sb.g;
@@ -2968,14 +2975,15 @@ function drawPhoneInputs(c, Hd){
 }
 // text that shrinks to fit narrow screens (phones, half of a split screen)
 function fitText(c, s, x, y, W){ const w = c.measureText(s).width, m = W - 20; if (w <= m){ c.fillText(s, x, y); return; } const f = c.font; c.font = f.replace(/([\d.]+)px/, (q, n) => Math.max(9, n*m/w).toFixed(1) + 'px'); c.fillText(s, x, y); c.font = f; }
+const INK = col => GUN ? '#1c110a' : col;      // Standoff's street is bright: dark lettering
 function hudBody(c, S, me, Wd, Hd, part){
   if (S && S.so) SO.hud(c, S, me, Wd, Hd, part);
   { const h = hurtA*Math.exp(-(performance.now() - hurtT)/380);              // you were hit: the edge of the picture goes red
     if (h > 0.02 && S && !part && !S.over){ const g = c.createRadialGradient(Wd/2, Hd/2, Hd*0.35, Wd/2, Hd/2, Math.hypot(Wd, Hd)*0.55); g.addColorStop(0, 'rgba(150,0,0,0)'); g.addColorStop(1, `rgba(150,6,0,${0.75*h})`); c.fillStyle = g; c.fillRect(0, 0, Wd, Hd); } }
   c.textAlign = 'center';
   if (!S){ c.fillStyle = '#cfd6e0'; c.font = '20px Jost, system-ui'; fitText(c, 'Waiting for host...', Wd/2, Hd/2, Wd); return; }
-  if (part){ c.font = 'bold 18px Jost, system-ui'; c.fillStyle = me === 0 ? '#6cb6ff' : '#ff7a7a'; fitText(c, `${S.f[me].n}`, Wd/2, 44, Wd); }
-  if (!withSlot(part === 2 ? 2 : 1, usingPhone) && !CR.active && !TOUCH.on){ c.fillStyle = '#f3f1ec'; c.font = '500 18px Jost, system-ui'; fitText(c, part ? 'Connect this player\'s phone (Split screen window)' : 'Scan the QR code with your phone to play', Wd/2, part ? 66 : 44, Wd); }
+  if (part){ c.font = 'bold 18px Jost, system-ui'; c.fillStyle = INK(me === 0 ? '#6cb6ff' : '#ff7a7a'); fitText(c, `${S.f[me].n}`, Wd/2, 44, Wd); }
+  if (!withSlot(part === 2 ? 2 : 1, usingPhone) && !CR.active && !TOUCH.on){ c.fillStyle = INK('#f3f1ec'); c.font = '500 18px Jost, system-ui'; fitText(c, part ? 'Connect this player\'s phone (Split screen window)' : 'Scan the QR code with your phone to play', Wd/2, part ? 66 : 44, Wd); }
   c.fillStyle = '#8fb6ff'; c.font = '13px Jost, system-ui';
   const left = S.mode === 'practice' ? `   ·   dummies standing: ${S.f.slice(1).filter(f => f.al).length}/${S.f.length-1}` : '';
   if (document.body.classList.contains('debug')) fitText(c, `SPEED ${S.ts.toFixed(2)}×${left}`, Wd/2, 20, Wd);
@@ -2985,7 +2993,7 @@ function hudBody(c, S, me, Wd, Hd, part){
   messages.forEach((m, k) => {
     if (TOUCH.on && k < messages.length - 2) return;      // a phone has room for the last two
     const age = (now - m.t)/1000; if (age > (TOUCH.on ? 3 : 6)) return;
-    c.globalAlpha = clamp(1.5 - age/4, 0, 1); c.fillStyle = '#e8edf5';
+    c.globalAlpha = clamp(1.5 - age/4, 0, 1); c.fillStyle = INK('#e8edf5');
     fitText(c, m.s, Wd/2, TOUCH.on ? 84 + (k - Math.max(0, messages.length - 2))*21 : Hd - 22 - (messages.length-1-k)*18, TOUCH.on ? Math.min(Wd, 560) : Wd);
   });
   c.globalAlpha = 1;
@@ -3004,15 +3012,15 @@ function hudBody(c, S, me, Wd, Hd, part){
   }
   // online: a clear banner, the score, and the ready-up message
   if (S.online){
-    c.font = 'bold 15px Jost, system-ui'; c.fillStyle = '#5dff9b';
+    c.font = 'bold 15px Jost, system-ui'; c.fillStyle = INK('#5dff9b');
     fitText(c, S.so ? `Standoff: you vs ${remoteName || 'Opponent'}` : `Ranked: ${remoteName || 'Opponent'} (${oppRating ? oppRating.r : '?'}) vs you (${Math.round(myR())}) · you are ${me === 0 ? 'BLUE' : 'RED'}`, Wd/2, 44, Wd);
   } else if (role === 'solo' && S.mode !== 'practice' && S.mode !== 'split' && !CR.active && usingPhone()){
-    c.font = '15px Jost, system-ui'; c.fillStyle = '#9fb2cc';
+    c.font = '15px Jost, system-ui'; c.fillStyle = INK('#9fb2cc');
     fitText(c, LB.state === 'joining' ? 'Found a real player, joining…' : FAMILY ? 'Playing the AI · to play someone, open the menu and choose Invite a friend' : 'Waiting for a real player · playing the AI meanwhile', Wd/2, 44, Wd);
   }
   if (mt){
     if (mt.ph !== 'warmup'){
-      c.font = 'bold 20px Jost, system-ui'; c.fillStyle = '#fff';
+      c.font = 'bold 20px Jost, system-ui'; c.fillStyle = INK('#fff');
       c.font = `bold ${part ? 16 : 20}px Jost, system-ui`;
       fitText(c, `BEST OF 7 · Round ${clamp(mt.w[0] + mt.w[1] + (S.over ? 0 : 1), 1, 7)} · ${S.f[me].n} ${mt.w[me]} – ${mt.w[them]} ${S.f[them].n}`, Wd/2, 92, Wd);
     }
@@ -3951,7 +3959,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-27g (no simple figures while loading)';
+const BUILD = 'build 2026-12-28a (Standoff moves to the frontier)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -4901,8 +4909,7 @@ const isTouch = /[?&]touch\b/.test(location.search) || (matchMedia('(pointer:coa
 const startPhone = (code, p) => { try { localStorage.setItem('saber.lastpc', JSON.stringify({c:code, p:p || ''})); } catch(_){} phoneMain(code); };
 function startGame(){
   film = FILM.create(renderer, scene, camera);
-  if (!window.DUELISTS){ const d = document.createElement('script'), done = bad => { if (bad && !window.DUELISTS){ figFail = true; console.warn('duelists.js failed to load, using the simple figures'); } document.body.classList.remove('figs'); };
-    d.src = 'duelists.js?v=5'; d.onload = () => done(); d.onerror = () => done(true); setTimeout(done, 45000, true); document.body.classList.add('figs'); document.head.appendChild(d); }
+  film.look(GUN); figLoad();
   resize(); resetRound(); initPeer();
   if (hash.get('join')) joinGame(hash.get('join'));
   requestAnimationFrame(frame);
@@ -4925,7 +4932,7 @@ else {
     FILM.lite = true; renderer.setPixelRatio(Math.min(1.5, devicePixelRatio));
     setTimeout(() => {      // let "Loading" show: preparing the graphics takes a moment
       if (show){ document.body.classList.add('display'); screenAwake(); } else touchStart();
-      startGame(); const t0 = performance.now(), iv = setInterval(() => { if ((window.DUELISTS && frameNo > 3) || performance.now() - t0 > 15000){ clearInterval(iv); home.hidden = true; resetRound(); } }, 60);
+      startGame(); const t0 = performance.now(), iv = setInterval(() => { if ((!figWait() && frameNo > 3) || performance.now() - t0 > 15000){ clearInterval(iv); home.hidden = true; resetRound(); } }, 60);
     }, 60);
   };
   $('hPlay').onclick = () => begin($('hPlay'), false); $('hShow').onclick = () => begin($('hShow'), true);

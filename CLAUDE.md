@@ -1,6 +1,6 @@
 # Saber Duel: notes for Claude
 
-Browser lightsaber-style duel. The PC (or TV) shows the game, the phone is the saber. No build step: `index.html` + `film.js` (renderer, set) + `duelists.js` (the two fighters). `README.md` explains every feature.
+Browser lightsaber-style duel. The PC (or TV) shows the game, the phone is the saber. No build step: `index.html` + `film.js` (renderer, saber hall) + `duelists.js` (the two saber fighters), and for Standoff `standoff.js` (rules, revolver), `west.js` (street, daylight) and `cowboys.js` (the two gunslingers). `README.md` explains every feature.
 
 ## Where things are
 - **Work branch:** `claude/eloquent-heisenberg-y7bvig`. The new game lives at its root.
@@ -8,7 +8,7 @@ Browser lightsaber-style duel. The PC (or TV) shows the game, the phone is the s
   - `/saber/` = the OLD game (root of `main`). Leave it alone unless the owner asks.
   - `/saber/new/` = the NEW game = `new/` on `main`.
   - `/saber/swing.html` = tiny swing test page, "version three".
-- **To publish the new game:** commit on the work branch, then copy the changed files (`index.html`, `film.js`, `standoff.js`, `duelists.js`, `art/...`) into `new/` on `main` and push. Use a temporary `git worktree` for `main`. Never merge the work branch into `main`: it would replace the old game and put the video files on the site.
+- **To publish the new game:** commit on the work branch, then copy the changed files (`index.html`, `film.js`, `standoff.js`, `west.js`, `duelists.js`, `cowboys.js`, `art/...`) into `new/` on `main` and push. Use a temporary `git worktree` for `main`. Never merge the work branch into `main`: it would replace the old game and put the video files on the site.
 - Raise the `build 2026-..x` letter in `index.html` with every published change; it shows in the bottom left corner, so the owner can tell whether they have the newest one.
 - The new page has its own online lobby (`v2`), so old and new players never meet.
 
@@ -25,7 +25,9 @@ Browser lightsaber-style duel. The PC (or TV) shows the game, the phone is the s
 ## Standoff mode (cowboy duel)
 - One site: it is a mode picked in the menu, not a separate game. Its code is in `standoff.js`; `index.html` switches to it while `GUN` is true. `/saber/new/#standoff` opens straight in it.
 - One shot each per round. Head or chest wins, anywhere else they survive. Raising early is a misfire: the round just restarts, with no free shot and no point. No fake-out calls from the ref; the wait from Steady to FIRE is random, 5 to 20 seconds. Aim is calibrated by sighting along the phone's edge at the enemy's head (always the middle of the picture) and turns 1:1 with the phone. No crosshair at all, not even while calibrating. The winning shot replays in slow motion, following the bullet.
-- For now it reuses the saber duel's fighters and hall, with simple revolvers.
+- Look: a dusty frontier street in warm afternoon sun, from a picture the owner gave. Always first person: the man in the brown poncho is the player's own character (blue side), the man in the black hat and long coat is the enemy. The revolver is traced from a photo the owner gave and sits in the holster until it's raised. Lettering is dark because the sky is bright. The saber duel keeps its own dark hall and fighters.
+- Music: the owner's own song, `art/standoff.m4a`, loops in Standoff only (`SONG` in `standoff.js`), and dips when the ref calls FIRE.
+- `film.look(on)` switches between the two sets. `cowboys.js` is made by `node art/west.mjs` (see the top of that file).
 
 ## Family version
 - `node tools/family.js https://the-web-address/` packs the whole game into one file in `family/` (not in git): `index.html` goes on the web, `Saber Duel.html` is the same file for email.

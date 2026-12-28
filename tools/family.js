@@ -7,14 +7,15 @@ const url = process.argv[2] || '';
 if (url && !/^(https:\/\/|http:\/\/localhost)/.test(url)) throw Error('The address must start with https://');
 const read = f => fs.readFileSync(path.join(R, f), 'utf8');
 const js = t => '<script>' + t.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--') + '</script>';
-const MIME = {jpg:'image/jpeg', png:'image/png', woff2:'font/woff2'};
+const MIME = {jpg:'image/jpeg', png:'image/png', woff2:'font/woff2', m4a:'audio/mp4'};
 const data = f => `data:${MIME[f.split('.').pop()]};base64,${fs.readFileSync(path.join(R, f)).toString('base64')}`;
 (async () => {
   let h = read('index.html');
   const sub = (re, fn) => { if (!re.test(h)) throw Error('not found: ' + re); h = h.replace(re, fn); };
   const libs = [...h.matchAll(/<script src="(https:[^"]+)"><\/script>/g)];
   if (libs.length !== 3) throw Error('expected 3 libraries, found ' + libs.length);
-  sub(/<script src="film\.js[^"]*"><\/script>/, () => js('window.FAMILY = ' + JSON.stringify({url}) + ';') + '\n' + js(read('duelists.js')) + '\n' + js(read('film.js')) + '\n' + js(read('standoff.js')));
+  sub(/<script src="film\.js[^"]*"><\/script>/, () => js('window.FAMILY = ' + JSON.stringify({url}) + ';') + '\n' + js(read('duelists.js')) + '\n' + js(read('cowboys.js')) + '\n' + js(read('west.js')) + '\n' + js(read('film.js')) + '\n' + js(read('standoff.js').replace("'art/standoff.m4a'", () => JSON.stringify(data('art/standoff.m4a')))));
+  sub(/<script src="west\.js[^"]*"><\/script>\s*/, () => '');
   sub(/<script src="standoff\.js[^"]*"><\/script>\s*/, () => '');
   sub(/<link rel="manifest"[^>]*>/, () => '<meta name="robots" content="noindex">');
   sub(/const BUILD = '[^']*'/, m => `const BUILD = '${m.match(/build \S+/)[0]}-family'`);
