@@ -121,13 +121,14 @@
   /* ---- choosing the game, and the Standoff mode ---- */
   body.gun{--hero:url(art/west.jpg);--herowide:url(art/west-wide.jpg)} body.gun #wm{color:#2b1a0e!important;text-shadow:none!important;opacity:.7!important}
   body.figs::after{content:'Loading…';position:fixed;left:0;right:0;top:44%;z-index:4;text-align:center;font:400 40px var(--show);color:var(--ink);pointer-events:none}
-  .modes{display:flex;gap:26px;margin:0 0 14px} #ui .modes button,#home .modes button,#modal .box .modes button{all:unset;flex:none;cursor:pointer;font:400 21px var(--text,Jost),Jost,system-ui;color:var(--dim);padding:8px 0;min-height:0;border-bottom:2px solid #0000}
+  .modes{display:flex;flex-wrap:wrap;gap:4px 24px;margin:0 0 14px} #ui .modes button,#home .modes button,#modal .box .modes button{all:unset;flex:none;cursor:pointer;font:400 21px var(--text,Jost),Jost,system-ui;color:var(--dim);padding:8px 0;min-height:0;border-bottom:2px solid #0000}
   #ui .modes button.sel,#home .modes button.sel,#modal .box .modes button.sel{color:var(--ink);border-color:var(--ink)} #modal .modes{justify-content:center;margin:0} body.gun #pdiag{display:none} .modes button:focus-visible{outline:2px solid var(--ink)!important;outline-offset:4px}
   body.gun #touch .ring,body.gun.replaying #onlineBadge{display:none!important} body.gun #lShowIn{display:none}
   #pgun{position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:30px;padding:30px;text-align:center;touch-action:none;background:var(--night);color:var(--ink)} #pgun[hidden]{display:none}
   #pgun div{font:400 42px/1.1 var(--show);max-width:9.5em} #pgun svg{width:104px;opacity:.75} #pgun span{background:var(--ink);color:#0b0d12;border-radius:32px;font:500 21px var(--sans);padding:19px 46px} #pgun span[hidden]{display:none} #pgun.aim div{font-size:36px} #pgun.down svg{transform:rotate(180deg)} #pgun.fire{background:#f3f1ec;color:#0b0d12} #pgun.fire div{font-size:88px} #pgun.fire svg{display:none} #pgun.bad{background:#5a140c} #pgun.shot{background:#ffb45a}
   #pgun b{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 26px);font:400 18px var(--sans);color:var(--dim);padding:16px 24px} #pgun b[hidden]{display:none} #pgun.shoot svg,#pgun.load svg{width:84px}
   @media (orientation:portrait){ #pgun.rifle{inset:auto;left:50%;top:50%;width:100vh;width:100dvh;height:100vw;transform:translate(-50%,-50%) rotate(90deg);gap:18px} #pgun.rifle.left{transform:translate(-50%,-50%) rotate(-90deg)} #pgun.rifle.aim div{font-size:30px;max-width:17em} #pgun.rifle svg{width:62px;transform:rotate(-90deg)} #pgun.rifle.left svg{transform:rotate(90deg)} #pgun.rifle.load svg{transform:none} #pgun.rifle b{bottom:auto;top:10px} }
+  body.sport #bAI,body.sport #bHost,body.sport #bSplit,body.sport #mTwo,body.sport #lShowIn,body.sport #touch .ring,body.sport #pdiag{display:none!important}
   body.range #bAI,body.range #bHost,body.range #bSplit,body.range #mTwo,body.range #aiSkill,body.range label:has(#aiSkill),body.range label:has(#aiAuto){display:none!important}
   #phone.gunmode #pCols,#phone.gunmode #pIgn,#phone.gunmode #prc,#phone.gunmode .hilt,#phone.gunmode #pRestart{display:none!important}
   @media (min-aspect-ratio:46/100){ #home{background-size:auto,cover,auto} }
@@ -188,7 +189,8 @@
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script src="west.js?v=2"></script>
 <script src="film.js?v=13"></script>
-<script src="standoff.js?v=8"></script>
+<script src="sports.js?v=1"></script>
+<script src="standoff.js?v=9"></script>
 <script src="range.js?v=1"></script>
 </head>
 <body>
@@ -198,7 +200,7 @@
 <button id="bMenu" aria-label="Menu" title="Menu"><svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 9h22M9 18h15"/></svg></button>
 <div id="ui">
   <h2 id="uiT">Menu</h2>
-  <div class="modes"><button data-mode="saber" class="sel">Saber duel</button><button data-mode="gun">Standoff</button><button data-mode="range">Range</button></div>
+  <div class="modes"><button data-mode="saber" class="sel">Saber duel</button><button data-mode="gun">Standoff</button><button data-mode="range">Range</button><button data-mode="pong">Table tennis</button><button data-mode="tennis">Tennis</button><button data-mode="bowl">Bowling</button></div>
   <button class="tonly" id="bResume">Resume</button>
   <button class="tonly" onclick="restart()">Restart round</button>
   <button id="bAI">Join public lobby</button>
@@ -232,7 +234,7 @@
 <div id="home" hidden>
   <h1 data-title>Saber<br> Duel</h1><div class="sub" id="homeSub"></div>
   <div class="acts" id="homeActs">
-    <div class="modes"><button data-mode="saber" class="sel">Saber duel</button><button data-mode="gun">Standoff</button><button data-mode="range">Range</button></div>
+    <div class="modes"><button data-mode="saber" class="sel">Saber duel</button><button data-mode="gun">Standoff</button><button data-mode="range">Range</button><button data-mode="pong">Table tennis</button><button data-mode="tennis">Tennis</button><button data-mode="bowl">Bowling</button></div>
     <button id="hPlay" class="go">Fight</button>
     <button id="hLast" hidden>Reconnect to last screen</button>
     <button id="hPC">Use phone as saber</button>
@@ -399,6 +401,7 @@ function deathSlow(){
   if (d < DS_HOLD + DS_EASE) return DS_F + (1 - DS_F)*(d - DS_HOLD)/DS_EASE;
   DEATH_SLOW.at = 0; return 1;
 }
+let SPORT = '';                  // table tennis, tennis or bowling (sports.js): 'pong', 'tennis', 'bowl'
 let RANGE = false;               // the shooting range (range.js); GUN is on as well
 let GUN = false;                 // the Standoff mode is on (standoff.js runs the rounds instead of step())
 let gameMode = 'duel';           // 'duel' (vs AI / friend) or 'practice' (frozen dummies)
@@ -454,7 +457,7 @@ function resetRound(){
     // calibration room: you and a trainer who shows you what to do (and can't be cut)
     fighters = [makeFighter(0, V(0,0,1.5), 'You', colOf(1) || '#3aa0ff', 1, V(0,0,-1)), makeFighter(1, V(0,0,-0.9), 'Trainer', '#ffd24a', 0, V(0,0,1), {h:V(-0.12,0.15,0.22), d:V(0,1,0.15)})];
     fighters[1].coach = true;
-  } else if (RANGE && role === 'solo'){ gameMode = 'range'; RG.setup();
+  } else if ((RANGE || SPORT) && role === 'solo'){ gameMode = 'range'; (SPORT ? SP : RG).setup();
   } else {
     if (!(gameMode === 'split' && role === 'solo')) gameMode = 'duel';
     // names: split screen = the two typed-in names; online = yours and theirs; vs AI = yours and "AI"
@@ -466,7 +469,7 @@ function resetRound(){
   }
   AI.mode = 'guard'; AI.t = 0; AI.next = 0.8;
   READY.on = gameMode === 'duel' || gameMode === 'split';
-  if (GUN) SO.reset();
+  if (GUN) SO.reset(); else if (SPORT) SP.reset();
   restartVotes.host = restartVotes.guest = 0;
   trailHist = [];
   pushEv({k:'rs'});   // viewers clear blood and debris
@@ -1157,7 +1160,7 @@ function bodyStep(F, dt, ratio){
 // sabScale[i]: how fast fighter i's saber runs compared with the game clock. Human players get
 // 1/timeScale, so their saber moves in real time even when the game is slowed down.
 function step(dt, ctrls, moves, sabScale){
-  if (GUN) return SO.step(dt, ctrls);
+  if (GUN) return SO.step(dt, ctrls); if (SPORT) return SP.step(dt, ctrls);
   if (!(dt > 0)) return;                           // a zero-length step would break the ragdoll math
   gameTime += dt; stepCount++;
   const ratio = lastSdt > 0 ? dt/lastSdt : 1; lastSdt = dt;
@@ -1481,7 +1484,7 @@ function lobbySkip(){
 }
 // you have to be calibrated (swing range + walking) before you're put in the public lobby
 const calibrated = () => !!(armCal && pcFinger);
-function lobbyWanted(){ return !FAMILY && !RANGE && peerReady && role === 'solo' && gameMode !== 'split' && !(conn && conn.open) && !CR.active && !pendingJoin; }
+function lobbyWanted(){ return !FAMILY && !RANGE && !SPORT && peerReady && role === 'solo' && gameMode !== 'split' && !(conn && conn.open) && !CR.active && !pendingJoin; }
 // ranked: how far apart two Elos may be to get paired. Starts tight and widens the longer you've been looking.
 const lobbyWindow = () => Math.min(2000, 150 + 25*(LB.since ? (performance.now() - LB.since)/1000 : 0));
 function lobbyRelease(){ if (LB.peer){ const p = LB.peer; LB.peer = null; try { p.destroy(); } catch(_){} } if (LB.probe){ try { LB.probe.close(); } catch(_){} LB.probe = null; } }
@@ -1702,7 +1705,7 @@ function acceptGuest(c){
   conn = c;
   c.on('open', () => {
     lobbyMatch = performance.now() < LB.handing;   // they came through the public lobby (we just handed them our code)
-    role = 'host'; if (RANGE) SO.set('gun', true); netLast = performance.now(); lobbyRelease(); LB.state = 'idle'; matchReset(); gameMode = 'duel';
+    role = 'host'; if (RANGE) SO.set('gun', true); if (SPORT) SO.set('saber', true); netLast = performance.now(); lobbyRelease(); LB.state = 'idle'; matchReset(); gameMode = 'duel';
     if (!document.getElementById('qr') || phoneConn) closeModal();     // keep the QR code up if your phone isn't in yet
     c.send({t:'name', n:nameOf(1)}); if (myRating) c.send({t:'rating', r:myRating.r, n:myRating.n});
     resetRound(); pushMsg('A REAL PLAYER joined! You are Blue. Practice rounds until you both press READY UP on your phones.');
@@ -1739,9 +1742,9 @@ function setupPhone(c){
     if (pcFinger && curSlot === 1) c.send(pcFinger.joy ? {t:'fingerJoy', joy:pcFinger.joy, min:pcFinger.min, quiet:true} : {t:'fingerMap', map:pcFinger.map, min:pcFinger.min, quiet:true});
     else if (curSlot === 1) c.send({t:'fingerJoy', joy:DEFAULT_FINGER.joy, min:DEFAULT_FINGER.min, quiet:true, dflt:true});   // not calibrated on this PC: the default (the phone keeps its own if it has one)
     if (document.getElementById('qr')) closeModal();          // the QR window isn't needed once the phone is in
-    if (curSlot === 1 && !GUN && !localStorage.getItem('saber.tutSeen')){ localStorage.setItem('saber.tutSeen', '1'); showTutorial(true); }   // first phone on this PC: show the tutorial video
+    if (curSlot === 1 && !GUN && !SPORT && !localStorage.getItem('saber.tutSeen')){ localStorage.setItem('saber.tutSeen', '1'); showTutorial(true); }   // first phone on this PC: show the tutorial video
     phone.gk = ''; phone.g0 = null;
-    pushMsg(GUN ? 'Phone connected.' : `Phone connected. Hold it upright, screen facing ${holdSide(curSlot > 2 ? !lefty : lefty)}.`);
+    pushMsg(GUN || SPORT ? 'Phone connected.' : `Phone connected. Hold it upright, screen facing ${holdSide(curSlot > 2 ? !lefty : lefty)}.`);
     // first time in: start the round over, and leave the picture up long enough to read
     if (curSlot <= 2 && !HOLD_SEEN[curSlot] && role === 'solo' && MATCH.ph !== 'match' && gameMode === (curSlot === 2 ? 'split' : gameMode === 'split' ? 'split' : 'duel')){ HOLD_SEEN[curSlot] = true; const k = curSlot - 1; resetRound(); if (fighters[k]) fighters[k].rwait = -2.5; }
   });
@@ -1762,7 +1765,7 @@ function setupPhone(c){
       if (!phone.R0) phone.R0 = phone.R;
       if (phone.wv) waveTrack(d, phone.last); else phone.w = null;
     }
-    else if (d.t === 'shot'){ if (GUN) SO.phoneShot(d.re); }
+    else if (d.t === 'shot'){ if (GUN) SO.phoneShot(d.re); else if (SPORT) SP.phoneTap(); }
     else if (d.t === 'cal') recenterPhone(true);
     else if (d.t === 'restart'){ if (CR.active) crStop(); else restart(); }
     else if (d.t === 'skip'){ if (curSlot === 1) lobbySkip(); }   // the phone's Skip button
@@ -1773,7 +1776,7 @@ function setupPhone(c){
       else { leftyEl.checked = !!d.on; leftyEl.onchange(); }
     }
     else if (d.t === 'calroom'){   // the phone's Calibrate button: the calibration room on the PC
-      if (GUN) pushMsg('Calibration is for the saber duel.');
+      if (GUN || SPORT) pushMsg('Calibration is for the saber duel.');
       else if (CR.active) crCancel();
       else if (role === 'solo' && gameMode !== 'split'){ if (!modal.hidden) closeModal(); crBegin({swing:true, walk:false}); }
       else pushMsg('Calibration is only available when you are not in a match.');
@@ -1968,7 +1971,7 @@ function phoneCtrlAt(){
 const phonePower = sw => clamp(Math.max((sw.g - 2)/12, (sw.a - 4)/26), 0, 1.5);
 const usingPhone = () => phoneConn && phone.R && performance.now() - phone.last < 600;
 function localCtrl(){
-  if (GUN) return SO.ctrl();
+  if (GUN) return SO.ctrl(); if (SPORT) return SP.ctrl();
   if (TOUCH.on && curSlot === 1 && !usingPhone()) return touchCtrl();
   // the phone is the only controller: without it you just hold your guard
   const c = usingPhone() ? phoneCtrl() : {h:V(lefty ? -0.12 : 0.12, 0.15, 0.22), d:norm(V(0, 1, 0.15))};
@@ -2025,7 +2028,7 @@ function touchStart(){
   const c = colOf(1); if (c) document.getElementById('tBlade').style.setProperty('--c', c);
   const L = document.getElementById('touch');
   L.addEventListener('pointerdown', e => {
-    if (e.target.closest('button')) return; e.preventDefault(); if (REPLAY){ stopReplay(); return; } if (GUN){ SO.tap(e); return; }
+    if (e.target.closest('button')) return; e.preventDefault(); if (REPLAY){ stopReplay(); return; } if (GUN){ SO.tap(e); return; } if (SPORT){ SP.tap(e); return; }
     try { L.setPointerCapture(e.pointerId); } catch(_){}
     const G = TOUCH.G, bladeSide = lefty ? e.clientX < innerWidth*G.split : e.clientX > innerWidth*G.split;
     if (bladeSide){ if (!TOUCH.blade) { const T = TOUCH; if (T.e < 0.05){ T.x = 0; T.y = 0.35; }      // wherever the thumb lands, the blade carries on from where it is
@@ -2071,7 +2074,7 @@ function snapFighter(F){
     ct:F.pts.flatMap((p,i) => i > 15 ? [[i, p.pa, p.pb, r3(p.pt)]] : []),      // where along the limb each cut point sits, so the body can be cut there on screen
     wd:F.wounds.flatMap(w => woundSnap(F, w)),
     ht:P3(attPos(F, F.heart)),
-    sb:{h:P3(s.h), d:P3(s.d), on:s.held && s.on, held:s.held, db:s.dbl ? 1 : 0, ...(GUN ? SO.snapGun(F) : null)},
+    sb:{h:P3(s.h), d:P3(s.d), on:s.held && s.on, held:s.held, db:s.dbl ? 1 : 0, ...(GUN ? SO.snapGun(F) : SPORT ? SP.snapR(F) : null)},
     fr:s.free ? [...P3(s.free.a), ...P3(s.free.b)] : null,
     sb2:F.saber2 ? {h:P3(F.saber2.h), d:P3(F.saber2.d), on:F.saber2.held && F.saber2.on, held:F.saber2.held, db:F.saber2.dbl ? 1 : 0, ...(RANGE ? {g:1, u:1} : null)} : null,
     fr2:F.saber2 && F.saber2.free ? [...P3(F.saber2.free.a), ...P3(F.saber2.free.b)] : null,
@@ -2082,7 +2085,7 @@ function snapFighter(F){
 }
 const myMicLvl = () => usingPhone() && phone.ml !== undefined ? phone.ml : -1;
 const makeSnap = ev => ({f:fighters.map(snapFighter), ts:gameSpeed()*deathSlow(), ev, mode:gameMode, online:role !== 'solo', vl:role === 'host' ? myMicLvl() : -1,
-  mt: matchOn() ? {ph:MATCH.ph, rd:MATCH.ready, w:MATCH.wins} : null, rp:READY.on ? 1 : 0, so:GUN ? SO.snap() : undefined,
+  mt: matchOn() ? {ph:MATCH.ph, rd:MATCH.ready, w:MATCH.wins} : null, rp:READY.on ? 1 : 0, so:GUN ? SO.snap() : undefined, sp:SPORT ? SP.snap() : undefined,
   over: over && {t:over.t, r:over.r, cd:Math.max(0, Math.ceil((RESTART_DELAY - (performance.now() - over.at))/1000))}});
 
 // =====================================================================================
@@ -2465,7 +2468,7 @@ function figLoad(){      // fetches the fighters this mode needs, once
 function drawFighter(f, i, isMe){
   if (figWait()){ hideView(viewOf(i)); SO.hide(); return; }
   const fv = viewOf(i), P = k => [f.p[3*k], f.p[3*k+1], f.p[3*k+2]], Pv = k => V(f.p[3*k], f.p[3*k+1], f.p[3*k+2]);
-  const fp = isMe && view === 'fp' && !(CR.active && CR.phase === 'walk');
+  const fp = isMe && view === 'fp' && !SP.third() && !(CR.active && CR.phase === 'walk');
   if (fv.suitCol !== f.col){ fv.suitCol = f.col; fv.suit = suitMats(f.col); }
   const dark = f.col === DARK_COL;
   const suit = f.al ? fv.suit.live : fv.suit.dead, skin = f.al ? (dark ? ashMat : skinMat) : skinDeadMat;
@@ -2572,7 +2575,7 @@ function makeSaberSet(){
 let litBlades = [];            // this frame's blades, for the film renderer to light the scene with
 const HUES = {}, bladeHue = c => HUES[c] || (HUES[c] = new THREE.Color(c).convertSRGBToLinear());
 function drawSaber(fv, s, fr, bladeCol, i){
-  if (s.g) return SO.drawGun(fv, s, fr, i);
+  if (s.g) return SO.drawGun(fv, s, fr, i); if (s.sp) return SP.racket(fv, s, i);
   const f = {col:bladeCol, fr}, d = s.d;
   const dbl = !!s.db;
   if (s.held){
@@ -2791,6 +2794,7 @@ function render(S, rdt){
 const CAMS = [{}, {}];
 function placeCamera(S, me, aspect){
   if (Math.abs(camera.aspect - aspect) > 1e-4){ camera.aspect = aspect; camera.updateProjectionMatrix(); }
+  if (S.sp) return SP.cam(S, me, aspect);
   // camera
   const mf = S.f[me], of = S.f[mf.fo] || S.f[1-me];
   const eye = new THREE.Vector3(mf.p[0], mf.p[1], mf.p[2]);
@@ -2984,7 +2988,7 @@ function drawPhoneInputs(c, Hd){
 function fitText(c, s, x, y, W){ const w = c.measureText(s).width, m = W - 20; if (w <= m){ c.fillText(s, x, y); return; } const f = c.font; c.font = f.replace(/([\d.]+)px/, (q, n) => Math.max(9, n*m/w).toFixed(1) + 'px'); c.fillText(s, x, y); c.font = f; }
 const INK = col => GUN ? '#1c110a' : col;      // Standoff's street is bright: dark lettering
 function hudBody(c, S, me, Wd, Hd, part){
-  if (S && S.so) SO.hud(c, S, me, Wd, Hd, part);
+  if (S && S.so) SO.hud(c, S, me, Wd, Hd, part); if (S && S.sp) SP.hud(c, Wd, Hd);
   { const h = hurtA*Math.exp(-(performance.now() - hurtT)/380);              // you were hit: the edge of the picture goes red
     if (h > 0.02 && S && !part && !S.over){ const g = c.createRadialGradient(Wd/2, Hd/2, Hd*0.35, Wd/2, Hd/2, Math.hypot(Wd, Hd)*0.55); g.addColorStop(0, 'rgba(150,0,0,0)'); g.addColorStop(1, `rgba(150,6,0,${0.75*h})`); c.fillStyle = g; c.fillRect(0, 0, Wd, Hd); } }
   c.textAlign = 'center';
@@ -3252,9 +3256,9 @@ function frame(now){
     if (role !== 'host') netEvents.length = 0;
     if (over && now - over.at > RESTART_DELAY && !REPLAY) resetRound();   // auto next round (not during a replay)
   }
-  hlRecord(S, rdt); SO.tick(S); RG.tick(rdt);
+  hlRecord(S, rdt); SO.tick(S); RG.tick(rdt); SP.tick();
   if (!(REPLAY && replayFrame(rdt))) render(S, rdt);
-  if (!GUN) walkHint(S, rdt);
+  if (!GUN && !SPORT) walkHint(S, rdt);
 
   // tell the phone whether to show its READY UP button
   if (frameNo % 15 === 0) for (const slot of [1, 2]) withSlot(slot, () => {
@@ -3266,7 +3270,7 @@ function frame(now){
     if (st !== phone.mstate){ phone.mstate = st; phoneConn.send({t:'mstate', ...JSON.parse(st)}); }
   });
   const ph = phoneConn ? (usingPhone() ? 'phone saber: active' + (phone.mv && (phone.mv.f || phone.mv.s || phone.cr) ? ` · walk ${phone.mv.f.toFixed(1)},${phone.mv.s.toFixed(1)} crouch ${(phone.cr||0).toFixed(1)}` : '') : 'phone saber: connected, no motion data') : 'phone saber: not connected';
-  const who = gameMode === 'split' && role === 'solo' ? `Split screen: ${nameOf(1)} (left) vs ${nameOf(2)} (right)` : role === 'guest' ? 'You are RED — vs a REAL PLAYER' : role === 'host' ? 'You are BLUE — vs a REAL PLAYER' : RANGE ? 'Shooting range' : gameMode === 'practice' ? 'Practice room' : 'You are BLUE — vs AI' + (FAMILY ? '' : ' (public lobby: ' + lobbyText() + ')');
+  const who = gameMode === 'split' && role === 'solo' ? `Split screen: ${nameOf(1)} (left) vs ${nameOf(2)} (right)` : role === 'guest' ? 'You are RED — vs a REAL PLAYER' : role === 'host' ? 'You are BLUE — vs a REAL PLAYER' : SPORT ? SP.NAMES[SPORT] : RANGE ? 'Shooting range' : gameMode === 'practice' ? 'Practice room' : 'You are BLUE — vs AI' + (FAMILY ? '' : ' (public lobby: ' + lobbyText() + ')');
   stEl.textContent = `${who}\nnet: ${netStatus}\n${ph}` + (role !== 'solo' || VOICE.mic ? `\nvoice: ${voiceText()}` : '');
   requestAnimationFrame(frame);
 }
@@ -3343,7 +3347,7 @@ document.getElementById('bSplit').onclick = () => {
     document.getElementById('sn2').textContent = phone2Conn ? nameOf(2) : '(types their name on the phone)';
     b.textContent = withSlot(2, usingPhone) ? 'phone connected ✓' : phone2Conn ? 'phone connected (waiting for motion)' : 'scan to connect';
   }, 300);
-  document.getElementById('sGo').onclick = () => { leaveOnline(); if (RANGE) SO.set('gun'); lobbyRelease(); LB.state = 'idle'; gameMode = 'split'; matchReset(); closeModal(); resetRound(); pushMsg('Split screen! Practice rounds until both phones press READY UP.'); };
+  document.getElementById('sGo').onclick = () => { leaveOnline(); if (RANGE) SO.set('gun'); if (SPORT) SO.set('saber'); lobbyRelease(); LB.state = 'idle'; gameMode = 'split'; matchReset(); closeModal(); resetRound(); pushMsg('Split screen! Practice rounds until both phones press READY UP.'); };
 };
 document.getElementById('bAI').onclick = () => {
   leaveOnline(); gameMode = 'duel'; resetRound();
@@ -3370,13 +3374,13 @@ document.getElementById('bPhone').onclick = () => {
   const link = phoneBase() + '#phone=' + myCode + SO.gq();
   qrNoPhone = !phonePresent();   // opened because there's no phone: it closes itself when one connects
   if (document.body.classList.contains('display')){      // this page is itself on a phone: a small window that fits it
-    openModal(`<div class="scan"><div id="qr">${qrSvg(link)}</div><div>${SO.pickRow()}<h3>Scan with another phone</h3>${GUN ? '' : holdDiagram(lefty)}
-      <p>That phone becomes ${GUN ? 'your gun' : 'the saber'}.<br>Or type this code on it: <b style="letter-spacing:.15em">${myCode}</b></p><p class="turn">Turn this phone sideways for a bigger picture.</p><button id="mTwo">Two players</button></div></div>`);
+    openModal(`<div class="scan"><div id="qr">${qrSvg(link)}</div><div>${SO.pickRow()}<h3>Scan with another phone</h3>${GUN || SPORT ? '' : holdDiagram(lefty)}
+      <p>That phone becomes ${GUN ? 'your gun' : SPORT ? 'your controller' : 'the saber'}.<br>Or type this code on it: <b style="letter-spacing:.15em">${myCode}</b></p><p class="turn">Turn this phone sideways for a bigger picture.</p><button id="mTwo">Two players</button></div></div>`);
     document.getElementById('mTwo').onclick = () => document.getElementById('bSplit').click(); return;
   }
   openModal(`${SO.pickRow()}<h3>Scan to use your phone as the controller</h3>
     <div id="qr">${qrSvg(link)}</div>
-    ${GUN ? '' : holdDiagram(lefty)}
+    ${GUN || SPORT ? '' : holdDiagram(lefty)}
     <p style="font-size:15px">Put your phone on <b>Wi‑Fi</b> (or a strong signal)</p>
     ${!isHttps() ? '<p class="warn">Phones (iPhone especially) only share motion data with <b>https://</b> pages. Host this file first (see README) and open it from there.</p>' : ''}
     <details style="text-align:left;font-size:13px;margin-top:10px;opacity:.85"><summary style="cursor:pointer">More</summary>
@@ -3966,7 +3970,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-28b (the Range)';
+const BUILD = 'build 2026-12-28c (table tennis, tennis, bowling: first try)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -4427,7 +4431,7 @@ function phoneMain(code){
     c.fillStyle = '#f3f1ec'; c.beginPath(); c.arc(hx, hy, act ? 25 : 22, 0, T2); c.fill();
     if (thumbWalk && !wave){ c.fillStyle = '#f3f1eca8'; c.font = '400 16px Jost, system-ui'; c.textAlign = 'center'; c.fillText('Walk', p.x, p.y + R + 28); }
     if (wave) waveHint(c); else if (cal.moveMode !== 'off' && !thumbWalk) drawMoveDebug(c);
-    { const a = 1 - (now - fx.t)/260; if (a > 0){ const s = c.createRadialGradient(PV.w/2, 0, 10, PV.w/2, 0, PV.h*0.8), k = Math.round(200*a*fx.a).toString(16).padStart(2, '0'); s.addColorStop(0, (fx.k === 'hurt' ? '#ff2010' : fx.k === 'parry' ? '#ffffff' : '#ffc070') + k); s.addColorStop(1, '#00000000'); c.fillStyle = s; c.fillRect(0, 0, PV.w, PV.h); } }
+    { const a = 1 - (now - fx.t)/260; if (a > 0){ const s = c.createRadialGradient(PV.w/2, 0, 10, PV.w/2, 0, PV.h*0.8), k = Math.round(clamp(200*a*fx.a, 0, 255)).toString(16).padStart(2, '0'); s.addColorStop(0, (fx.k === 'hurt' ? '#ff2010' : fx.k === 'parry' ? '#ffffff' : '#ffc070') + k); s.addColorStop(1, '#00000000'); c.fillStyle = s; c.fillRect(0, 0, PV.w, PV.h); } }
     if (now - flashT < 1100){ c.font = '500 17px Jost, system-ui'; c.textAlign = 'center'; const w = Math.min(PV.w - 20, c.measureText(flashMsg).width + 40), y = PV.h*0.72; c.fillStyle = '#f3f1ec'; c.beginPath(); if (c.roundRect) c.roundRect(PV.w/2 - w/2, y - 23, w, 38, 19); else c.rect(PV.w/2 - w/2, y - 23, w, 38); c.fill(); c.fillStyle = '#0b0d12'; c.fillText(flashMsg, PV.w/2, y + 2, PV.w - 40); }
   }
   requestAnimationFrame(loop);
@@ -4909,8 +4913,8 @@ if (hash.get('import')){
 }
 if (matchMedia('(pointer:coarse)').matches || /[?&]touch\b/.test(location.search)) document.head.insertAdjacentHTML('beforeend', '<style>#wm,#pbuild{display:none!important}</style>');
 document.querySelectorAll('.ver').forEach(e => e.textContent = BUILD.split(' (')[0]);
-SO.set(hash.get('phone') ? hash.get('g') : hash.has('range') ? 'range' : hash.has('standoff') ? 'gun' : store.get('saber.mode'), !!hash.get('phone') || hash.has('standoff') || hash.has('range'));   // …/#standoff opens straight in Standoff, …/#range on the shooting range
-addEventListener('hashchange', () => { const h = new URLSearchParams(location.hash.slice(1)); if (!hash.get('phone') && (h.has('standoff') || h.has('range'))) SO.pick(h.has('range') ? 'range' : 'gun'); });
+SO.set(hash.get('phone') ? hash.get('g') : SO.linked(hash) || store.get('saber.mode'), !!hash.get('phone') || !!SO.linked(hash));   // …/#standoff opens straight in Standoff, …/#range on the shooting range
+addEventListener('hashchange', () => { const h = new URLSearchParams(location.hash.slice(1)); if (!hash.get('phone') && SO.linked(h)) SO.pick(SO.linked(h)); });
 if (FAMILY){ document.getElementById('bAI').textContent = 'Play the AI'; document.getElementById('bTut').textContent = 'How to hold the phone'; }
 const isTouch = /[?&]touch\b/.test(location.search) || (matchMedia('(pointer:coarse)').matches && !matchMedia('(pointer:fine)').matches);
 const startPhone = (code, p) => { try { localStorage.setItem('saber.lastpc', JSON.stringify({c:code, p:p || ''})); } catch(_){} phoneMain(code); };

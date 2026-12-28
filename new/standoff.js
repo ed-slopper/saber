@@ -19,27 +19,29 @@ const live = () => role === 'guest' ? latestSnap && latestSnap.so : Q;
 
 // ---- choosing the mode ---------------------------------------------------------------------------------------
 function set(mode, quiet){      // 'saber', 'gun' (Standoff) or 'range' (true and false work too)
-  const was = GUN, wasR = RANGE; RANGE = mode === 'range'; const on = GUN = !!mode && mode !== 'saber'; if (!quiet) store.set('saber.mode', RANGE ? 'range' : on ? 'gun' : 'saber');
-  document.body.classList.toggle('gun', on); document.body.classList.toggle('range', RANGE);
+  const was = GUN, wasR = RANGE; const wasS = SPORT; RANGE = mode === 'range'; SPORT = SP.NAMES[mode] ? mode : ''; const on = GUN = !!mode && mode !== 'saber' && !SPORT; if (!quiet) store.set('saber.mode', modeNow());
+  if (SPORT !== wasS) phoneOff();
+  document.body.classList.toggle('gun', on); document.body.classList.toggle('range', RANGE); document.body.classList.toggle('sport', !!SPORT);
   document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('sel', b.dataset.mode === modeNow()));
-  const hp = document.getElementById('homeSub'); if (hp && !hash.get('join')) hp.textContent = RANGE ? 'Bottles, melons and steel' : on ? 'Shoot when the ref says fire' : '';
-  const t = (id, a, b) => { const el = document.getElementById(id); if (el) el.textContent = on ? a : b; }; t('hPC', 'Use phone as gun', 'Use phone as saber'); t('hPCt', 'Your phone is the gun', 'Your phone is the saber'); if (!hash.get('join')) t('hPlay', RANGE ? 'Shoot' : 'Fight', 'Fight');
-  document.querySelectorAll('[data-title]').forEach(e => { e.innerHTML = RANGE ? 'The<br> Range' : on ? 'Standoff' : 'Saber<br> Duel'; });
+  const hp = document.getElementById('homeSub'); if (hp && !hash.get('join')) hp.textContent = SPORT ? 'A first try, in the saber hall' : RANGE ? 'Bottles, melons and steel' : on ? 'Shoot when the ref says fire' : '';
+  const t = (id, a, b) => { const el = document.getElementById(id); if (el) el.textContent = on ? a : b; }; t('hPC', 'Use phone as gun', 'Use phone as saber'); t('hPCt', 'Your phone is the gun', 'Your phone is the saber'); if (!hash.get('join')) t('hPlay', RANGE ? 'Shoot' : 'Fight', SPORT ? 'Play' : 'Fight'); if (SPORT){ t('hPC', '', 'Use phone as controller'); t('hPCt', '', 'Your phone is the controller'); }
+  document.querySelectorAll('[data-title]').forEach(e => { e.innerHTML = SPORT ? {pong:'Table<br> Tennis', tennis:'Tennis', bowl:'Bowling'}[SPORT] : RANGE ? 'The<br> Range' : on ? 'Standoff' : 'Saber<br> Duel'; });
   if (was !== on) L.phone = {};
   if (wasR && !RANGE) hide();
   if (typeof film !== 'undefined' && film){ film.look(on); film.range(RANGE); figLoad(); }
 }
-const modeNow = () => RANGE ? 'range' : GUN ? 'gun' : 'saber', MODES = [['saber', 'Saber duel'], ['gun', 'Standoff'], ['range', 'Range']];
+const modeNow = () => SPORT || (RANGE ? 'range' : GUN ? 'gun' : 'saber'), MODES = [['saber', 'Saber duel'], ['gun', 'Standoff'], ['range', 'Range'], ...Object.entries(SP.NAMES)], LINKS = {gun:'standoff', range:'range', pong:'tabletennis', tennis:'tennis', bowl:'bowling'};      // LINKS: …/#standoff and so on open straight in that game
+const linked = h => Object.keys(LINKS).find(m => h.has(LINKS[m]));
 const pickRow = () => `<div class="modes">${MODES.map(([m, n]) => `<button data-mode="${m}" class="${m === modeNow() ? 'sel' : ''}">${n}</button>`).join('')}</div>`;
 function pick(mode){
   mode = mode === true ? 'gun' : mode || 'saber';
   if (role === 'guest'){ pushMsg('The player who invited you picks the game.'); messages.push({s:'The player who invited you picks the game.', t:performance.now()}); return; }
-  if (mode === 'range' && role === 'host'){ pushMsg('The range is for one player. Leave the match to go there.'); return; }
-  if (/[#&](standoff|range)\b/.test(location.hash) && !new RegExp('[#&]' + (mode === 'gun' ? 'standoff' : mode) + '\\b').test(location.hash)) history.replaceState(null, '', location.pathname + location.search);      // they chose another game than the link's: a refresh keeps it
+  if ((mode === 'range' || SP.NAMES[mode]) && role === 'host'){ pushMsg('That game is for one player. Leave the match to go there.'); return; }
+  if ((m => m && m !== mode)(linked(new URLSearchParams(location.hash.slice(1))))) history.replaceState(null, '', location.pathname + location.search);      // they chose another game than the link's: a refresh keeps it
   if (mode === modeNow()) return;
   if (REPLAY) stopReplay(); if (typeof CR !== 'undefined' && CR.active) crStop();
   lobbyRelease(); LB.state = 'idle'; set(mode);
-  if (gameMode === 'practice' || gameMode === 'calib' || gameMode === 'range' || RANGE) gameMode = 'duel';
+  if (gameMode === 'practice' || gameMode === 'calib' || gameMode === 'range' || RANGE || SPORT) gameMode = 'duel';
   if (film){ matchReset(); goreClear(); resetRound(); }
   if (document.getElementById('qr') && !document.getElementById('sGo')) document.getElementById('bPhone').click();      // redraw the window with the code
 }
@@ -337,9 +339,9 @@ function bulletMesh(){
 // ---- the replay: hammer, muzzle, then riding behind the bullet to where it lands ---------------------------------
 const TA = 1.15, TB = 0.55, TC = 2.3, TD = 1.9;      // seconds: the hammer / out of the barrel / the flight / the hit
 function tick(S){
-  if (role === 'guest'){ const on = !!(S && S.so); if (S && (on !== GUN || RANGE)) set(on, true); }
-  if (RANGE && role === 'host') set('gun', true);      // a friend came in: that's a Standoff
-  if (!GUN){ phoneOff(); if (Object.keys(guns).length) hide(); return; }
+  if (role === 'guest'){ const on = !!(S && S.so); if (S && (on !== GUN || RANGE || SPORT)) set(on, true); }
+  if (RANGE && role === 'host') set('gun', true); if (SPORT && role === 'host') set('saber', true);      // a friend came in: that's a Standoff
+  if (!GUN){ if (!SPORT) phoneOff(); if (Object.keys(guns).length) hide(); return; }
   phoneTell(S);
   if (L.replayAt && performance.now() > L.replayAt && !REPLAY){ L.replayAt = 0; startReplayGun(); }
 }
@@ -397,5 +399,5 @@ function hudDraw(c, S, me, Wd, Hd, part){
 }
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-mode]'); if (b){ e.stopPropagation(); pick(b.dataset.mode); } });
 const test = (F, x, y) => { const h = hitTest(foeOf(F), rayOf(F, x, y)); return h ? h.part + (VITAL[h.part] ? "*" : "") : "miss"; };
-return {parts, place, flash, burst, tone, sfxShot, sfxClick, hold, read, gq:() => RANGE ? '&g=range' : GUN ? '&g=1' : '', SONG, test, set, pick, pickRow, reset, step, ctrl, tap, phoneShot, phoneUI, event, drawGun, hide, tick, replayFrame, hud:hudDraw, snap, snapGun, camFov, DIST, AIM_Y, Q, L, say};
+return {parts, place, flash, burst, tone, sfxShot, sfxClick, hold, read, linked, gq:() => SPORT ? '&g=' + SPORT : RANGE ? '&g=range' : GUN ? '&g=1' : '', SONG, test, set, pick, pickRow, reset, step, ctrl, tap, phoneShot, phoneUI, event, drawGun, hide, tick, replayFrame, hud:hudDraw, snap, snapGun, camFov, DIST, AIM_Y, Q, L, say};
 })();
