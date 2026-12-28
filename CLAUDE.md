@@ -8,7 +8,7 @@ Browser lightsaber-style duel. The PC (or TV) shows the game, the phone is the s
   - `/saber/` = the OLD game (root of `main`). Leave it alone unless the owner asks.
   - `/saber/new/` = the NEW game = `new/` on `main`.
   - `/saber/swing.html` = tiny swing test page, "version three".
-- **To publish the new game:** commit on the work branch, then copy the changed files (`index.html`, `film.js`, `standoff.js`, `range.js`, `west.js`, `duelists.js`, `cowboys.js`, `art/...`) into `new/` on `main` and push. Use a temporary `git worktree` for `main`. Never merge the work branch into `main`: it would replace the old game and put the video files on the site.
+- **To publish the new game:** commit on the work branch, then copy the changed files (`index.html`, `film.js`, `standoff.js`, `range.js`, `sports.js`, `west.js`, `duelists.js`, `cowboys.js`, `art/...`) into `new/` on `main` and push. Use a temporary `git worktree` for `main`. Never merge the work branch into `main`: it would replace the old game and put the video files on the site.
 - Raise the `build 2026-..x` letter in `index.html` with every published change; it shows in the bottom left corner, so the owner can tell whether they have the newest one.
 - The new page has its own online lobby (`v2`), so old and new players never meet.
 
@@ -33,6 +33,10 @@ Browser lightsaber-style duel. The PC (or TV) shows the game, the phone is the s
 - Third mode in the same menu, code in `range.js`, on while `RANGE` is true (`GUN` is true too, so it shares Standoff's street, people and phone reading). `/saber/new/#range` opens straight in it. One player only, never joins the public lobby.
 - Modelled on a picture of hickok45's range, set at the end of the Standoff street with trees down the sides. Lever-action rifle; the phone is held sideways in two hands and sighted along its top edge at the red spot, which is always the exact middle of the picture. No crosshair. Tap shoots, tipping the phone upright works the lever after every shot.
 - Steel must ring with a nice ping. Bottles, melons and fruit break. The owner's song stays in Standoff only.
+
+## Table tennis, tennis and bowling (first tries)
+- Code in `sports.js`, on while `SPORT` is `pong`, `tennis` or `bowl` (`GUN` and `RANGE` are off). They use the saber hall and fighters on purpose: the owner wants to try them before paying for settings of their own. Links: `#tabletennis`, `#tennis`, `#bowling`.
+- One player, never in the public lobby. The player runs to the ball by themselves; the phone only gives the swing (timing sets direction, speed sets power). They read how the phone turns and leave the saber hand tracking alone.
 
 ## Family version
 - `node tools/family.js https://the-web-address/` packs the whole game into one file in `family/` (not in git): `index.html` goes on the web, `Saber Duel.html` is the same file for email.

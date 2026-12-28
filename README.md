@@ -76,6 +76,11 @@ Pick **Standoff** in the menu, on the title screen or in the window with the cod
 
 The winning shot is replayed in slow motion, following the bullet. Tap your phone to skip it. It works against the AI, in local splitscreen and online. Online, each player's draw is timed on their own screen, so a slow connection doesn't decide who was first. Playing on the phone itself: tap where you want to shoot. Standoff doesn't change your Elo or stats. A song plays in the background; **Sound volume** in the menu changes it, and browsers only start sound after a click or key on the page.
 
+## Table tennis, tennis and bowling (first tries)
+Pick one in the menu, or add `#tabletennis`, `#tennis` or `#bowling` to the address. One player, in the saber hall for now. Point the phone at the middle of the screen and tap **Calibrate** first.
+- **Table tennis** (first to 7) and **tennis** (one game) are against the AI. You run to the ball by yourself; swing as it reaches you. Swinging early or late sends it to one side or the other, and a faster swing hits harder.
+- **Bowling** is ten frames alone. Point the phone at the floor, then swing it up at the screen. Twist your wrist for a curve. Keep hold of the phone.
+
 ## The Range
 Pick **Range** in the menu, or add `#range` to the address. A shooting range at the end of the Standoff street, for one player, just for fun: no rounds and no opponent.
 
@@ -134,6 +139,7 @@ There is no build step. Keep these together:
 |---|---|
 | `index.html` | The game, the phone controller and online play |
 | `standoff.js` | The Standoff mode |
+| `sports.js` | Table tennis, tennis and bowling |
 | `range.js` | The Range: targets, trees, rifle, sounds |
 | `west.js` | Standoff's street, desert, daylight and surfaces |
 | `film.js` | The renderer and the saber arena |
