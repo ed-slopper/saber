@@ -2,7 +2,7 @@
 // switches to this file's code while GUN is true. (Everything here runs after index.html has loaded, so it can use its names.)
 //
 // A round: 1. 'ready'   everyone holds their phone down at their side, still. (First time: sight along the phone's edge at the enemy's head and tap Calibrate.)
-//          2. 'steady'  the ref says Steady, then waits 2 to 6 seconds. Raising the gun now is a misfire, and the round starts again.
+//          2. 'steady'  the ref says Steady, then waits 5 to 20 seconds. Raising the gun now is a misfire, and the round starts again.
 //          3. 'fire'    raise, aim, tap. One shot each. Head or chest wins; anywhere else they survive the round.
 // Draw times are measured on each player's own screen, so a slow connection doesn't decide who was first.
 const SO = (() => {
@@ -39,7 +39,7 @@ function pick(on){
 
 // ---- the round (host or solo) --------------------------------------------------------------------------------
 function reset(){
-  Object.assign(Q, {ph:'ready', t:0, id:Q.id + 1, wait:2 + Math.random()*4, fireT:0, pend:[], endT:0}); READY.on = false;
+  Object.assign(Q, {ph:'ready', t:0, id:Q.id + 1, wait:5 + Math.random()*15, fireT:0, pend:[], endT:0}); READY.on = false;
   for (const F of fighters){ F.gu = 0; F.gx = F.gy = 0; F.kick = 0; F.jam = F.fired = F.rdy = false; F.rdyT = 0; F.sn = null; F.saber.on = false; F.bd = V(0, -1, 0); }
   AIM.t = 0;
 }
