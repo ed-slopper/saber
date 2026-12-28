@@ -18,30 +18,35 @@ const nearV = (a, b, u) => norm(lerpV(a, b, u));
 const live = () => role === 'guest' ? latestSnap && latestSnap.so : Q;
 
 // ---- choosing the mode ---------------------------------------------------------------------------------------
-function set(on, quiet){
-  on = !!on; const was = GUN; GUN = on; if (!quiet) store.set('saber.mode', on ? 'gun' : 'saber');
-  document.body.classList.toggle('gun', on);
-  document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('sel', (b.dataset.mode === 'gun') === on));
-  const hp = document.getElementById('homeSub'); if (hp && !hash.get('join')) hp.textContent = on ? 'Shoot when the ref says fire' : '';
-  const t = (id, a, b) => { const el = document.getElementById(id); if (el) el.textContent = on ? a : b; }; t('hPC', 'Use phone as gun', 'Use phone as saber'); t('hPCt', 'Your phone is the gun', 'Your phone is the saber');
-  document.querySelectorAll('[data-title]').forEach(e => { e.innerHTML = on ? 'Standoff' : 'Saber<br> Duel'; });
+function set(mode, quiet){      // 'saber', 'gun' (Standoff) or 'range' (true and false work too)
+  const was = GUN, wasR = RANGE; RANGE = mode === 'range'; const on = GUN = !!mode && mode !== 'saber'; if (!quiet) store.set('saber.mode', RANGE ? 'range' : on ? 'gun' : 'saber');
+  document.body.classList.toggle('gun', on); document.body.classList.toggle('range', RANGE);
+  document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('sel', b.dataset.mode === modeNow()));
+  const hp = document.getElementById('homeSub'); if (hp && !hash.get('join')) hp.textContent = RANGE ? 'Bottles, melons and steel' : on ? 'Shoot when the ref says fire' : '';
+  const t = (id, a, b) => { const el = document.getElementById(id); if (el) el.textContent = on ? a : b; }; t('hPC', 'Use phone as gun', 'Use phone as saber'); t('hPCt', 'Your phone is the gun', 'Your phone is the saber'); if (!hash.get('join')) t('hPlay', RANGE ? 'Shoot' : 'Fight', 'Fight');
+  document.querySelectorAll('[data-title]').forEach(e => { e.innerHTML = RANGE ? 'The<br> Range' : on ? 'Standoff' : 'Saber<br> Duel'; });
   if (was !== on) L.phone = {};
-  if (typeof film !== 'undefined' && film){ film.look(on); figLoad(); }
+  if (wasR && !RANGE) hide();
+  if (typeof film !== 'undefined' && film){ film.look(on); film.range(RANGE); figLoad(); }
 }
-const pickRow = () => `<div class="modes"><button data-mode="saber" class="${GUN ? '' : 'sel'}">Saber duel</button><button data-mode="gun" class="${GUN ? 'sel' : ''}">Standoff</button></div>`;
-function pick(on){
+const modeNow = () => RANGE ? 'range' : GUN ? 'gun' : 'saber', MODES = [['saber', 'Saber duel'], ['gun', 'Standoff'], ['range', 'Range']];
+const pickRow = () => `<div class="modes">${MODES.map(([m, n]) => `<button data-mode="${m}" class="${m === modeNow() ? 'sel' : ''}">${n}</button>`).join('')}</div>`;
+function pick(mode){
+  mode = mode === true ? 'gun' : mode || 'saber';
   if (role === 'guest'){ pushMsg('The player who invited you picks the game.'); messages.push({s:'The player who invited you picks the game.', t:performance.now()}); return; }
-  if (!on && /[#&]standoff\b/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);      // they chose the saber: a refresh keeps it
-  if (on === GUN) return;
+  if (mode === 'range' && role === 'host'){ pushMsg('The range is for one player. Leave the match to go there.'); return; }
+  if (/[#&](standoff|range)\b/.test(location.hash) && !new RegExp('[#&]' + (mode === 'gun' ? 'standoff' : mode) + '\\b').test(location.hash)) history.replaceState(null, '', location.pathname + location.search);      // they chose another game than the link's: a refresh keeps it
+  if (mode === modeNow()) return;
   if (REPLAY) stopReplay(); if (typeof CR !== 'undefined' && CR.active) crStop();
-  lobbyRelease(); LB.state = 'idle'; set(on);
-  if (gameMode === 'practice' || gameMode === 'calib') gameMode = 'duel';
+  lobbyRelease(); LB.state = 'idle'; set(mode);
+  if (gameMode === 'practice' || gameMode === 'calib' || gameMode === 'range' || RANGE) gameMode = 'duel';
   if (film){ matchReset(); goreClear(); resetRound(); }
   if (document.getElementById('qr') && !document.getElementById('sGo')) document.getElementById('bPhone').click();      // redraw the window with the code
 }
 
 // ---- the round (host or solo) --------------------------------------------------------------------------------
 function reset(){
+  if (RANGE){ Q.ph = 'ready'; Q.pend = []; AIM.t = 0; return RG.reset(); }
   Object.assign(Q, {ph:'ready', t:0, id:Q.id + 1, wait:5 + Math.random()*15, fireT:0, pend:[], endT:0}); READY.on = false;
   for (const F of fighters){ F.gu = 0; F.gx = F.gy = 0; F.kick = 0; F.jam = F.fired = F.rdy = false; F.rdyT = 0; F.sn = null; F.saber.on = false; F.bd = V(0, -1, 0); }
   AIM.t = 0;
@@ -98,6 +103,7 @@ function nobody(why){
   over = {t:m ? `ROUND ${MATCH.wins[0] + MATCH.wins[1] + 1}: NOBODY WINS` : 'NOBODY WINS', r:why, at:performance.now()};
 }
 function step(dt, ctrls){
+  if (RANGE) return RG.step(dt, ctrls);
   if (!(dt > 0)) return;
   gameTime += dt; stepCount++; const ratio = lastSdt > 0 ? dt/lastSdt : 1; lastSdt = dt; Q.t += dt;
   const C = fighters.map(F => isAI(F.idx) ? aiCtrl(F, dt) : ctrls[F.idx] || {}), up = c => c.have && c.el > UPISH;
@@ -147,8 +153,8 @@ function hold(F){
 const muzzle = F => add(add(F.saber.h, mul(F.bd, 0.30)), mul(F.gt, 0.075));
 
 // what everyone's screen needs to know
-const snap = () => ({ph:Q.ph, id:Q.id, j:fighters.map(F => F.jam ? 1 : 0), sh:fighters.map(F => F.fired ? 1 : 0), rd:fighters.map(F => F.rdy ? 1 : 0)});
-const snapGun = F => ({g:1, b:P3(F.bd || V(0, -1, 0)), t:P3(F.gt || V(0, 0, 1)), u:r3(F.gu || 0), x:r3(F.gx || 0), y:r3(F.gy || 0)});
+const snap = () => RANGE ? RG.snap() : ({ph:Q.ph, id:Q.id, j:fighters.map(F => F.jam ? 1 : 0), sh:fighters.map(F => F.fired ? 1 : 0), rd:fighters.map(F => F.rdy ? 1 : 0)});
+const snapGun = F => RANGE && F.idx === 0 ? {g:1, rf:1, b:P3(F.bd || V(0, 0, -1)), t:P3(F.gt || UP), u:1, x:0, y:0} : ({g:1, b:P3(F.bd || V(0, -1, 0)), t:P3(F.gt || V(0, 0, 1)), u:r3(F.gu || 0), x:r3(F.gx || 0), y:r3(F.gy || 0)});
 
 // ---- the phone as a gun (runs on the screen it is connected to) ------------------------------------------------
 const wrap = a => a - 2*Math.PI*Math.round(a/(2*Math.PI));
@@ -156,6 +162,7 @@ function read(){      // where this phone points: heading and height, in radians
   const R = phoneNow(), y = R.y; return {yaw:Math.atan2(y.x, y.y), pitch:Math.asin(clamp(y.z, -1, 1)), el:y.z};
 }
 function ctrl(){
+  if (RANGE) return RG.ctrl();
   const S = live(), T = curSlot === 1 && TOUCH.on && !usingPhone();
   if (T){ const t = L.tap || {n:0, tx:0, ty:0, rt:0}; return {g:1, have:1, hs:1, el:S && S.ph === 'fire' && t.id === S.id ? -0.1 : -1, tx:r3(t.tx), ty:r3(t.ty), n:t.n, rt:t.rt, jm:L.tapJam, lh:lefty}; }
   if (!usingPhone()) return {g:1, have:0, lh:lefty};
@@ -165,7 +172,8 @@ function ctrl(){
   const tx = c ? Math.tan(clamp(wrap(p.yaw - c.yaw)*GAIN, -1, 1)) : 0, ty = c ? Math.tan(clamp((p.pitch - c.pitch)*GAIN, -0.8, 0.8)) : 0;
   return {g:1, have:1, hs:c && p.el < DOWN && len(phone.av || V()) < 1.2 ? 1 : 0, el:r3(p.el), tx:r3(held ? g.tx : tx), ty:r3(held ? g.ty : ty), n:g.n, rt:g.rt, jm:phone.jm, lh:lefty};
 }
-function phoneShot(){      // a tap on the phone
+function phoneShot(again){      // a tap on the phone (again: on its Line up again button)
+  if (RANGE) return RG.phoneShot(again);
   if (REPLAY){ if (REPLAY.gun){ L.skipAt = performance.now(); stopReplay(); } return; }      // skips the replay
   if (L.replayAt || performance.now() - (L.skipAt || 0) < 600) return;                       // a second tap right after the shot or the skip must not move the aim
   if (!usingPhone() || curSlot > 2) return; const S = live(), p = read(); if (!S) return;
@@ -178,6 +186,7 @@ function phoneShot(){      // a tap on the phone
 }
 // playing on the phone itself: tap where you want to shoot, once the ref says fire
 function tap(e){
+  if (RANGE) return RG.tap(e);
   const S = live(); if (!S || REPLAY) return;
   if (S.ph === 'steady' && L.fireSeen !== S.id){ L.tapJam = S.id; return; }
   if (S.ph !== 'fire' || (L.tap && L.tap.id === S.id)) return;
@@ -186,7 +195,7 @@ function tap(e){
 }
 // what the phone shows: one line, sent when it changes
 function phoneTell(S){
-  if (!S || !S.so) return;
+  if (!S || !S.so) return; if (S.so.rg) return RG.phoneTell();
   for (const slot of [1, 2]) withSlot(slot, () => {
     if (!phoneConn || !phoneConn.open || (slot === 2 && gameMode !== 'split')) return;
     const i = slot === 2 ? 1 : myIdx(), o = S.so, up = usingPhone() && read().el > UPISH;
@@ -199,10 +208,10 @@ const phoneOff = () => { for (const slot of [1, 2]) withSlot(slot, () => { if (p
 // on the phone's own page
 function phoneUI(d, send){
   const P = document.getElementById('phone'); let g = document.getElementById('pgun');
-  if (!g){ g = document.createElement('div'); g.id = 'pgun'; g.innerHTML = '<svg viewBox="0 0 120 200" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><rect x="38" y="60" width="44" height="86" rx="8"/><path d="M60 48V12M46 26l14-14 14 14"/></svg><div></div><span></span>'; P.appendChild(g);
-    g.addEventListener('pointerdown', e => { e.preventDefault(); sfxInit(); send({t:'shot'}); if (g.className === 'fire'){ try { if (navigator.vibrate) navigator.vibrate(60); } catch(_){} g.classList.add('shot'); setTimeout(() => g.classList.remove('shot'), 160); } }); }
+  if (!g){ g = document.createElement('div'); g.id = 'pgun'; g.innerHTML = '<svg viewBox="0 0 120 200" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><rect x="38" y="60" width="44" height="86" rx="8"/><path d="M60 48V12M46 26l14-14 14 14"/></svg><div></div><span></span><b></b>'; P.appendChild(g);
+    g.addEventListener('pointerdown', e => { e.preventDefault(); sfxInit(); if (e.target === g.lastChild){ send({t:'shot', re:1}); return; } send({t:'shot'}); if (/fire|shoot/.test(g.className)){ try { if (navigator.vibrate) navigator.vibrate(60); } catch(_){} g.classList.add('shot'); setTimeout(() => g.classList.remove('shot'), 160); } }); }
   P.classList.toggle('gunmode', !!d.on); g.hidden = !d.on; if (!d.on) return;
-  g.className = d.c || ''; g.children[1].textContent = d.s || ''; g.lastChild.textContent = d.b || ''; g.lastChild.hidden = !d.b; if (d.c === 'fire' || d.c === 'bad') try { if (navigator.vibrate) navigator.vibrate(d.c === 'bad' ? [60, 40, 60] : 30); } catch(_){}
+  g.className = (d.c || '') + (d.r ? d.r < 0 ? ' rifle left' : ' rifle' : ''); g.children[1].textContent = d.s || ''; g.children[2].textContent = d.b || ''; g.children[2].hidden = !d.b; g.lastChild.textContent = d.a || ''; g.lastChild.hidden = !d.a; if (d.c === 'fire' || d.c === 'bad') try { if (navigator.vibrate) navigator.vibrate(d.c === 'bad' ? [60, 40, 60] : 30); } catch(_){}
 }
 
 // ---- sounds ----------------------------------------------------------------------------------------------------
@@ -218,7 +227,7 @@ function say(s){ try { if (SFX.vol <= 0 || !window.speechSynthesis) return; spee
 // FIRE and the shots, and follows the Sound volume setting.
 const SONG = {url:'art/standoff.m4a', end:53, vol:0.5, buf:null, src:null, gain:null, busy:false};
 function music(){
-  const C = audio(), home = document.getElementById('home'), on = GUN && C && film && SFX.vol > 0 && !document.hidden && (!home || home.hidden || !home.offsetParent && getComputedStyle(home).display === 'none') && !document.getElementById('tutVid');
+  const C = audio(), home = document.getElementById('home'), on = GUN && !RANGE && C && film && SFX.vol > 0 && !document.hidden && (!home || home.hidden || !home.offsetParent && getComputedStyle(home).display === 'none') && !document.getElementById('tutVid');
   if (!C) return;
   if (on && !SONG.buf && !SONG.busy){ SONG.busy = true; fetch(SONG.url).then(r => r.arrayBuffer()).then(b => new Promise((ok, no) => C.decodeAudioData(b, ok, no))).then(b => { SONG.buf = b; }).catch(e => console.warn('no music', e)); }
   if (on && SONG.buf && !SONG.src){
@@ -228,7 +237,7 @@ function music(){
   const since = performance.now() - (L.bigT || -1e9), k = on ? SONG.vol*SFX.vol*(since < 1800 ? 0.35 : 1) : 0;
   SONG.gain.gain.setTargetAtTime(k, C.currentTime, since < 1800 ? 0.05 : 0.4);
   if (!on && !SONG.off) SONG.off = performance.now(); if (on) SONG.off = 0;
-  if (SONG.off && performance.now() - SONG.off > 2500 && !GUN){ SONG.src.stop(); SONG.src = null; SONG.off = 0; }      // back to the saber duel: next time it starts from the top
+  if (SONG.off && performance.now() - SONG.off > 2500 && (!GUN || RANGE)){ SONG.src.stop(); SONG.src = null; SONG.off = 0; }      // back to the saber duel: next time it starts from the top
 }
 setInterval(music, 100);
 
@@ -306,15 +315,16 @@ const mat4 = () => new THREE.Matrix4(), vec = a => new THREE.Vector3(a[0], a[1],
 function place(o, at, z, y){ const Z = z.clone().normalize(), X = new THREE.Vector3().crossVectors(y, Z); if (X.lengthSq() < 1e-6) X.set(1, 0, 0); X.normalize(); const YY = new THREE.Vector3().crossVectors(Z, X); o.quaternion.setFromRotationMatrix(mat4().makeBasis(X, YY, Z)); o.position.copy(at); }
 function drawGun(fv, s, fr, i){
   for (const k of ['hilt', 'core', 'glow', 'trail']) fv[k].visible = false; if (fv.x2) for (const k of ['core', 'glow', 'trail']) fv.x2[k].visible = false; trailHist[i] = [];
-  const g = guns[i] || (guns[i] = revolver()); g.visible = true;
-  const th = s.held && s.u < FILM.HOLSTERED && fv.skin && fv.skin.thigh;
+  if (typeof i !== 'number') return;      // (the second hand on the rifle)
+  const g = guns[i] || (guns[i] = revolver()); g.visible = true; if (s.rf) RG.draw(s);
+  const th = s.held && (s.rf || s.u < FILM.HOLSTERED) && fv.skin && fv.skin.thigh;
   if (th){ g.position.set(0.212, 0.925, 0.088); g.quaternion.setFromRotationMatrix(M_HOL); g.updateMatrix(); g.matrix.premultiply(th); g.matrix.decompose(g.position, g.quaternion, g.scale); g.scale.set(1, 1, 1); }      // in its holster: barrel down, butt to the back
-  else if (s.held) place(g, vec(s.h), vec(s.b), vec(s.t));
+  else if (s.held && !s.rf) place(g, vec(s.h), vec(s.b), vec(s.t));
   else if (fr){ const a = vec(fr.slice(0, 3)), b = vec(fr.slice(3)); const at = a.clone().lerp(b, 0.3); at.y = Math.max(at.y, 0.03); place(g, at, b.sub(a), new THREE.Vector3(1, 0.15, 0)); }
   else g.visible = false;
   const c = REPLAY && REPLAY.gun && REPLAY.sh.e.f === i ? REPLAY.cock : 0; g.userData.ham.rotation.x = -0.9*c; g.userData.drum.rotation.z = c*Math.PI/3;
 }
-function hide(){ for (const k in guns) guns[k].visible = false; if (bullet) bullet.visible = false; }
+function hide(){ RG.hideGun(); for (const k in guns) guns[k].visible = false; if (bullet) bullet.visible = false; }
 let bullet = null;
 function bulletMesh(){
   if (bullet) return bullet; const m = parts(); bullet = new THREE.Group(); const H = Math.PI/2;
@@ -327,7 +337,8 @@ function bulletMesh(){
 // ---- the replay: hammer, muzzle, then riding behind the bullet to where it lands ---------------------------------
 const TA = 1.15, TB = 0.55, TC = 2.3, TD = 1.9;      // seconds: the hammer / out of the barrel / the flight / the hit
 function tick(S){
-  if (role === 'guest'){ const on = !!(S && S.so); if (S && on !== GUN) set(on, true); }
+  if (role === 'guest'){ const on = !!(S && S.so); if (S && (on !== GUN || RANGE)) set(on, true); }
+  if (RANGE && role === 'host') set('gun', true);      // a friend came in: that's a Standoff
   if (!GUN){ phoneOff(); if (Object.keys(guns).length) hide(); return; }
   phoneTell(S);
   if (L.replayAt && performance.now() > L.replayAt && !REPLAY){ L.replayAt = 0; startReplayGun(); }
@@ -370,6 +381,7 @@ function replayHud(R){
 // ---- on the screen ---------------------------------------------------------------------------------------------
 const camFov = f => FOV + (FOV_UP - FOV)*clamp((f.sb && f.sb.u) || 0, 0, 1) + (camera.aspect < 0.8 ? 10 : 0);
 function hudDraw(c, S, me, Wd, Hd, part){
+  if (S.so && S.so.rg) return RG.hud(c, S, Wd, Hd);
   const o = S.so, now = performance.now(), slot = part === 2 ? 2 : 1, f = S.f[me]; if (!o || !f) return;
   const big = (s, col, size, y) => { c.save(); c.textAlign = 'center'; c.font = `400 ${size}px Italiana, Georgia, serif`; c.shadowColor = '#fff1d8'; c.shadowBlur = 26; c.fillStyle = col; fitText(c, s, Wd/2, y, Wd); c.restore(); }, u = Math.min(Hd, Wd);
   const small = (s, y) => { c.save(); c.textAlign = 'center'; c.font = `400 ${part ? 18 : 22}px Jost, system-ui`; c.shadowColor = '#fff1d8'; c.shadowBlur = 12; c.fillStyle = '#1c110a'; fitText(c, s, Wd/2, y, Wd); c.restore(); };
@@ -383,7 +395,7 @@ function hudDraw(c, S, me, Wd, Hd, part){
   else if (o.ph === 'steady') big('Steady…', '#2b1509', u*0.10, Hd*0.3);
   else if (o.ph === 'fire' && now - L.bigT < 1100){ const q = (now - L.bigT)/1100; c.globalAlpha = 1 - q*q; big('FIRE!', '#7a1208', u*(0.24 + 0.05*q), Hd*0.34); c.globalAlpha = 1; }
 }
-document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-mode]'); if (b){ e.stopPropagation(); pick(b.dataset.mode === 'gun'); } });
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-mode]'); if (b){ e.stopPropagation(); pick(b.dataset.mode); } });
 const test = (F, x, y) => { const h = hitTest(foeOf(F), rayOf(F, x, y)); return h ? h.part + (VITAL[h.part] ? "*" : "") : "miss"; };
-return {SONG, test, set, pick, pickRow, reset, step, ctrl, tap, phoneShot, phoneUI, event, drawGun, hide, tick, replayFrame, hud:hudDraw, snap, snapGun, camFov, DIST, AIM_Y, Q, L, say};
+return {parts, place, flash, burst, tone, sfxShot, sfxClick, hold, read, gq:() => RANGE ? '&g=range' : GUN ? '&g=1' : '', SONG, test, set, pick, pickRow, reset, step, ctrl, tap, phoneShot, phoneUI, event, drawGun, hide, tick, replayFrame, hud:hudDraw, snap, snapGun, camFov, DIST, AIM_Y, Q, L, say};
 })();

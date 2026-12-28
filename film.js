@@ -431,6 +431,10 @@ function create(renderer, scene, camera){
   let wp = null;
   const look = on => { if (on && !west){ west = new THREE.Group(); scene.add(west); W = WEST.build(west, {filmMat, merge, M4, NOISE, U, lite:FILM.lite}); west.userData.sun = WEST.lights(west, FILM.lite); west.traverse(q => { q.userData.set = true; }); W.weed.traverse(q => { q.userData.set = false; }); wp = WEST.passes(mk, {NOISE, U, lite:FILM.lite, VP, CP, FP}); }
     const g = on ? west : hall; if (g === now) return; now = g; hall.visible = !on; if (west) west.visible = on; camera.far = on ? 1500 : 90; camera.updateProjectionMatrix(); envDone = !!g.userData.env; scene.environment = g.userData.env || null; };
+  // the shooting range (range.js) is out at the end of the same street: put it there the first time, and move the sunlight and the blown dust to it
+  const range = on => { if (!west || (!on && !RG.built())) return; if (on && !RG.built()) RG.build(west, W, {filmMat, merge, M4, NOISE, U, lite:FILM.lite}); RG.show(on);
+    const oz = on ? RG.Z0 - 17 : 0, l = west.userData.sun, c = l.shadow.camera; l.intensity = on ? 3.3 : 4.2; l.position.set(-0.50, 0.78, 0.30).normalize().multiplyScalar(on ? 44 : 36).add(v3(0, 0, oz)); l.target.position.set(0, 0, oz); c.left = on ? -34 : -27; c.right = on ? 34 : 27; c.bottom = on ? -17 : -11; c.top = on ? 17 : 13; c.far = on ? 90 : 70; c.updateProjectionMatrix(); W.T.oz = on ? RG.Z0 - 10 : 0; W.T.on = 0; W.T.wait = 1.2;
+    west.traverse(q => { const b = q.userData.brush; if (!b) return; const gone = new THREE.Matrix4().makeScale(0, 0, 0), e = new THREE.Vector3(); b.forEach((m, i) => { e.setFromMatrixPosition(m); q.setMatrixAt(i, on && Math.abs(e.x) < 10 + (RG.Z0 - e.z)*.16 && e.z < RG.Z0 && e.z > RG.Z0 - 100 ? gone : m); }); q.instanceMatrix.needsUpdate = true; }); };      // nothing grows in front of the targets
   const sets = new Map(); let scale = 1, dpr = 1, slow = 0, seed = 0, plain = false;      // plain: this graphics chip can't do the film passes, so draw without them
   function targets(w, h){
     const key = w + 'x' + h; let t = sets.get(key); if (t) return t;
@@ -457,7 +461,7 @@ function create(renderer, scene, camera){
     renderer.setRenderTarget(null); renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h); renderer.setScissorTest(true); quad.material = day ? wp.film : film; renderer.render(qs, qc); renderer.setScissorTest(false);
   }
   const flashV = U.uFlash.value;
-  return {render, look, get west(){ return W; },
+  return {render, look, range, get west(){ return W; },
     resize(){ dpr = renderer.getPixelRatio(); },
     // once per frame: time, shadow area follows the duel, and drop the resolution if this computer can't keep up
     frame(dt, centre){
