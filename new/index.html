@@ -126,6 +126,9 @@
   body.gun #touch .ring,body.gun.replaying #onlineBadge{display:none!important} body.gun #lShowIn{display:none}
   #pgun{position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:30px;padding:30px;text-align:center;touch-action:none;background:var(--night);color:var(--ink)} #pgun[hidden]{display:none}
   #pgun div{font:400 42px/1.1 var(--show);max-width:9.5em} #pgun svg{width:104px;opacity:.75} #pgun span{background:var(--ink);color:#0b0d12;border-radius:32px;font:500 21px var(--sans);padding:19px 46px} #pgun span[hidden]{display:none} #pgun.aim div{font-size:36px} #pgun.down svg{transform:rotate(180deg)} #pgun.fire{background:#f3f1ec;color:#0b0d12} #pgun.fire div{font-size:88px} #pgun.fire svg{display:none} #pgun.bad{background:#5a140c} #pgun.shot{background:#ffb45a}
+  #pgun b{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 26px);font:400 18px var(--sans);color:var(--dim);padding:16px 24px} #pgun b[hidden]{display:none} #pgun.shoot svg,#pgun.load svg{width:84px}
+  @media (orientation:portrait){ #pgun.rifle{inset:auto;left:50%;top:50%;width:100vh;width:100dvh;height:100vw;transform:translate(-50%,-50%) rotate(90deg);gap:18px} #pgun.rifle.left{transform:translate(-50%,-50%) rotate(-90deg)} #pgun.rifle.aim div{font-size:30px;max-width:17em} #pgun.rifle svg{width:62px;transform:rotate(-90deg)} #pgun.rifle.left svg{transform:rotate(90deg)} #pgun.rifle.load svg{transform:none} #pgun.rifle b{bottom:auto;top:10px} }
+  body.range #bAI,body.range #bHost,body.range #bSplit,body.range #mTwo,body.range #aiSkill,body.range label:has(#aiSkill),body.range label:has(#aiAuto){display:none!important}
   #phone.gunmode #pCols,#phone.gunmode #pIgn,#phone.gunmode #prc,#phone.gunmode .hilt,#phone.gunmode #pRestart{display:none!important}
   @media (min-aspect-ratio:46/100){ #home{background-size:auto,cover,auto} }
   #home[hidden]{display:none}
@@ -183,9 +186,10 @@
 <script src="https://unpkg.com/three@0.149.0/build/three.min.js"></script>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-<script src="west.js?v=1"></script>
-<script src="film.js?v=12"></script>
-<script src="standoff.js?v=7"></script>
+<script src="west.js?v=2"></script>
+<script src="film.js?v=13"></script>
+<script src="standoff.js?v=8"></script>
+<script src="range.js?v=1"></script>
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -194,7 +198,7 @@
 <button id="bMenu" aria-label="Menu" title="Menu"><svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 9h22M9 18h15"/></svg></button>
 <div id="ui">
   <h2 id="uiT">Menu</h2>
-  <div class="modes"><button data-mode="saber" class="sel">Saber duel</button><button data-mode="gun">Standoff</button></div>
+  <div class="modes"><button data-mode="saber" class="sel">Saber duel</button><button data-mode="gun">Standoff</button><button data-mode="range">Range</button></div>
   <button class="tonly" id="bResume">Resume</button>
   <button class="tonly" onclick="restart()">Restart round</button>
   <button id="bAI">Join public lobby</button>
@@ -228,7 +232,7 @@
 <div id="home" hidden>
   <h1 data-title>Saber<br> Duel</h1><div class="sub" id="homeSub"></div>
   <div class="acts" id="homeActs">
-    <div class="modes"><button data-mode="saber" class="sel">Saber duel</button><button data-mode="gun">Standoff</button></div>
+    <div class="modes"><button data-mode="saber" class="sel">Saber duel</button><button data-mode="gun">Standoff</button><button data-mode="range">Range</button></div>
     <button id="hPlay" class="go">Fight</button>
     <button id="hLast" hidden>Reconnect to last screen</button>
     <button id="hPC">Use phone as saber</button>
@@ -395,6 +399,7 @@ function deathSlow(){
   if (d < DS_HOLD + DS_EASE) return DS_F + (1 - DS_F)*(d - DS_HOLD)/DS_EASE;
   DEATH_SLOW.at = 0; return 1;
 }
+let RANGE = false;               // the shooting range (range.js); GUN is on as well
 let GUN = false;                 // the Standoff mode is on (standoff.js runs the rounds instead of step())
 let gameMode = 'duel';           // 'duel' (vs AI / friend) or 'practice' (frozen dummies)
 const RESTART_DELAY = 3000;      // ms after a round ends before the next one starts
@@ -449,6 +454,7 @@ function resetRound(){
     // calibration room: you and a trainer who shows you what to do (and can't be cut)
     fighters = [makeFighter(0, V(0,0,1.5), 'You', colOf(1) || '#3aa0ff', 1, V(0,0,-1)), makeFighter(1, V(0,0,-0.9), 'Trainer', '#ffd24a', 0, V(0,0,1), {h:V(-0.12,0.15,0.22), d:V(0,1,0.15)})];
     fighters[1].coach = true;
+  } else if (RANGE && role === 'solo'){ gameMode = 'range'; RG.setup();
   } else {
     if (!(gameMode === 'split' && role === 'solo')) gameMode = 'duel';
     // names: split screen = the two typed-in names; online = yours and theirs; vs AI = yours and "AI"
@@ -1475,7 +1481,7 @@ function lobbySkip(){
 }
 // you have to be calibrated (swing range + walking) before you're put in the public lobby
 const calibrated = () => !!(armCal && pcFinger);
-function lobbyWanted(){ return !FAMILY && peerReady && role === 'solo' && gameMode !== 'split' && !(conn && conn.open) && !CR.active && !pendingJoin; }
+function lobbyWanted(){ return !FAMILY && !RANGE && peerReady && role === 'solo' && gameMode !== 'split' && !(conn && conn.open) && !CR.active && !pendingJoin; }
 // ranked: how far apart two Elos may be to get paired. Starts tight and widens the longer you've been looking.
 const lobbyWindow = () => Math.min(2000, 150 + 25*(LB.since ? (performance.now() - LB.since)/1000 : 0));
 function lobbyRelease(){ if (LB.peer){ const p = LB.peer; LB.peer = null; try { p.destroy(); } catch(_){} } if (LB.probe){ try { LB.probe.close(); } catch(_){} LB.probe = null; } }
@@ -1696,7 +1702,7 @@ function acceptGuest(c){
   conn = c;
   c.on('open', () => {
     lobbyMatch = performance.now() < LB.handing;   // they came through the public lobby (we just handed them our code)
-    role = 'host'; netLast = performance.now(); lobbyRelease(); LB.state = 'idle'; matchReset(); gameMode = 'duel';
+    role = 'host'; if (RANGE) SO.set('gun', true); netLast = performance.now(); lobbyRelease(); LB.state = 'idle'; matchReset(); gameMode = 'duel';
     if (!document.getElementById('qr') || phoneConn) closeModal();     // keep the QR code up if your phone isn't in yet
     c.send({t:'name', n:nameOf(1)}); if (myRating) c.send({t:'rating', r:myRating.r, n:myRating.n});
     resetRound(); pushMsg('A REAL PLAYER joined! You are Blue. Practice rounds until you both press READY UP on your phones.');
@@ -1756,7 +1762,7 @@ function setupPhone(c){
       if (!phone.R0) phone.R0 = phone.R;
       if (phone.wv) waveTrack(d, phone.last); else phone.w = null;
     }
-    else if (d.t === 'shot'){ if (GUN) SO.phoneShot(); }
+    else if (d.t === 'shot'){ if (GUN) SO.phoneShot(d.re); }
     else if (d.t === 'cal') recenterPhone(true);
     else if (d.t === 'restart'){ if (CR.active) crStop(); else restart(); }
     else if (d.t === 'skip'){ if (curSlot === 1) lobbySkip(); }   // the phone's Skip button
@@ -2067,7 +2073,7 @@ function snapFighter(F){
     ht:P3(attPos(F, F.heart)),
     sb:{h:P3(s.h), d:P3(s.d), on:s.held && s.on, held:s.held, db:s.dbl ? 1 : 0, ...(GUN ? SO.snapGun(F) : null)},
     fr:s.free ? [...P3(s.free.a), ...P3(s.free.b)] : null,
-    sb2:F.saber2 ? {h:P3(F.saber2.h), d:P3(F.saber2.d), on:F.saber2.held && F.saber2.on, held:F.saber2.held, db:F.saber2.dbl ? 1 : 0} : null,
+    sb2:F.saber2 ? {h:P3(F.saber2.h), d:P3(F.saber2.d), on:F.saber2.held && F.saber2.on, held:F.saber2.held, db:F.saber2.dbl ? 1 : 0, ...(RANGE ? {g:1, u:1} : null)} : null,
     fr2:F.saber2 && F.saber2.free ? [...P3(F.saber2.free.a), ...P3(F.saber2.free.b)] : null,
     gh:(READY.on || (CR.active && CR.phase === 'swing')) && F.gh ? [...P3(F.gh.h), ...P3(F.gh.d)] : null,
     rd:READY.on ? (F.rdy ? 1 : r3(clamp((F.rdyT || 0)/READY_HOLD, 0, 0.99))) : CR.active ? r3(Math.min(0.99, CR.prog || 0)) : 1,
@@ -2789,6 +2795,7 @@ function placeCamera(S, me, aspect){
   const mf = S.f[me], of = S.f[mf.fo] || S.f[1-me];
   const eye = new THREE.Vector3(mf.p[0], mf.p[1], mf.p[2]);
   const look = new THREE.Vector3(of.p[6], of.p[7], of.p[8]); // opponent chest
+  if (S.so && S.so.rg) look.set(RG.MID.x, RG.MID.y, RG.MID.z);
   const crTop = CR.active && CR.phase === 'walk';     // calibration room: high view from behind so you see all the boxes
   const wantFov = S.so && view === 'fp' ? SO.camFov(mf) : view === 'fp' && !crTop ? fov : 72 + (TOUCH.on && aspect < 0.8 ? 12 : 0);
   if (camera.fov !== wantFov){ camera.fov = wantFov; camera.updateProjectionMatrix(); }
@@ -2814,7 +2821,7 @@ function placeCamera(S, me, aspect){
     }
     cs.dead = false;
     // when your foe is down, ease the view toward their body instead of following every flop of the ragdoll
-    const tgt = S.so ? new THREE.Vector3(of.p[9], SO.AIM_Y, of.p[11]) : new THREE.Vector3(look.x, Math.min(look.y, eye.y) - 0.1, look.z);
+    const tgt = S.so && S.so.rg ? new THREE.Vector3(RG.MID.x, RG.MID.y, RG.MID.z) : S.so ? new THREE.Vector3(of.p[9], SO.AIM_Y, of.p[11]) : new THREE.Vector3(look.x, Math.min(look.y, eye.y) - 0.1, look.z);
     if (!cs.look || of.al) cs.look = tgt; else cs.look.lerp(tgt, ease(1.5));
     const fwd = cs.look.clone().sub(eye); fwd.y = 0; if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1); fwd.normalize();
     camera.position.copy(eye).addScaledVector(fwd, 0.06).add(new THREE.Vector3(0, 0.03, 0));
@@ -2824,7 +2831,7 @@ function placeCamera(S, me, aspect){
     const fwd = look.clone().sub(pel); fwd.y = 0; fwd.normalize();
     const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0,1,0));
     camera.position.copy(pel).addScaledVector(fwd, -1.9).addScaledVector(right, 0.9).add(new THREE.Vector3(0, 1.1, 0));
-    camera.lookAt(pel.clone().lerp(look, 0.5).add(new THREE.Vector3(0, 0.4, 0)));
+    camera.lookAt(pel.clone().lerp(look, S.so && S.so.rg ? 0.2 : 0.5).add(new THREE.Vector3(0, 0.4, 0)));
   }
 }
 function updateEffects(S, rdt){
@@ -3000,7 +3007,7 @@ function hudBody(c, S, me, Wd, Hd, part){
   const them = 1 - me, mt = S.mt || (role === 'guest' && latestSnap && latestSnap.mt);
   // who you're up against, over their head: a real person or the AI
   const foe = S.f[(S.f[me] || {}).fo];
-  if (foe && S.mode !== 'practice' && !(CR.active) && (S.online || S.mode === 'split' || S.rp)){
+  if (foe && S.mode !== 'practice' && S.mode !== 'range' && !(CR.active) && (S.online || S.mode === 'split' || S.rp)){
     const hv = new THREE.Vector3(foe.p[0], foe.p[1] + 0.32, foe.p[2]).project(camera);
     if (hv.z < 1 && Math.abs(hv.x) < 1.2 && Math.abs(hv.y) < 1.2){
       const real = S.online || S.mode === 'split';
@@ -3014,7 +3021,7 @@ function hudBody(c, S, me, Wd, Hd, part){
   if (S.online){
     c.font = 'bold 15px Jost, system-ui'; c.fillStyle = INK('#5dff9b');
     fitText(c, S.so ? `Standoff: you vs ${remoteName || 'Opponent'}` : `Ranked: ${remoteName || 'Opponent'} (${oppRating ? oppRating.r : '?'}) vs you (${Math.round(myR())}) · you are ${me === 0 ? 'BLUE' : 'RED'}`, Wd/2, 44, Wd);
-  } else if (role === 'solo' && S.mode !== 'practice' && S.mode !== 'split' && !CR.active && usingPhone()){
+  } else if (role === 'solo' && S.mode !== 'practice' && S.mode !== 'range' && S.mode !== 'split' && !CR.active && usingPhone()){
     c.font = '15px Jost, system-ui'; c.fillStyle = INK('#9fb2cc');
     fitText(c, LB.state === 'joining' ? 'Found a real player, joining…' : FAMILY ? 'Playing the AI · to play someone, open the menu and choose Invite a friend' : 'Waiting for a real player · playing the AI meanwhile', Wd/2, 44, Wd);
   }
@@ -3231,7 +3238,7 @@ function frame(now){
     if (!figWait() && !((REPLAY || menuPause()) && role === 'solo')) for (let k = 0; k < n; k++){
       let c1, m1;
       if (role === 'host'){ c1 = remote.c && !!remote.c.g === GUN ? remote.c : null; m1 = remote.mv; }
-      else if (gameMode === 'practice' || gameMode === 'calib'){ c1 = null; m1 = null; }
+      else if (gameMode === 'practice' || gameMode === 'calib' || gameMode === 'range'){ c1 = null; m1 = null; }
       else if (gameMode === 'split'){ c1 = p2C; m1 = p2M; }
       else { const a = aiThink(fighters[1], fighters[0], sdt); c1 = a.c; m1 = a.mv; }
       step(sdt, [myC, c1], [mv, m1], sabScale);
@@ -3245,7 +3252,7 @@ function frame(now){
     if (role !== 'host') netEvents.length = 0;
     if (over && now - over.at > RESTART_DELAY && !REPLAY) resetRound();   // auto next round (not during a replay)
   }
-  hlRecord(S, rdt); SO.tick(S);
+  hlRecord(S, rdt); SO.tick(S); RG.tick(rdt);
   if (!(REPLAY && replayFrame(rdt))) render(S, rdt);
   if (!GUN) walkHint(S, rdt);
 
@@ -3259,7 +3266,7 @@ function frame(now){
     if (st !== phone.mstate){ phone.mstate = st; phoneConn.send({t:'mstate', ...JSON.parse(st)}); }
   });
   const ph = phoneConn ? (usingPhone() ? 'phone saber: active' + (phone.mv && (phone.mv.f || phone.mv.s || phone.cr) ? ` · walk ${phone.mv.f.toFixed(1)},${phone.mv.s.toFixed(1)} crouch ${(phone.cr||0).toFixed(1)}` : '') : 'phone saber: connected, no motion data') : 'phone saber: not connected';
-  const who = gameMode === 'split' && role === 'solo' ? `Split screen: ${nameOf(1)} (left) vs ${nameOf(2)} (right)` : role === 'guest' ? 'You are RED — vs a REAL PLAYER' : role === 'host' ? 'You are BLUE — vs a REAL PLAYER' : gameMode === 'practice' ? 'Practice room' : 'You are BLUE — vs AI' + (FAMILY ? '' : ' (public lobby: ' + lobbyText() + ')');
+  const who = gameMode === 'split' && role === 'solo' ? `Split screen: ${nameOf(1)} (left) vs ${nameOf(2)} (right)` : role === 'guest' ? 'You are RED — vs a REAL PLAYER' : role === 'host' ? 'You are BLUE — vs a REAL PLAYER' : RANGE ? 'Shooting range' : gameMode === 'practice' ? 'Practice room' : 'You are BLUE — vs AI' + (FAMILY ? '' : ' (public lobby: ' + lobbyText() + ')');
   stEl.textContent = `${who}\nnet: ${netStatus}\n${ph}` + (role !== 'solo' || VOICE.mic ? `\nvoice: ${voiceText()}` : '');
   requestAnimationFrame(frame);
 }
@@ -3319,7 +3326,7 @@ setInterval(() => { const sp = gameMode === 'split' && role === 'solo'; if (docu
 // split screen: two players on one PC, each with their own phone and name
 document.getElementById('bSplit').onclick = () => {
   if (!peerReady){ openModal('<p>Still connecting… try again in a second.</p>'); return; }
-  const gq = GUN ? '&g=1' : '', l1 = phoneBase() + '#phone=' + myCode + gq, l2 = phoneBase() + '#phone=' + myCode + '&p=2' + gq;
+  const gq = SO.gq(), l1 = phoneBase() + '#phone=' + myCode + gq, l2 = phoneBase() + '#phone=' + myCode + '&p=2' + gq;
   const small = document.body.classList.contains('display');      // on a phone there's only room for the codes
   openModal(`<h3>${small ? 'Two players' : 'Split screen: two players, one screen'}</h3>
     <p class="wide" style="font-size:13px;opacity:.8">Each player scans their own code with their own phone and types their name there. Phones work best on Wi‑Fi. Player 1 plays on the left half, player 2 on the right.</p>
@@ -3336,7 +3343,7 @@ document.getElementById('bSplit').onclick = () => {
     document.getElementById('sn2').textContent = phone2Conn ? nameOf(2) : '(types their name on the phone)';
     b.textContent = withSlot(2, usingPhone) ? 'phone connected ✓' : phone2Conn ? 'phone connected (waiting for motion)' : 'scan to connect';
   }, 300);
-  document.getElementById('sGo').onclick = () => { leaveOnline(); lobbyRelease(); LB.state = 'idle'; gameMode = 'split'; matchReset(); closeModal(); resetRound(); pushMsg('Split screen! Practice rounds until both phones press READY UP.'); };
+  document.getElementById('sGo').onclick = () => { leaveOnline(); if (RANGE) SO.set('gun'); lobbyRelease(); LB.state = 'idle'; gameMode = 'split'; matchReset(); closeModal(); resetRound(); pushMsg('Split screen! Practice rounds until both phones press READY UP.'); };
 };
 document.getElementById('bAI').onclick = () => {
   leaveOnline(); gameMode = 'duel'; resetRound();
@@ -3360,7 +3367,7 @@ document.getElementById('bJoin').onclick = () => {
 };
 document.getElementById('bPhone').onclick = () => {
   if (!peerReady){ openModal('<p>Still connecting… try again in a second.</p>'); return; }
-  const link = phoneBase() + '#phone=' + myCode + (GUN ? '&g=1' : '');
+  const link = phoneBase() + '#phone=' + myCode + SO.gq();
   qrNoPhone = !phonePresent();   // opened because there's no phone: it closes itself when one connects
   if (document.body.classList.contains('display')){      // this page is itself on a phone: a small window that fits it
     openModal(`<div class="scan"><div id="qr">${qrSvg(link)}</div><div>${SO.pickRow()}<h3>Scan with another phone</h3>${GUN ? '' : holdDiagram(lefty)}
@@ -3959,7 +3966,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-28a (Standoff moves to the frontier)';
+const BUILD = 'build 2026-12-28b (the Range)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -4902,14 +4909,14 @@ if (hash.get('import')){
 }
 if (matchMedia('(pointer:coarse)').matches || /[?&]touch\b/.test(location.search)) document.head.insertAdjacentHTML('beforeend', '<style>#wm,#pbuild{display:none!important}</style>');
 document.querySelectorAll('.ver').forEach(e => e.textContent = BUILD.split(' (')[0]);
-SO.set(hash.get('phone') ? hash.get('g') : hash.has('standoff') || store.get('saber.mode') === 'gun', !!hash.get('phone') || hash.has('standoff'));   // …/#standoff opens straight in Standoff
-addEventListener('hashchange', () => { if (!hash.get('phone') && new URLSearchParams(location.hash.slice(1)).has('standoff')) SO.pick(true); });
+SO.set(hash.get('phone') ? hash.get('g') : hash.has('range') ? 'range' : hash.has('standoff') ? 'gun' : store.get('saber.mode'), !!hash.get('phone') || hash.has('standoff') || hash.has('range'));   // …/#standoff opens straight in Standoff, …/#range on the shooting range
+addEventListener('hashchange', () => { const h = new URLSearchParams(location.hash.slice(1)); if (!hash.get('phone') && (h.has('standoff') || h.has('range'))) SO.pick(h.has('range') ? 'range' : 'gun'); });
 if (FAMILY){ document.getElementById('bAI').textContent = 'Play the AI'; document.getElementById('bTut').textContent = 'How to hold the phone'; }
 const isTouch = /[?&]touch\b/.test(location.search) || (matchMedia('(pointer:coarse)').matches && !matchMedia('(pointer:fine)').matches);
 const startPhone = (code, p) => { try { localStorage.setItem('saber.lastpc', JSON.stringify({c:code, p:p || ''})); } catch(_){} phoneMain(code); };
 function startGame(){
   film = FILM.create(renderer, scene, camera);
-  film.look(GUN); figLoad();
+  film.look(GUN); film.range(RANGE); figLoad();
   resize(); resetRound(); initPeer();
   if (hash.get('join')) joinGame(hash.get('join'));
   requestAnimationFrame(frame);
