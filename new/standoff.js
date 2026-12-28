@@ -25,12 +25,12 @@ function set(mode, quiet){      // 'saber', 'gun' (Standoff) or 'range' (true an
   document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('sel', b.dataset.mode === modeNow()));
   const hp = document.getElementById('homeSub'); if (hp && !hash.get('join')) hp.textContent = SPORT ? 'A first try, in the saber hall' : RANGE ? 'Bottles, melons and steel' : on ? 'Shoot when the ref says fire' : '';
   const t = (id, a, b) => { const el = document.getElementById(id); if (el) el.textContent = on ? a : b; }; t('hPC', 'Use phone as gun', 'Use phone as saber'); t('hPCt', 'Your phone is the gun', 'Your phone is the saber'); if (!hash.get('join')) t('hPlay', RANGE ? 'Shoot' : 'Fight', SPORT ? 'Play' : 'Fight'); if (SPORT){ t('hPC', '', 'Use phone as controller'); t('hPCt', '', 'Your phone is the controller'); }
-  document.querySelectorAll('[data-title]').forEach(e => { e.innerHTML = SPORT ? {pong:'Table<br> Tennis', tennis:'Tennis', bowl:'Bowling'}[SPORT] : RANGE ? 'The<br> Range' : on ? 'Standoff' : 'Saber<br> Duel'; });
+  document.querySelectorAll('[data-title]').forEach(e => { e.innerHTML = SPORT ? {pong:'Table<br> Tennis', tennis:'Tennis', bowl:'Bowling', box:'Boxing'}[SPORT] : RANGE ? 'The<br> Range' : on ? 'Standoff' : 'Saber<br> Duel'; });
   if (was !== on) L.phone = {};
   if (wasR && !RANGE) hide();
   if (typeof film !== 'undefined' && film){ film.look(on); film.range(RANGE); figLoad(); }
 }
-const modeNow = () => SPORT || (RANGE ? 'range' : GUN ? 'gun' : 'saber'), MODES = [['saber', 'Saber duel'], ['gun', 'Standoff'], ['range', 'Range'], ...Object.entries(SP.NAMES)], LINKS = {gun:'standoff', range:'range', pong:'tabletennis', tennis:'tennis', bowl:'bowling'};      // LINKS: …/#standoff and so on open straight in that game
+const modeNow = () => SPORT || (RANGE ? 'range' : GUN ? 'gun' : 'saber'), MODES = [['saber', 'Saber duel'], ['gun', 'Standoff'], ['range', 'Range'], ...Object.entries(SP.NAMES)], LINKS = {gun:'standoff', range:'range', pong:'tabletennis', tennis:'tennis', bowl:'bowling', box:'boxing'};      // LINKS: …/#standoff and so on open straight in that game
 const linked = h => Object.keys(LINKS).find(m => h.has(LINKS[m]));
 const pickRow = () => `<div class="modes">${MODES.map(([m, n]) => `<button data-mode="${m}" class="${m === modeNow() ? 'sel' : ''}">${n}</button>`).join('')}</div>`;
 function pick(mode){
@@ -206,7 +206,7 @@ function phoneTell(S){
     const k = s.join('|'); if (phone.gk === k) return; phone.gk = k; phoneConn.send({t:'gun', on:1, s:s[0], c:s[1], b:s[2] || ''});
   });
 }
-const phoneOff = () => { for (const slot of [1, 2]) withSlot(slot, () => { if (phone.gk && phoneConn && phoneConn.open){ phone.gk = ''; phoneConn.send({t:'gun', on:0}); } }); };
+const phoneOff = () => { for (const slot of [1, 2, 3]) withSlot(slot, () => { if (phone.gk && phoneConn && phoneConn.open){ phone.gk = ''; phoneConn.send({t:'gun', on:0}); } }); };
 // on the phone's own page
 function phoneUI(d, send){
   const P = document.getElementById('phone'); let g = document.getElementById('pgun');

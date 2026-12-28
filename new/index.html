@@ -189,8 +189,8 @@
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script src="west.js?v=2"></script>
 <script src="film.js?v=13"></script>
-<script src="sports.js?v=1"></script>
-<script src="standoff.js?v=9"></script>
+<script src="sports.js?v=2"></script>
+<script src="standoff.js?v=10"></script>
 <script src="range.js?v=1"></script>
 </head>
 <body>
@@ -200,7 +200,7 @@
 <button id="bMenu" aria-label="Menu" title="Menu"><svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 9h22M9 18h15"/></svg></button>
 <div id="ui">
   <h2 id="uiT">Menu</h2>
-  <div class="modes"><button data-mode="saber" class="sel">Saber duel</button><button data-mode="gun">Standoff</button><button data-mode="range">Range</button><button data-mode="pong">Table tennis</button><button data-mode="tennis">Tennis</button><button data-mode="bowl">Bowling</button></div>
+  <div class="modes"><button data-mode="saber" class="sel">Saber duel</button><button data-mode="gun">Standoff</button><button data-mode="range">Range</button><button data-mode="pong">Table tennis</button><button data-mode="tennis">Tennis</button><button data-mode="bowl">Bowling</button><button data-mode="box">Boxing</button></div>
   <button class="tonly" id="bResume">Resume</button>
   <button class="tonly" onclick="restart()">Restart round</button>
   <button id="bAI">Join public lobby</button>
@@ -234,7 +234,7 @@
 <div id="home" hidden>
   <h1 data-title>Saber<br> Duel</h1><div class="sub" id="homeSub"></div>
   <div class="acts" id="homeActs">
-    <div class="modes"><button data-mode="saber" class="sel">Saber duel</button><button data-mode="gun">Standoff</button><button data-mode="range">Range</button><button data-mode="pong">Table tennis</button><button data-mode="tennis">Tennis</button><button data-mode="bowl">Bowling</button></div>
+    <div class="modes"><button data-mode="saber" class="sel">Saber duel</button><button data-mode="gun">Standoff</button><button data-mode="range">Range</button><button data-mode="pong">Table tennis</button><button data-mode="tennis">Tennis</button><button data-mode="bowl">Bowling</button><button data-mode="box">Boxing</button></div>
     <button id="hPlay" class="go">Fight</button>
     <button id="hLast" hidden>Reconnect to last screen</button>
     <button id="hPC">Use phone as saber</button>
@@ -277,7 +277,7 @@
   <div id="pcal" hidden></div>
   <div id="pdualq" hidden>
     <h3 style="margin:0">Dual wield</h3>
-    <div style="font-size:15px">Scan this with your <b>second phone</b>. It becomes the saber in your other hand.</div>
+    <div style="font-size:15px">Scan this with your <b>second phone</b>. It becomes your other hand.</div>
     <div id="pdualqr" style="background:#fff;padding:8px;border-radius:10px"></div>
     <div style="font-size:12.5px;opacity:.8">Hold it the mirror way round in your other hand, then tap Recenter on either phone.</div>
     <button id="pDualClose">Close</button>
@@ -1738,7 +1738,7 @@ function setupPhone(c){
   phoneConn = c; c.t0 = performance.now(); phone.R0 = null; phone.mstate = null;
   c.on('open', () => {
     c.send({t:'hand', left:curSlot > 2 ? !lefty : lefty, off:curSlot > 2});
-    if (curSlot > 2){ pushMsg(`${nameOf(ownerSlot(curSlot))}'s second phone connected: dual wield!`); withSlot(ownerSlot(curSlot), () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'dual', on:true}); }); }
+    if (curSlot > 2){ pushMsg(`${nameOf(ownerSlot(curSlot))}'s second phone connected${SPORT === 'box' ? ': two gloves!' : ': dual wield!'}`); withSlot(ownerSlot(curSlot), () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'dual', on:true}); }); }
     if (pcFinger && curSlot === 1) c.send(pcFinger.joy ? {t:'fingerJoy', joy:pcFinger.joy, min:pcFinger.min, quiet:true} : {t:'fingerMap', map:pcFinger.map, min:pcFinger.min, quiet:true});
     else if (curSlot === 1) c.send({t:'fingerJoy', joy:DEFAULT_FINGER.joy, min:DEFAULT_FINGER.min, quiet:true, dflt:true});   // not calibrated on this PC: the default (the phone keeps its own if it has one)
     if (document.getElementById('qr')) closeModal();          // the QR window isn't needed once the phone is in
@@ -1791,7 +1791,7 @@ function setupPhone(c){
     }
   });
   c.on('close', () => { if (phoneConn === c){ phoneConn = null;
-    if (curSlot > 2){ pushMsg('Second phone disconnected: back to one saber.'); withSlot(ownerSlot(curSlot), () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'dual', on:false}); }); } } });
+    if (curSlot > 2){ pushMsg(SPORT ? 'Second phone disconnected.' : 'Second phone disconnected: back to one saber.'); withSlot(ownerSlot(curSlot), () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'dual', on:false}); }); } } });
 }
 // Device→earth rotation (W3C DeviceOrientation: R = Rz(alpha)·Rx(beta)·Ry(gamma)), returned as the 3 device axes in earth space
 function phoneMatrix(a, b, g){
@@ -2076,7 +2076,7 @@ function snapFighter(F){
     ht:P3(attPos(F, F.heart)),
     sb:{h:P3(s.h), d:P3(s.d), on:s.held && s.on, held:s.held, db:s.dbl ? 1 : 0, ...(GUN ? SO.snapGun(F) : SPORT ? SP.snapR(F) : null)},
     fr:s.free ? [...P3(s.free.a), ...P3(s.free.b)] : null,
-    sb2:F.saber2 ? {h:P3(F.saber2.h), d:P3(F.saber2.d), on:F.saber2.held && F.saber2.on, held:F.saber2.held, db:F.saber2.dbl ? 1 : 0, ...(RANGE ? {g:1, u:1} : null)} : null,
+    sb2:F.saber2 ? {h:P3(F.saber2.h), d:P3(F.saber2.d), on:F.saber2.held && F.saber2.on, held:F.saber2.held, db:F.saber2.dbl ? 1 : 0, ...(RANGE ? {g:1, u:1} : SPORT ? SP.snapR(F, F.saber2) : null)} : null,
     fr2:F.saber2 && F.saber2.free ? [...P3(F.saber2.free.a), ...P3(F.saber2.free.b)] : null,
     gh:(READY.on || (CR.active && CR.phase === 'swing')) && F.gh ? [...P3(F.gh.h), ...P3(F.gh.d)] : null,
     rd:READY.on ? (F.rdy ? 1 : r3(clamp((F.rdyT || 0)/READY_HOLD, 0, 0.99))) : CR.active ? r3(Math.min(0.99, CR.prog || 0)) : 1,
@@ -3970,14 +3970,14 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-28c (table tennis, tennis, bowling: first try)';
+const BUILD = 'build 2026-12-28d (boxing: first try)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
   if (mySlot > 2){   // a second phone for dual wield: no name, no stats, it's just the other hand
     document.getElementById('pName').style.display = 'none';
     document.getElementById('pstats').style.display = 'none';
-    document.getElementById('pGo').textContent = 'Connect as 2nd saber';
+    document.getElementById('pGo').textContent = 'Connect as 2nd hand';
   }
   ['gl','hud','ui','status','help','bMenu'].forEach(id => document.getElementById(id).style.display = 'none');
   document.getElementById('phone').style.display = 'flex';
