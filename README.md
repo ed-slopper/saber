@@ -76,21 +76,20 @@ Pick **Standoff** in the menu, on the title screen or in the window with the cod
 
 The winning shot is replayed in slow motion, following the bullet. Tap your phone to skip it. It works against the AI, in local splitscreen and online. Online, each player's draw is timed on their own screen, so a slow connection doesn't decide who was first. Playing on the phone itself: tap where you want to shoot. Standoff doesn't change your Elo or stats. A song plays in the background; **Sound volume** in the menu changes it, and browsers only start sound after a click or key on the page.
 
-## Table tennis, tennis, bowling and boxing (first tries)
-Pick one in the menu, or add `#tabletennis`, `#tennis`, `#bowling` or `#boxing` to the address. One player, in the saber hall for now. For tennis and bowling, point the phone at the middle of the screen and tap **Calibrate** first.
-- **Table tennis** (first to 7) and **tennis** (one game) are against the AI. You run to the ball by yourself; swing as it reaches you. Swinging early or late sends it to one side or the other, and a faster swing hits harder. In table tennis the phone is the paddle: hold it up with its back flat towards the TV to calibrate. **Recalibrate** on the phone does it again.
+## Table tennis and bowling (first tries)
+Pick one in the menu, or add `#tabletennis` or `#bowling` to the address. One player, in the saber hall for now. For bowling, point the phone at the middle of the screen and tap **Calibrate** first.
+- **Table tennis** (first to 7) is against the AI. You run to the ball by yourself; swing as it reaches you. Swinging early or late sends it to one side or the other, and a faster swing hits harder. In table tennis the phone is the paddle: hold it up with its back flat towards the TV to calibrate. **Recalibrate** on the phone does it again.
 - **Bowling** is ten frames alone. Point the phone at the floor, then swing it up at the screen. Twist your wrist for a curve. Keep hold of the phone.
 - **Bowling spin:** twist your wrist as you swing or just after letting go. The ball curls that way, most of the way to the gutter with a hard twist, so aim to the other side first.
-- **Boxing** is three one-minute rounds against the AI. Hold the phone upright in your fist and tap it when ready; the two of you walk up to each other by yourselves. Push it ahead for a straight punch, across for a hook to the temple, up for an uppercut under the chin, and low for the body. Hit where his gloves aren't. A hard clean one puts him down for a count of ten; if you go down, punch to get up. Just reaching out counts as a light punch, and the glove stays out there until you pull back. Your glove also blocks. A second phone (Options, on the first phone) is your other glove.
 
 ## The Range
 Pick **Range** in the menu, or add `#range` to the address. A shooting range at the end of the Standoff street, for one player, just for fun: no rounds and no opponent.
 
 1. Hold the phone sideways in both hands like a rifle, with its top end towards the screen.
-2. Look along its top edge at the red spot in the middle of the picture and tap **Calibrate**. There is no crosshair: the edge of the phone is the sights.
+2. Look along its top edge at the red spot in the middle of the picture and tap. Do the same for the spots on the left, right, top, bottom and in the corners (nine taps), so the aim is right all over the screen, whatever its size and wherever you stand. There is no crosshair: the edge of the phone is the sights.
 3. Tap to shoot. Tip the phone upright to work the lever, then aim again.
 
-Steel rings when it is hit, and the farther it is the later you hear it. Bottles, fruit, melons and pumpkins break, and a new row is put out when one is empty. **Recalibrate** on the phone fixes the aim if it drifts. On a phone by itself, tap what you want to shoot.
+Steel rings when it is hit, and the farther it is the later you hear it. Bottles, fruit, melons and pumpkins break, and a new row is put out when one is empty. **Recalibrate** on the phone does it again; if only the middle has drifted, tap the middle one and then **Skip the rest**. On a phone by itself, tap what you want to shoot.
 
 ## Fighting
 - **Speed cuts.** A fast swing takes off a limb or the head, or cuts a body in half. A slow one only burns, though holding the blade there melts its way through.
@@ -141,7 +140,7 @@ There is no build step. Keep these together:
 |---|---|
 | `index.html` | The game, the phone controller and online play |
 | `standoff.js` | The Standoff mode |
-| `sports.js` | Table tennis, tennis, bowling and boxing |
+| `sports.js` | Table tennis and bowling |
 | `range.js` | The Range: targets, trees, rifle, sounds |
 | `west.js` | Standoff's street, desert, daylight and surfaces |
 | `film.js` | The renderer and the saber arena |

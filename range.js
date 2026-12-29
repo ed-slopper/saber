@@ -174,14 +174,14 @@ const dirOf = (y, p) => V(Math.sin(y)*Math.cos(p), Math.sin(p), -Math.cos(y)*Mat
 const home = F => { const e = eyeOf(F), d = norm(V(MID.x - e.x, MID.y - e.y, MID.z - e.z)); return {eye:e, y:Math.atan2(d.x, -d.z), p:Math.asin(d.y)}; };
 function hold(F){
   const s = F.saber, side = s.hand === 6 ? 1 : -1; if (!F.pose[0]) computePose(F); const o = home(F), p = o.p + F.gy, y = o.y + F.gx, k = F.kick;
-  const bd = dirOf(y, Math.min(1.5, p + k*.11)), r = V(Math.cos(y), 0, Math.sin(y)), up = norm(cross(r, bd)), t = sm((p - .22)/.75), low = sm((-p - .35)/.6), f0 = dirOf(y, 0);
+  const bd = dirOf(y, Math.min(1.5, p + k*.11)), r = V(Math.cos(y), 0, Math.sin(y)), up = norm(cross(r, bd)), t = sm((F.over || 0)/.40), low = sm(-(F.over || 0)/.6), f0 = dirOf(y, 0);
   // at the shoulder while it's level; out in front, where you can see the lever work, once it's tipped up; lower when it points at the ground
   const fw = .205 + .29*t + .06*low - k*.035, rt = side*(.115 + .045*t), dn = -.162 + .02*t - .16*low, turn = -side*1.05*t, top = norm(add(mul(up, Math.cos(turn)), mul(r, Math.sin(turn))));      // tipped up, it turns its side to you
   // level, the rifle comes up to your eye: the line over both sights runs from the eye to wherever it points, so what the front post touches is what you hit
   F.away = Math.max(t, low); F.aim = add(mul(bd, EYE - k*.035), mul(up, -SIGHT)); s.h = lerpV(add(o.eye, F.aim), add(add(o.eye, mul(f0, fw)), add(mul(r, rt), V(0, dn, 0))), F.away);
   F.bd = bd; F.gt = top; s.d = norm(add(mul(bd, .62), mul(top, .78))); s.v = V(); s.dv = V();
   // (the other hand lets go while this one works the lever)
-  const s2 = F.saber2; if (s2){ s2.hand = s.hand === 6 ? 9 : 6; const free = sm((p - .16)/.40), at = add(add(s.h, mul(bd, .262)), mul(up, .040)), hang = add(F.pos, V(-side*.34, .82, -.10)); s2.h = lerpV(at, hang, free); s2.d = norm(lerpV(bd, V(0, .25, -1), free)); s2.v = V(); s2.dv = V(); }
+  const s2 = F.saber2; if (s2){ s2.hand = s.hand === 6 ? 9 : 6; const free = sm((F.over || 0)/.30), at = add(add(s.h, mul(bd, .262)), mul(up, .040)), hang = add(F.pos, V(-side*.34, .82, -.10)); s2.h = lerpV(at, hang, free); s2.d = norm(lerpV(bd, V(0, .25, -1), free)); s2.v = V(); s2.dv = V(); }
 }
 const muzzle = F => add(add(F.saber.h, mul(F.bd, .87)), mul(F.gt, .066));
 
@@ -218,7 +218,7 @@ function setup(){      // from resetRound: you at the line, the man in black bes
 }
 function reset(){
   Object.assign(Q, {hits:0, shots:0, load:1, lever:0, emptyT:0, spent:0}); later = []; READY.on = false;
-  for (const F of fighters){ F.gu = 0; F.gx = F.gy = 0; F.kick = 0; F.sn = F.ln = null; F.jam = F.fired = false; F.rdy = true; F.saber.on = false; F.bd = V(0, -1, 0); }
+  for (const F of fighters){ F.gu = 0; F.gx = F.gy = F.over = 0; F.kick = 0; F.sn = F.ln = null; F.jam = F.fired = false; F.rdy = true; F.saber.on = false; F.bd = V(0, -1, 0); }
   const F = fighters[0]; F.saber2 = {h:V(0, 1.4, Z0 - .5), v:V(), d:V(0, 0, -1), dv:V(), held:true, on:false, hand:9, free:null, dropT:0, second:true};
   for (const o of T){ o.gone = o.down = false; o.a = o.kind === 'flip' ? o.want : 0; o.va = 0; o.piv.visible = true; o.born = 1; for (const m of o.marks) o.piv.remove(m); o.marks.length = 0; }
 }
@@ -226,13 +226,13 @@ function step(dt, ctrls){
   if (!(dt > 0)) return; gameTime += dt; stepCount++; const ratio = lastSdt > 0 ? dt/lastSdt : 1; lastSdt = dt;
   const F = fighters[0], c = ctrls[0] || {}, O = fighters[1], e = k => 1 - Math.exp(-dt*k);
   F.fwd = V(0, 0, -1); F.kick *= Math.exp(-dt*8); F.saber.hand = c.lh ? 9 : 6; if (F.sn === null && c.have){ F.sn = +c.n || 0; F.ln = +c.lev || 0; }
-  F.gx += ((c.have ? c.y : .10) - F.gx)*e(45); F.gy += ((c.have ? c.p : -.55) - F.gy)*e(c.have ? 45 : 6);
+  F.gx += ((c.have ? c.y : .10) - F.gx)*e(45); F.gy += ((c.have ? c.p : -.55) - F.gy)*e(c.have ? 45 : 6); F.over = (F.over || 0) + ((c.have ? c.over || 0 : -.2) - (F.over || 0))*e(c.have ? 45 : 6);
   hold(F); computePose(F); hold(F);
   if (Q.lever > 0){ const u = Q.lever; Q.lever += dt/LEVER; if (u < .4 && Q.lever >= .4 && Q.spent) eject(F); if (Q.lever >= 1){ Q.lever = 0; Q.load = 1; } }
   if (!Q.load) Q.emptyT += dt;
   if (c.have && F.sn !== null){
     if (c.lev > F.ln){ F.ln = c.lev; if (!Q.load && !Q.lever){ Q.lever = .001; Q.taught++; sfxLever(); withSlot(1, () => { lastBuzz = 0; buzzPhone(0, 'hit', .5); }); } }
-    if (c.n > F.sn){ F.sn = c.n; if (Q.load && !Q.lever){ if (c.p < TILT - .1) shoot(F, clamp(c.y, -1.2, 1.2), clamp(c.p, -1.2, 1.2)); } else if (!Q.lever) SO.sfxClick(); }
+    if (c.n > F.sn){ F.sn = c.n; if (Q.load && !Q.lever){ if (c.p < TILT - .1 && !(c.over > .2)) shoot(F, clamp(c.y, -1.2, 1.2), clamp(c.p, -1.2, 1.2)); } else if (!Q.lever) SO.sfxClick(); }
   }
   O.fwd = V(0, 0, -1); SO.hold(O); computePose(O); SO.hold(O);
   for (const q of fighters) bodyStep(q, dt, ratio);
@@ -251,40 +251,73 @@ function tick(dt){      // every frame: things that swing, fall and fly
 
 // ---- the phone, held sideways like a rifle -------------------------------------------------------------------------------
 const wrap = a => a - 2*Math.PI*Math.round(a/(2*Math.PI));
+// Lining up: the middle, the four sides and the corners, in turn. How far the phone turns to reach the edge of the picture
+// depends on how big the screen is and how far away you stand, so it is measured instead of guessed.
+const SX = .88, SY = .84, SPOTS = [[0, 0, 'in the middle'], [-SX, 0, 'on the left'], [SX, 0, 'on the right'], [0, SY, 'at the top'], [0, -SY, 'at the bottom'], [-SX, SY, 'top left'], [SX, SY, 'top right'], [-SX, -SY, 'bottom left'], [SX, -SY, 'bottom right']];
+const lining = () => !phone.g0 || !!phone.re || !phone.rk, stepOf = () => phone.g0 && phone.re ? phone.cs || 0 : 0;
+const rel = (p, c) => { const w = wrap(p.yaw - c.yaw), y = Math.sin(p.pitch), z = Math.cos(w)*Math.cos(p.pitch), q = Math.cos(c.pitch), s = Math.sin(c.pitch); return V(Math.sin(w)*Math.cos(p.pitch), y*q - z*s, z*q + y*s); };      // where the phone points, seen from where it pointed at the middle
+function solve(A, b){ const n = b.length; for (let i = 0; i < n; i++){ let k = i; for (let j = i + 1; j < n; j++) if (Math.abs(A[j][i]) > Math.abs(A[k][i])) k = j; [A[i], A[k]] = [A[k], A[i]]; [b[i], b[k]] = [b[k], b[i]]; for (let j = 0; j < n; j++) if (j !== i){ const f = A[j][i]/A[i][i]; for (let m = i; m < n; m++) A[j][m] -= f*A[i][m]; b[j] -= f*b[i]; } } return b.map((v, i) => v/A[i][i]); }
+const plane = (h, v) => { const d = Math.max(.15, v.z + h[6]*v.x + h[7]*v.y); return [(h[0]*v.x + h[1]*v.y + h[2]*v.z)/d, (h[3]*v.x + h[4]*v.y + h[5]*v.z)/d]; };
+function fit(pts){      // the picture is a flat plane seen from where you stand (from any angle); what's left over at each spot is then taken off nearby
+  const c = pts[0], A = Array.from({length:8}, (_, i) => Array.from({length:8}, (_, j) => i === j ? i > 5 ? .004 : 1e-9 : 0)), b = Array(8).fill(0);
+  pts.forEach((p, i) => { const v = rel(p, c), [x, y] = SPOTS[i]; for (const [r, t] of [[[v.x, v.y, v.z, 0, 0, 0, -x*v.x, -x*v.y], x*v.z], [[0, 0, 0, v.x, v.y, v.z, -y*v.x, -y*v.y], y*v.z]]) for (let j = 0; j < 8; j++){ b[j] += r[j]*t; for (let k = 0; k < 8; k++) A[j][k] += r[j]*r[k]; } });
+  const h = solve(A, b), at = pts.map(p => plane(h, rel(p, c))), q = pts.map(p => p.pitch - c.pitch), w = pts.map(p => wrap(p.yaw - c.yaw));
+  return {h, at, off:at.map((a, i) => [SPOTS[i][0] - a[0], SPOTS[i][1] - a[1]]), q0:Math.min(...q) - .10, q1:Math.max(...q) + .10, w0:Math.min(...w) - .15, w1:Math.max(...w) + .15};
+}
+function onScreen(m, v){ const a = plane(m.h, v); let W = 0, x = 0, y = 0; m.at.forEach((s, i) => { const k = 1/((s[0] - a[0])**2 + (s[1] - a[1])**2 + .01); W += k; x += k*m.off[i][0]; y += k*m.off[i][1]; }); return [a[0] + x/W, a[1] + y/W]; }
+function toAim(sx, sy){      // a place in the picture (-1 to 1 each way) → how far the rifle turns from the red spot
+  const k = Math.tan(camera.fov*Math.PI/360), F = fighters[0], o = F ? home(F) : {y:0, p:0}, f = dirOf(o.y, o.p), r = norm(cross(f, UP)), u = cross(r, f), d = norm(add(f, add(mul(r, sx*k*camera.aspect), mul(u, sy*k)))); return {y:Math.atan2(d.x, -d.z) - o.y, p:Math.asin(d.y) - o.p};
+}
+function aimOf(p, c){      // the phone → the rifle; over: how far it is tipped up past the picture (or down, below it)
+  const w = wrap(p.yaw - c.yaw), q = p.pitch - c.pitch, m = phone.map; if (!m) return {y:clamp(w, -1.2, 1.2), p:clamp(q, -1.45, 1.45), over:q > .42 ? q - .42 : q < -.42 ? q + .42 : 0};
+  const wc = clamp(w, m.w0, m.w1), qc = clamp(q, m.q0, m.q1), a = toAim(...onScreen(m, rel({yaw:c.yaw + wc, pitch:c.pitch + qc}, c)).map(v => clamp(v, -1.8, 1.8))); return {y:clamp(a.y + w - wc, -1.4, 1.4), p:clamp(a.p + q - qc, -1.45, 1.45), over:q - qc};
+}
 function ctrl(){
-  if (curSlot === 1 && TOUCH.on && !usingPhone()){ const t = RG.t || {n:0, y:0, p:0, lev:0}; if (t.n && !Q.load && !Q.lever && Q.emptyT > .35 && t.for !== Q.shots){ t.lev++; t.for = Q.shots; } const lift = Q.lever > 0 ? Math.sin(Math.PI*Q.lever)*.9 : 0; return {g:1, have:1, y:t.y, p:t.p + lift, n:t.n, lev:t.lev, lh:lefty}; }
+  if (curSlot === 1 && TOUCH.on && !usingPhone()){ const t = RG.t || {n:0, y:0, p:0, lev:0}; if (t.n && !Q.load && !Q.lever && Q.emptyT > .35 && t.for !== Q.shots){ t.lev++; t.for = Q.shots; } const lift = Q.lever > 0 ? Math.sin(Math.PI*Q.lever)*.9 : 0; return {g:1, have:1, y:t.y, p:t.p + lift, over:Math.max(0, lift - .15), n:t.n, lev:t.lev, lh:lefty}; }
   if (!usingPhone()) return {g:1, have:0, lh:lefty};
   const p = SO.read(), c = phone.g0, up = Math.abs(p.pitch) > TILT; if (up !== !!phone.tip && (up || Math.abs(p.pitch) < BACK)){ phone.tip = up; if (up) phone.lev = (phone.lev || 0) + 1; }
   // pointed nearly straight up or down a phone has no heading: keep the one it had
   if (Math.abs(p.pitch) < 1.0 || phone.yk === undefined) phone.yk = p.yaw;
-  if (!c || phone.re) return {g:1, have:1, y:0, p:0, n:(phone.shot || {}).n || 0, lev:phone.lev || 0, lh:lefty};      // lining up: the rifle shows how it should look, sights on the red spot
-  const s = phone.shot || {n:0}, held = s.at && performance.now() - s.at < 160, y = c ? clamp(wrap(phone.yk - c.yaw), -1.2, 1.2) : 0, q = c ? clamp(p.pitch - c.pitch, -1.45, 1.45) : clamp(p.pitch, -1.45, 1.45);
-  return {g:1, have:1, y:held && s.y !== undefined ? s.y : y, p:held && s.p !== undefined ? s.p : q, n:s.n, lev:phone.lev || 0, lh:lefty};
+  phone.rh = (phone.rh || []).filter(q => performance.now() - q.t < 200); phone.rh.push({t:performance.now(), ...p});
+  if (lining()){ const [x, y] = SPOTS[stepOf()], a = x || y ? toAim(x, y) : {y:0, p:0}; return {g:1, have:1, y:a.y, p:a.p, over:0, n:(phone.shot || {}).n || 0, lev:phone.lev || 0, lh:lefty}; }      // lining up: the rifle shows how it should look, sights on the red spot
+  const s = phone.shot || {n:0}, held = s.at && performance.now() - s.at < 160, a = aimOf({yaw:phone.yk, pitch:p.pitch}, c);
+  return {g:1, have:1, y:held && s.y !== undefined ? s.y : a.y, p:held && s.p !== undefined ? s.p : a.p, over:a.over, n:s.n, lev:phone.lev || 0, lh:lefty};
 }
 function phoneShot(again){      // a tap on the phone
-  if (!usingPhone() || curSlot > 1) return; const p = SO.read();
-  if (!phone.g0 || phone.re){ if (Math.abs(p.pitch) < .6){ phone.g0 = p; phone.yk = p.yaw; phone.re = false; buzzPhone(0, 'hit', .6); SO.sfxClick(); } return; }
-  if (again){ phone.re = true; return; }
+  if (!usingPhone() || curSlot > 1) return;
+  if (lining()) return again ? skip() : lineUp();
+  if (again){ phone.re = true; phone.cs = 0; phone.bad = 0; return; }
   const c = ctrl(); phone.shot = {n:((phone.shot || {}).n || 0) + 1, y:c.y, p:c.p, at:performance.now()};
 }
+function skip(){ if (!phone.g0) return; if (!phone.rk && !stepOf()) return; phone.re = false; phone.rk = true; SO.sfxClick(); }      // keeps the sides as they were; the middle is whatever was tapped last
+function lineUp(){      // a tap while lining up: where the phone pointed just before the tap shook it
+  const now = performance.now(), h = (phone.rh || []).filter(q => now - q.t > 40), n = h.length, l = h[n - 1] || SO.read(), p = n ? {yaw:l.yaw + h.reduce((s, q) => s + wrap(q.yaw - l.yaw), 0)/n, pitch:h.reduce((s, q) => s + q.pitch, 0)/n} : l, i = stepOf();
+  if (Math.abs(p.pitch) > (i ? 1.1 : .6)) return;
+  if (!i){ phone.g0 = p; phone.yk = p.yaw; phone.re = true; phone.cs = 1; phone.cp = [p]; }
+  else { const c = phone.cp[0], x = wrap(p.yaw - c.yaw), y = p.pitch - c.pitch, [sx, sy] = SPOTS[i], bad = (sx && x*Math.sign(sx) < .035) || (sy && y*Math.sign(sy) < .025) || (!sy && Math.abs(y) > Math.abs(x)) || (!sx && Math.abs(x) > Math.abs(y)) || Math.abs(x) > 1.3;
+    if (bad){ phone.bad = i; buzzPhone(0, 'parry', .6); return; }      // that wasn't towards this spot: ask again
+    phone.cp.push(p); phone.cs = i + 1; if (phone.cs === SPOTS.length){ phone.map = fit(phone.cp); phone.re = false; phone.rk = true; SO.tone(660, 660, .16, .25, 'triangle'); SO.tone(880, 880, .16, .35, 'triangle', .1); } }
+  phone.bad = 0; buzzPhone(0, 'hit', .6); SO.sfxClick();
+}
 function tap(e){      // playing on the phone itself: tap what you want to shoot
-  const k = Math.tan(camera.fov*Math.PI/360), x = (e.clientX/innerWidth*2 - 1)*k*camera.aspect, y = -(e.clientY/innerHeight*2 - 1)*k, F = fighters[0], o = home(F), f = dirOf(o.y, o.p), r = norm(cross(f, UP)), u = cross(r, f), d = norm(add(f, add(mul(r, x), mul(u, y))));
-  if (!Q.load) return; const t = RG.t || (RG.t = {n:0, y:0, p:0, lev:0}); t.n++; t.y = Math.atan2(d.x, -d.z) - o.y; t.p = Math.asin(d.y) - o.p;
+  if (!Q.load) return; const t = RG.t || (RG.t = {n:0, y:0, p:0, lev:0}); t.n++; const a = toAim(e.clientX/innerWidth*2 - 1, 1 - e.clientY/innerHeight*2); t.y = a.y; t.p = a.p;
 }
 function phoneTell(){
   withSlot(1, () => { if (!phoneConn || !phoneConn.open) return;
-    const s = !phone.g0 || phone.re ? ['Hold it sideways, like a rifle. Look along the top edge at the red spot, then tap', 'aim', 'Calibrate', ''] : Q.load ? ['Tap to shoot', 'shoot', '', 'Recalibrate'] : ['Tilt up to reload', 'load', '', 'Recalibrate'];
+    const i = stepOf(), s = lining() ? [i ? `${phone.bad === i ? 'Not quite. ' : ''}Look along the top edge at the red spot ${SPOTS[i][2]}, then tap` : 'Hold it sideways, like a rifle. Look along the top edge at the red spot in the middle, then tap', 'aim', `Tap: ${i + 1} of ${SPOTS.length}`, i || (phone.g0 && phone.rk) ? 'Skip the rest' : ''] : Q.load ? ['Tap to shoot', 'shoot', '', 'Recalibrate'] : ['Tilt up to reload', 'load', '', 'Recalibrate'];
     const k = 'r' + s.join('|') + lefty; if (phone.gk === k) return; phone.gk = k; phoneConn.send({t:'gun', on:1, s:s[0], c:s[1], b:s[2], r:lefty ? -1 : 1, a:s[3]}); });
 }
 
 // ---- on the screen ----------------------------------------------------------------------------------------------------------
 function hudDraw(c, S, Wd, Hd){
   const u = Math.min(Hd, Wd), text = (s, font, size, y, col = '#1c110a') => { c.save(); c.textAlign = 'center'; c.font = `${font === 'big' ? '400' : '500'} ${size}px ${font === 'big' ? 'Italiana, Georgia, serif' : 'Jost, system-ui'}`; c.shadowColor = '#fff1d8'; c.shadowBlur = 16; c.fillStyle = col; fitText(c, s, Wd/2, y, Wd); c.restore(); };
-  const here = TOUCH.on || withSlot(1, usingPhone); if (!here) return; const lined = TOUCH.on || withSlot(1, () => !!phone.g0 && !phone.re);
-  if (!lined){ text('Line up your sights', 'big', u*.10, Hd*.80, '#2b1509'); text('Hold your phone sideways in both hands, like a rifle. Look along its top edge at the red spot, then tap', 'small', 22, Hd*.80 + 38); return; }
+  const here = TOUCH.on || withSlot(1, usingPhone); if (!here) return; const lined = TOUCH.on || withSlot(1, () => !lining());
+  if (!lined){ const i = withSlot(1, stepOf), [x, y, where] = SPOTS[i], ty = y < 0 ? .20 : .80;
+    if (i){ const X = (x + 1)/2*Wd, Y = (1 - y)/2*Hd, r = u*.030; for (const [k, col] of [[1, '#f6efe2'], [.42, '#c8261c']]){ c.save(); c.beginPath(); c.arc(X, Y, r*k, 0, 7); c.fillStyle = col; if (k === 1){ c.shadowColor = '#0008'; c.shadowBlur = 12; } c.fill(); c.restore(); } }
+    text('Line up your sights', 'big', u*.10, Hd*ty, '#2b1509'); text(i ? `Point at the red spot ${where} and tap. ${i + 1} of ${SPOTS.length}` : 'Hold your phone sideways in both hands, like a rifle. Look along its top edge at the red spot, then tap', 'small', 22, Hd*ty + 38); return; }
   if (Q.shots) text(`${Q.hits} ${Q.hits === 1 ? 'hit' : 'hits'} from ${Q.shots}`, 'small', 20, 44);
   if (!TOUCH.on && !Q.load && !Q.lever && (Q.taught < 3 || Q.emptyT > 2.5)) text('Tilt your phone up to reload', 'small', 24, Hd*.16);
 }
 const snap = () => ({ph:'range', rg:1, id:0, j:[0, 0], sh:[0, 0], rd:[1, 1]});
-return {build, draw, sight, setup, reset, step, tick, ctrl, tap, phoneShot, phoneTell, hud:hudDraw, snap, Z0, MID, Q, find, home, dirOf, hill, targets:() => T, hideGun:() => { if (gun) gun.visible = false; }, show:on => { if (set) set.visible = on; }, built:() => !!set};
+return {build, draw, sight, setup, reset, step, tick, ctrl, tap, phoneShot, phoneTell, hud:hudDraw, snap, Z0, MID, Q, find, home, dirOf, hill, SPOTS, targets:() => T, hideGun:() => { if (gun) gun.visible = false; }, show:on => { if (set) set.visible = on; }, built:() => !!set};
 })();
