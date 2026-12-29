@@ -18,26 +18,30 @@ const cfg = () => GAMES[SPORT];
 // ---- the phone ---------------------------------------------------------------------------------------------------
 const wrap = a => a - 2*Math.PI*Math.round(a/(2*Math.PI));
 const turned = (v, c) => { const q = Math.cos(c), s = Math.sin(c); return V(v.x*q - v.y*s, v.z, -(v.x*s + v.y*q)); };      // phone (earth) directions → the hall, with the screen straight ahead
+// table tennis: the phone is the paddle. Lined up once with its back flat towards the screen; from there the paddle turns exactly as the phone does
+const flat = () => { const z = phoneNow().z, b = V(-z.x, -z.y, -z.z); return {flat:1, yaw:Math.atan2(b.x, b.y), tip:Math.asin(clamp(b.z, -1, 1))}; };
+const face = (v, g) => { const w = turned(v, g.yaw), q = Math.cos(g.tip), s = Math.sin(g.tip); return V(w.x, w.y*q + w.z*s, w.z*q - w.y*s); };
 function ctrl(){
   if (SPORT === 'box') return boxCtrl();
   if (curSlot === 1 && TOUCH.on && !usingPhone()){ const t = SP.tp || {n:0, x:0}; return {have:1, touch:1, n:t.n, w:9, aim:t.x, hook:0, d:V(.25, .9, -.35), f:V(0, .2, -1), lh:lefty}; }
   if (!usingPhone()) return {have:0, lh:lefty};
-  const R = phoneNow(), c = phone.g0 ? phone.g0.yaw : Math.atan2(R.y.x, R.y.y), d = turned(R.y, c), f = turned(R.z, c), av = phone.av || V(), w = len(av), now = performance.now(), s = phone.sp || (phone.sp = {n:0, at:0, arm:true, pk:0, aim:0, hook:0, hang:0, tw:0});
+  const R = phoneNow(), c = phone.g0 ? phone.g0.yaw : Math.atan2(R.y.x, R.y.y), pg = SPORT === 'pong', ok = !!phone.g0 && !(pg && phone.re), d = pg ? ok ? face(R.y, phone.g0) : V(0, 1, 0) : turned(R.y, c), f = pg ? ok ? face(R.z, phone.g0) : V(0, 0, 1) : turned(R.z, c), av = phone.av || V(), w = len(av), now = performance.now(), s = phone.sp || (phone.sp = {n:0, at:0, arm:true, pk:0, aim:0, hook:0, hang:0, tw:0});
   s.pk = Math.max(w, s.pk*.93);
   if (SPORT === 'bowl'){      // let it hang, then swing it forward: it goes as the phone comes up past the bottom of the swing
     if (d.y < -.62) s.hang = now;
     const tw = dot(av, R.y); s.tw = Math.abs(tw) > Math.abs(s.tw) ? tw : s.tw*.94; if (now - s.at < 450 && Math.abs(tw) > Math.abs(s.hook)) s.hook = tw;      // twisting the wrist, just before or just after letting go, spins the ball
     if (phone.g0 && s.hang && now - s.hang < 700 && d.y > -.42 && d.z < -.45 && w > 2.2 && now - s.at > 1200){ s.n++; s.at = now; s.hang = 0; s.pw = s.pk; s.aim = Math.atan2(d.x, -d.z); s.hook = s.tw; }
-  } else { const need = cfg().swing; if (w < need*.55) s.arm = true; if (phone.g0 && s.arm && w > need && now - s.at > 260){ s.arm = false; s.at = now; s.n++; } }
-  return {have:1, cal:!!phone.g0, n:s.n, w:SPORT === 'bowl' ? s.pw || 0 : s.pk, aim:s.aim, hook:s.hook, d, f, lh:lefty};
+  } else { const need = cfg().swing; if (w < need*.55) s.arm = true; if (ok && s.arm && w > need && now - s.at > 260){ s.arm = false; s.at = now; s.n++; } }
+  return {have:1, cal:ok, n:s.n, w:SPORT === 'bowl' ? s.pw || 0 : s.pk, aim:s.aim, hook:s.hook, d, f, lh:lefty};
 }
-function phoneTap(){ if (SPORT === 'box'){ if (usingPhone() && !phone.g0){ phone.g0 = SO.read(); recenterPhone(); buzzPhone(0, 'hit', .6); SO.sfxClick(); } else if (usingPhone() && K.ph === 'wait') recenterPhone(); return; } if (!usingPhone() || curSlot > 1) return; const p = SO.read(); if (Math.abs(p.pitch) > .9) return; phone.g0 = p; if (phone.sp) phone.sp.hang = 0; buzzPhone(0, 'hit', .6); SO.sfxClick(); }
+function phoneTap(again){ if (SPORT === 'pong'){ if (!usingPhone() || curSlot > 1) return; if (phone.g0 && !phone.re){ if (again) phone.re = true; return; } const p = flat(); if (Math.abs(p.tip) > .8) return; phone.g0 = p; phone.re = false; if (phone.sp) phone.sp.at = performance.now(); buzzPhone(0, 'hit', .6); SO.sfxClick(); return; }      // (a thumb on the screen while you play changes nothing: only the Recalibrate button does)
+  if (SPORT === 'box'){ if (usingPhone() && !phone.g0){ phone.g0 = SO.read(); recenterPhone(); buzzPhone(0, 'hit', .6); SO.sfxClick(); } else if (usingPhone() && K.ph === 'wait') recenterPhone(); return; } if (!usingPhone() || curSlot > 1) return; const p = SO.read(); if (Math.abs(p.pitch) > .9) return; phone.g0 = p; if (phone.sp) phone.sp.hang = 0; buzzPhone(0, 'hit', .6); SO.sfxClick(); }
 function tap(e){ const t = SP.tp || (SP.tp = {n:0, x:0}); t.n++; if (SPORT === 'box'){ const x = e.clientX/innerWidth - .5, y = e.clientY/innerHeight; t.x = x; t.z = y > .62 ? x < -.06 ? 'liver' : 'body' : y > .50 ? 'upper' : Math.abs(x) > .10 ? 'temple' : 'nose'; return; } t.x = SPORT === 'bowl' ? (e.clientX/innerWidth*2 - 1)*.5 : 0; }
 function phoneTell(){ if (SPORT === 'box') for (const sl of [1, 3]) withSlot(sl, () => { if (!phoneConn || !phoneConn.open) return;
   const s = !phone.g0 ? [`Hold it upright in your fist, screen facing ${holdSide(sl === 3 ? !lefty : lefty)}`, 'aim', 'Ready'] : [K.ph === 'down' && K.down === 0 ? 'Punch to get up!' : K.ph === 'over' ? 'Punch to fight again' : K.ph === 'fight' ? 'Punch!' : 'Get ready', 'aim', ''], k = 'b' + s.join('|');
   if (phone.gk !== k){ phone.gk = k; phoneConn.send({t:'gun', on:1, s:s[0], c:s[1], b:s[2]}); } }); else withSlot(1, () => { if (!phoneConn || !phoneConn.open) return;
-  const s = !phone.g0 ? ['Point your phone at the screen', 'aim', 'Calibrate'] : SPORT === 'bowl' ? [B.ph === 'aim' ? 'Point it at the floor, then swing it up at the screen. Twist your wrist to spin the ball. Keep hold of it!' : 'Rolling…', 'aim', ''] : [Q.ph === 'serve' && Q.srv === 0 ? 'Swing to serve' : Q.ph === 'over' ? 'Game over' : 'Swing!', 'aim', ''];
-  const k = 'p' + s.join('|'); if (phone.gk === k) return; phone.gk = k; phoneConn.send({t:'gun', on:1, s:s[0], c:s[1], b:s[2]}); }); }
+  const pg = SPORT === 'pong', s = pg && (!phone.g0 || phone.re) ? ['Hold it up like a paddle, its back flat towards the TV', 'aim flat', 'Calibrate'] : !phone.g0 ? ['Point your phone at the screen', 'aim', 'Calibrate'] : SPORT === 'bowl' ? [B.ph === 'aim' ? 'Point it at the floor, then swing it up at the screen. Twist your wrist to spin the ball. Keep hold of it!' : 'Rolling…', 'aim', ''] : [Q.ph === 'serve' && Q.srv === 0 ? 'Swing to serve' : Q.ph === 'over' ? 'Game over' : 'Swing!', pg ? 'aim flat' : 'aim', '', pg ? 'Recalibrate' : ''];
+  const k = 'p' + s.join('|'); if (phone.gk === k) return; phone.gk = k; phoneConn.send({t:'gun', on:1, s:s[0], c:s[1], b:s[2], a:s[3]}); }); }
 
 // ---- sounds ------------------------------------------------------------------------------------------------------
 const snd = {
@@ -327,7 +331,7 @@ function cam(S, me, aspect){
 function hudDraw(c, Wd, Hd){
   const u = Math.min(Hd, Wd), text = (s, big, size, y, a = 1) => { c.save(); c.globalAlpha = a; c.textAlign = 'center'; c.font = `${big ? '400' : '500'} ${size}px ${big ? 'Italiana, Georgia, serif' : 'Jost, system-ui'}`; c.shadowColor = '#000'; c.shadowBlur = 12; c.fillStyle = '#f3f1ec'; fitText(c, s, Wd/2, y, Wd); c.restore(); };
   if (!TOUCH.on && !withSlot(1, usingPhone)) return;
-  if (!TOUCH.on && withSlot(1, () => !phone.g0)){ text('Get ready', 1, u*.09, Hd*.74); text(SPORT === 'box' ? 'Hold your phone upright in your fist, then tap it' : 'Point your phone at the middle of the screen and tap Calibrate', 0, 22, Hd*.74 + 36); if (SPORT === 'box' && !withSlot(3, usingPhone)) text('For two gloves, add a second phone in Options on your phone', 0, 17, Hd*.74 + 66, .75); return; }
+  if (!TOUCH.on && withSlot(1, () => !phone.g0 || (SPORT === 'pong' && phone.re))){ const y = Hd*(SPORT === 'pong' ? .86 : .74); text('Get ready', 1, u*.09, y); text(SPORT === 'box' ? 'Hold your phone upright in your fist, then tap it' : SPORT === 'pong' ? 'Hold your phone up like a paddle, its back flat towards the TV, then tap Calibrate' : 'Point your phone at the middle of the screen and tap Calibrate', 0, 22, y + 36); if (SPORT === 'box' && !withSlot(3, usingPhone)) text('For two gloves, add a second phone in Options on your phone', 0, 17, Hd*.74 + 66, .75); return; }
   if (SPORT === 'box') boxHud(c, Wd, Hd, text, u); else
   if (SPORT === 'bowl'){
     const fr = frames(), w = Math.min(64, (Wd - 24)/10), x0 = Wd/2 - w*5, y0 = TOUCH.on ? 8 : 54, h = 50; c.save(); c.textAlign = 'center'; fr.forEach((f, i) => { const x = x0 + i*w; c.fillStyle = '#05070dc0'; c.fillRect(x, y0, w - 2, h); c.fillStyle = '#f3f1ec'; c.font = '500 16px Jost, system-ui'; c.fillText(f.m.join(' '), x + w/2 - 1, y0 + 19); c.font = '400 18px Jost, system-ui'; if (f.sum !== null) c.fillText(f.sum, x + w/2 - 1, y0 + 42); }); c.restore();

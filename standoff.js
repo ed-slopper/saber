@@ -19,7 +19,8 @@ const live = () => role === 'guest' ? latestSnap && latestSnap.so : Q;
 
 // ---- choosing the mode ---------------------------------------------------------------------------------------
 function set(mode, quiet){      // 'saber', 'gun' (Standoff) or 'range' (true and false work too)
-  const was = GUN, wasR = RANGE; const wasS = SPORT; RANGE = mode === 'range'; SPORT = SP.NAMES[mode] ? mode : ''; const on = GUN = !!mode && mode !== 'saber' && !SPORT; if (!quiet) store.set('saber.mode', modeNow());
+  // (table tennis lines the phone up its own way, so it is asked for again)
+  const was = GUN, wasR = RANGE; const wasS = SPORT; RANGE = mode === 'range'; SPORT = SP.NAMES[mode] ? mode : ''; if ((wasS === 'pong') !== (SPORT === 'pong')) for (const sl of [1, 2, 3]) withSlot(sl, () => { phone.g0 = null; phone.re = false; }); const on = GUN = !!mode && mode !== 'saber' && !SPORT; if (!quiet) store.set('saber.mode', modeNow());
   if (SPORT !== wasS) phoneOff();
   document.body.classList.toggle('gun', on); document.body.classList.toggle('range', RANGE); document.body.classList.toggle('sport', !!SPORT);
   document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('sel', b.dataset.mode === modeNow()));

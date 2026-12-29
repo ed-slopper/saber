@@ -126,7 +126,7 @@
   body.gun #touch .ring,body.gun.replaying #onlineBadge{display:none!important} body.gun #lShowIn{display:none}
   #pgun{position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:30px;padding:30px;text-align:center;touch-action:none;background:var(--night);color:var(--ink)} #pgun[hidden]{display:none}
   #pgun div{font:400 42px/1.1 var(--show);max-width:9.5em} #pgun svg{width:104px;opacity:.75} #pgun span{background:var(--ink);color:#0b0d12;border-radius:32px;font:500 21px var(--sans);padding:19px 46px} #pgun span[hidden]{display:none} #pgun.aim div{font-size:36px} #pgun.down svg{transform:rotate(180deg)} #pgun.fire{background:#f3f1ec;color:#0b0d12} #pgun.fire div{font-size:88px} #pgun.fire svg{display:none} #pgun.bad{background:#5a140c} #pgun.shot{background:#ffb45a}
-  #pgun b{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 26px);font:500 19px var(--sans);color:var(--ink);padding:15px 28px;border:1.5px solid currentColor;border-radius:32px} #pgun b[hidden]{display:none} #pgun.shoot svg,#pgun.load svg{width:84px}
+  #pgun b{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 26px);font:500 19px var(--sans);color:var(--ink);padding:15px 28px;border:1.5px solid currentColor;border-radius:32px} #pgun b[hidden]{display:none} #pgun.shoot svg,#pgun.load svg{width:84px} #pgun.flat b{bottom:auto;top:calc(env(safe-area-inset-top) + 26px)} #pgun.flat svg path{display:none} #pgun.flat svg{margin-top:-60px}
   @media (orientation:portrait){ #pgun.rifle{inset:auto;left:50%;top:50%;width:100vh;width:100dvh;height:100vw;transform:translate(-50%,-50%) rotate(90deg);gap:18px} #pgun.rifle.left{transform:translate(-50%,-50%) rotate(-90deg)} #pgun.rifle.aim div{font-size:30px;max-width:17em} #pgun.rifle svg{width:62px;transform:rotate(-90deg)} #pgun.rifle.left svg{transform:rotate(90deg)} #pgun.rifle.load svg{transform:none} #pgun.rifle b{bottom:auto;top:52px} }
   body.sport #bAI,body.sport #bHost,body.sport #bSplit,body.sport #mTwo,body.sport #lShowIn,body.sport #touch .ring,body.sport #pdiag{display:none!important}
   body.range #bAI,body.range #bHost,body.range #bSplit,body.range #mTwo,body.range #aiSkill,body.range label:has(#aiSkill),body.range label:has(#aiAuto){display:none!important}
@@ -189,8 +189,8 @@
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script src="west.js?v=2"></script>
 <script src="film.js?v=13"></script>
-<script src="sports.js?v=4"></script>
-<script src="standoff.js?v=10"></script>
+<script src="sports.js?v=5"></script>
+<script src="standoff.js?v=11"></script>
 <script src="range.js?v=2"></script>
 </head>
 <body>
@@ -1765,7 +1765,7 @@ function setupPhone(c){
       if (!phone.R0) phone.R0 = phone.R;
       if (phone.wv) waveTrack(d, phone.last); else phone.w = null;
     }
-    else if (d.t === 'shot'){ if (GUN) SO.phoneShot(d.re); else if (SPORT) SP.phoneTap(); }
+    else if (d.t === 'shot'){ if (GUN) SO.phoneShot(d.re); else if (SPORT) SP.phoneTap(d.re); }
     else if (d.t === 'cal') recenterPhone(true);
     else if (d.t === 'restart'){ if (CR.active) crStop(); else restart(); }
     else if (d.t === 'skip'){ if (curSlot === 1) lobbySkip(); }   // the phone's Skip button
@@ -3971,7 +3971,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-28f (rifle sights, bowling spin)';
+const BUILD = 'build 2026-12-28g (phone is the paddle)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
