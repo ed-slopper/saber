@@ -189,9 +189,9 @@
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script src="west.js?v=2"></script>
 <script src="film.js?v=13"></script>
-<script src="sports.js?v=5"></script>
-<script src="standoff.js?v=11"></script>
-<script src="range.js?v=2"></script>
+<script src="sports.js?v=6"></script>
+<script src="standoff.js?v=12"></script>
+<script src="range.js?v=3"></script>
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -200,7 +200,7 @@
 <button id="bMenu" aria-label="Menu" title="Menu"><svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 9h22M9 18h15"/></svg></button>
 <div id="ui">
   <h2 id="uiT">Menu</h2>
-  <div class="modes"><button data-mode="saber" class="sel">Saber duel</button><button data-mode="gun">Standoff</button><button data-mode="range">Range</button><button data-mode="pong">Table tennis</button><button data-mode="tennis">Tennis</button><button data-mode="bowl">Bowling</button><button data-mode="box">Boxing</button></div>
+  <div class="modes"><button data-mode="saber" class="sel">Saber duel</button><button data-mode="gun">Standoff</button><button data-mode="range">Range</button><button data-mode="pong">Table tennis</button><button data-mode="bowl">Bowling</button></div>
   <button class="tonly" id="bResume">Resume</button>
   <button class="tonly" onclick="restart()">Restart round</button>
   <button id="bAI">Join public lobby</button>
@@ -234,7 +234,7 @@
 <div id="home" hidden>
   <h1 data-title>Saber<br> Duel</h1><div class="sub" id="homeSub"></div>
   <div class="acts" id="homeActs">
-    <div class="modes"><button data-mode="saber" class="sel">Saber duel</button><button data-mode="gun">Standoff</button><button data-mode="range">Range</button><button data-mode="pong">Table tennis</button><button data-mode="tennis">Tennis</button><button data-mode="bowl">Bowling</button><button data-mode="box">Boxing</button></div>
+    <div class="modes"><button data-mode="saber" class="sel">Saber duel</button><button data-mode="gun">Standoff</button><button data-mode="range">Range</button><button data-mode="pong">Table tennis</button><button data-mode="bowl">Bowling</button></div>
     <button id="hPlay" class="go">Fight</button>
     <button id="hLast" hidden>Reconnect to last screen</button>
     <button id="hPC">Use phone as saber</button>
@@ -401,7 +401,7 @@ function deathSlow(){
   if (d < DS_HOLD + DS_EASE) return DS_F + (1 - DS_F)*(d - DS_HOLD)/DS_EASE;
   DEATH_SLOW.at = 0; return 1;
 }
-let SPORT = '';                  // table tennis, tennis or bowling (sports.js): 'pong', 'tennis', 'bowl'
+let SPORT = '';                  // table tennis or bowling (sports.js): 'pong', 'bowl'
 let RANGE = false;               // the shooting range (range.js); GUN is on as well
 let GUN = false;                 // the Standoff mode is on (standoff.js runs the rounds instead of step())
 let gameMode = 'duel';           // 'duel' (vs AI / friend) or 'practice' (frozen dummies)
@@ -1738,12 +1738,12 @@ function setupPhone(c){
   phoneConn = c; c.t0 = performance.now(); phone.R0 = null; phone.mstate = null;
   c.on('open', () => {
     c.send({t:'hand', left:curSlot > 2 ? !lefty : lefty, off:curSlot > 2});
-    if (curSlot > 2){ pushMsg(`${nameOf(ownerSlot(curSlot))}'s second phone connected${SPORT === 'box' ? ': two gloves!' : ': dual wield!'}`); withSlot(ownerSlot(curSlot), () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'dual', on:true}); }); }
+    if (curSlot > 2){ pushMsg(`${nameOf(ownerSlot(curSlot))}'s second phone connected: dual wield!`); withSlot(ownerSlot(curSlot), () => { if (phoneConn && phoneConn.open) phoneConn.send({t:'dual', on:true}); }); }
     if (pcFinger && curSlot === 1) c.send(pcFinger.joy ? {t:'fingerJoy', joy:pcFinger.joy, min:pcFinger.min, quiet:true} : {t:'fingerMap', map:pcFinger.map, min:pcFinger.min, quiet:true});
     else if (curSlot === 1) c.send({t:'fingerJoy', joy:DEFAULT_FINGER.joy, min:DEFAULT_FINGER.min, quiet:true, dflt:true});   // not calibrated on this PC: the default (the phone keeps its own if it has one)
     if (document.getElementById('qr')) closeModal();          // the QR window isn't needed once the phone is in
     if (curSlot === 1 && !GUN && !SPORT && !localStorage.getItem('saber.tutSeen')){ localStorage.setItem('saber.tutSeen', '1'); showTutorial(true); }   // first phone on this PC: show the tutorial video
-    phone.gk = ''; phone.g0 = null;
+    phone.gk = ''; phone.g0 = null; phone.re = phone.rk = false;
     pushMsg(GUN || SPORT ? 'Phone connected.' : `Phone connected. Hold it upright, screen facing ${holdSide(curSlot > 2 ? !lefty : lefty)}.`);
     // first time in: start the round over, and leave the picture up long enough to read
     if (curSlot <= 2 && !HOLD_SEEN[curSlot] && role === 'solo' && MATCH.ph !== 'match' && gameMode === (curSlot === 2 ? 'split' : gameMode === 'split' ? 'split' : 'duel')){ HOLD_SEEN[curSlot] = true; const k = curSlot - 1; resetRound(); if (fighters[k]) fighters[k].rwait = -2.5; }
@@ -2468,7 +2468,7 @@ function figLoad(){      // fetches the fighters this mode needs, once
 function drawFighter(f, i, isMe){
   if (figWait()){ hideView(viewOf(i)); SO.hide(); return; }
   const fv = viewOf(i), P = k => [f.p[3*k], f.p[3*k+1], f.p[3*k+2]], Pv = k => V(f.p[3*k], f.p[3*k+1], f.p[3*k+2]);
-  const fp = isMe && view === 'fp' && !SP.third() && !(CR.active && CR.phase === 'walk');
+  const fp = isMe && view === 'fp' && !(CR.active && CR.phase === 'walk');
   if (fv.suitCol !== f.col){ fv.suitCol = f.col; fv.suit = suitMats(f.col); }
   const dark = f.col === DARK_COL;
   const suit = f.al ? fv.suit.live : fv.suit.dead, skin = f.al ? (dark ? ashMat : skinMat) : skinDeadMat;
@@ -3971,7 +3971,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-28g (phone is the paddle)';
+const BUILD = 'build 2026-12-28h (rifle lines up at the edges too)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;

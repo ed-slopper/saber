@@ -20,18 +20,19 @@ const live = () => role === 'guest' ? latestSnap && latestSnap.so : Q;
 // ---- choosing the mode ---------------------------------------------------------------------------------------
 function set(mode, quiet){      // 'saber', 'gun' (Standoff) or 'range' (true and false work too)
   // (table tennis lines the phone up its own way, so it is asked for again)
+  if (mode === 'tennis' || mode === 'box') mode = 'saber';      // two games that were taken out; a browser may still remember them
   const was = GUN, wasR = RANGE; const wasS = SPORT; RANGE = mode === 'range'; SPORT = SP.NAMES[mode] ? mode : ''; if ((wasS === 'pong') !== (SPORT === 'pong')) for (const sl of [1, 2, 3]) withSlot(sl, () => { phone.g0 = null; phone.re = false; }); const on = GUN = !!mode && mode !== 'saber' && !SPORT; if (!quiet) store.set('saber.mode', modeNow());
   if (SPORT !== wasS) phoneOff();
   document.body.classList.toggle('gun', on); document.body.classList.toggle('range', RANGE); document.body.classList.toggle('sport', !!SPORT);
   document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('sel', b.dataset.mode === modeNow()));
   const hp = document.getElementById('homeSub'); if (hp && !hash.get('join')) hp.textContent = SPORT ? 'A first try, in the saber hall' : RANGE ? 'Bottles, melons and steel' : on ? 'Shoot when the ref says fire' : '';
   const t = (id, a, b) => { const el = document.getElementById(id); if (el) el.textContent = on ? a : b; }; t('hPC', 'Use phone as gun', 'Use phone as saber'); t('hPCt', 'Your phone is the gun', 'Your phone is the saber'); if (!hash.get('join')) t('hPlay', RANGE ? 'Shoot' : 'Fight', SPORT ? 'Play' : 'Fight'); if (SPORT){ t('hPC', '', 'Use phone as controller'); t('hPCt', '', 'Your phone is the controller'); }
-  document.querySelectorAll('[data-title]').forEach(e => { e.innerHTML = SPORT ? {pong:'Table<br> Tennis', tennis:'Tennis', bowl:'Bowling', box:'Boxing'}[SPORT] : RANGE ? 'The<br> Range' : on ? 'Standoff' : 'Saber<br> Duel'; });
+  document.querySelectorAll('[data-title]').forEach(e => { e.innerHTML = SPORT ? {pong:'Table<br> Tennis', bowl:'Bowling'}[SPORT] : RANGE ? 'The<br> Range' : on ? 'Standoff' : 'Saber<br> Duel'; });
   if (was !== on) L.phone = {};
   if (wasR && !RANGE) hide();
   if (typeof film !== 'undefined' && film){ film.look(on); film.range(RANGE); figLoad(); }
 }
-const modeNow = () => SPORT || (RANGE ? 'range' : GUN ? 'gun' : 'saber'), MODES = [['saber', 'Saber duel'], ['gun', 'Standoff'], ['range', 'Range'], ...Object.entries(SP.NAMES)], LINKS = {gun:'standoff', range:'range', pong:'tabletennis', tennis:'tennis', bowl:'bowling', box:'boxing'};      // LINKS: …/#standoff and so on open straight in that game
+const modeNow = () => SPORT || (RANGE ? 'range' : GUN ? 'gun' : 'saber'), MODES = [['saber', 'Saber duel'], ['gun', 'Standoff'], ['range', 'Range'], ...Object.entries(SP.NAMES)], LINKS = {gun:'standoff', range:'range', pong:'tabletennis', bowl:'bowling'};      // LINKS: …/#standoff and so on open straight in that game
 const linked = h => Object.keys(LINKS).find(m => h.has(LINKS[m]));
 const pickRow = () => `<div class="modes">${MODES.map(([m, n]) => `<button data-mode="${m}" class="${m === modeNow() ? 'sel' : ''}">${n}</button>`).join('')}</div>`;
 function pick(mode){
