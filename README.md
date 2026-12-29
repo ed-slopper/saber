@@ -80,6 +80,7 @@ The winning shot is replayed in slow motion, following the bullet. Tap your phon
 Pick one in the menu, or add `#tabletennis`, `#tennis`, `#bowling` or `#boxing` to the address. One player, in the saber hall for now. Point the phone at the middle of the screen and tap **Calibrate** first.
 - **Table tennis** (first to 7) and **tennis** (one game) are against the AI. You run to the ball by yourself; swing as it reaches you. Swinging early or late sends it to one side or the other, and a faster swing hits harder.
 - **Bowling** is ten frames alone. Point the phone at the floor, then swing it up at the screen. Twist your wrist for a curve. Keep hold of the phone.
+- **Bowling spin:** twist your wrist as you swing or just after letting go. The ball curls that way, most of the way to the gutter with a hard twist, so aim to the other side first.
 - **Boxing** is three one-minute rounds against the AI. Hold the phone upright in your fist and tap it when ready; the two of you walk up to each other by yourselves. Push it ahead for a straight punch, across for a hook to the temple, up for an uppercut under the chin, and low for the body. Hit where his gloves aren't. A hard clean one puts him down for a count of ten; if you go down, punch to get up. Just reaching out counts as a light punch, and the glove stays out there until you pull back. Your glove also blocks. A second phone (Options, on the first phone) is your other glove.
 
 ## The Range
@@ -89,7 +90,7 @@ Pick **Range** in the menu, or add `#range` to the address. A shooting range at 
 2. Look along its top edge at the red spot in the middle of the picture and tap **Calibrate**. There is no crosshair: the edge of the phone is the sights.
 3. Tap to shoot. Tip the phone upright to work the lever, then aim again.
 
-Steel rings when it is hit, and the farther it is the later you hear it. Bottles, fruit, melons and pumpkins break, and a new row is put out when one is empty. **Line up again** on the phone fixes the aim if it drifts. On a phone by itself, tap what you want to shoot.
+Steel rings when it is hit, and the farther it is the later you hear it. Bottles, fruit, melons and pumpkins break, and a new row is put out when one is empty. **Recalibrate** on the phone fixes the aim if it drifts. On a phone by itself, tap what you want to shoot.
 
 ## Fighting
 - **Speed cuts.** A fast swing takes off a limb or the head, or cuts a body in half. A slow one only burns, though holding the blade there melts its way through.

@@ -7,6 +7,7 @@
 const RG = (() => {
 const Z0 = -19, MID = {x:0, y:1.52, z:Z0 - 18};          // where you stand; the red spot, always the exact middle of the picture
 const TILT = 0.70, BACK = 0.45, LEVER = 0.46;            // tipped this far up (radians) works the lever; back below this arms it again; how long the lever takes
+const SIGHT = .102, EYE = .20;                           // how high the sights stand over the shooting hand; how far that hand is from your eye when you aim
 const FORGIVE = 0.0055;                                  // a near miss this small (about a third of a degree) still counts
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), sm = x => { x = clamp(x, 0, 1); return x*x*(3 - 2*x); };
 const rnd = s => { let a = s*7919 + 13; return () => { a = (a*16807 + 7) % 2147483647; return a/2147483647; }; };
@@ -149,7 +150,9 @@ function rifle(){
   const bolt = put(new THREE.CylinderGeometry(.0068, .0068, .080, 20), m.blue); bolt.rotation.x = H; bolt.position.set(0, Y + .0195, .118);
   put(cut([[.050, .048], [.030, .044], [.000, .026], [-.050, .010], [-.180, .006], [-.318, .002], [-.330, -.004], [-.326, -.062], [-.338, -.126], [-.300, -.122], [-.180, -.078], [-.075, -.034], [-.020, -.014], [.030, .010], [.052, .018]], .040, .010, {curved:true, round:.015}), wood);      // stock
   put(cut([[-.316, .004], [-.334, .006], [-.332, -.030], [-.326, -.062], [-.332, -.096], [-.344, -.130], [-.322, -.128], [-.314, -.096], [-.310, -.062], [-.314, -.030]], .042, .003), m.brass);                                                                     // butt plate
-  put(cut([[.315, Y + .010], [.352, Y + .010], [.352, Y + .012], [.321, Y + .0185], [.315, Y + .0185]], .0065, .0008), m.blue); put(cut([[.832, Y + .009], [.850, Y + .009], [.846, Y + .022], [.838, Y + .024]], .0032, .0008), m.brass);      // sights
+  put(cut([[.310, Y + .008], [.350, Y + .008], [.350, Y + .012], [.332, Y + .018], [.322, Y + .018]], .012, .001), m.blue);      // sights: a notched leaf at the back, a brass post at the front, both exactly SIGHT high
+  { const a = .012, n = .0042, q = new THREE.Shape([[-a, Y + .014], [a, Y + .014], [a, SIGHT - .002], [a - .002, SIGHT], [n, SIGHT], [n*.8, SIGHT - .0075], [-n*.8, SIGHT - .0075], [-n, SIGHT], [-a + .002, SIGHT], [-a, SIGHT - .002]].map(V2)), o = new THREE.ExtrudeGeometry(q, {depth:.003, bevelEnabled:false}); o.translate(0, 0, .322); put(o, m.dark); }
+  put(cut([[.826, Y + .008], [.856, Y + .008], [.850, Y + .016], [.834, Y + .016]], .007, .001), m.blue); put(cut([[.836, Y + .012], [.846, Y + .012], [.846, SIGHT], [.838, SIGHT]], .0040, .0004), new THREE.MeshBasicMaterial({color:new THREE.Color(0xffc04a).convertSRGBToLinear()}));
   const ham = new THREE.Group(); ham.position.set(0, .052, .052); g.add(ham); put(cut([[-.004, -.010], [.010, -.010], [.012, .022], [.020, .034], [.012, .037], [-.012, .044], [-.020, .040], [-.006, .030]], .009, .001), m.hard, ham);
   put(cut([[.074, .014], [.081, .014], [.080, -.006], [.070, -.020], [.066, -.018], [.073, -.004]], .005, .0008), m.dark);                                                                    // trigger
   const lev = new THREE.Group(); lev.position.set(0, .016, .118); g.add(lev);      // the lever: a guard and a finger loop in one, hinged at the front
@@ -161,6 +164,10 @@ function draw(s){      // called with the shooter's snapshot, after the revolver
   const u = Q.lever, k = u <= 0 ? 0 : u < .45 ? sm(u/.45) : u < .55 ? 1 : 1 - sm((u - .55)/.45), w = g.userData; w.lev.rotation.x = -1.0*k; w.bolt.position.z = .118 - .055*k; w.ham.rotation.x = Q.load || u > .3 ? -.75 : 0;
 }
 
+function sight(){      // called once the first-person camera is in place: the sights line up with that eye exactly, with nothing rounded off
+  const F = fighters[0]; if (!gun || !gun.visible || !F || !F.aim) return; const c = camera.position, h = lerpV(add(V(c.x, c.y, c.z), F.aim), F.saber.h, F.away); SO.place(gun, v3(h.x, h.y, h.z), v3(F.bd.x, F.bd.y, F.bd.z), v3(F.gt.x, F.gt.y, F.gt.z));
+}
+
 // ---- where you look, where the rifle points ---------------------------------------------------------------------------
 const eyeOf = F => { const e = F.pose[0], h = norm(V(MID.x - e.x, 0, MID.z - e.z)); return add(e, add(mul(h, .06), V(0, .03, 0))); };      // the same place as the first-person camera
 const dirOf = (y, p) => V(Math.sin(y)*Math.cos(p), Math.sin(p), -Math.cos(y)*Math.cos(p));
@@ -170,7 +177,8 @@ function hold(F){
   const bd = dirOf(y, Math.min(1.5, p + k*.11)), r = V(Math.cos(y), 0, Math.sin(y)), up = norm(cross(r, bd)), t = sm((p - .22)/.75), low = sm((-p - .35)/.6), f0 = dirOf(y, 0);
   // at the shoulder while it's level; out in front, where you can see the lever work, once it's tipped up; lower when it points at the ground
   const fw = .205 + .29*t + .06*low - k*.035, rt = side*(.115 + .045*t), dn = -.162 + .02*t - .16*low, turn = -side*1.05*t, top = norm(add(mul(up, Math.cos(turn)), mul(r, Math.sin(turn))));      // tipped up, it turns its side to you
-  s.h = add(add(o.eye, mul(f0, fw)), add(mul(r, rt), V(0, dn, 0)));
+  // level, the rifle comes up to your eye: the line over both sights runs from the eye to wherever it points, so what the front post touches is what you hit
+  F.away = Math.max(t, low); F.aim = add(mul(bd, EYE - k*.035), mul(up, -SIGHT)); s.h = lerpV(add(o.eye, F.aim), add(add(o.eye, mul(f0, fw)), add(mul(r, rt), V(0, dn, 0))), F.away);
   F.bd = bd; F.gt = top; s.d = norm(add(mul(bd, .62), mul(top, .78))); s.v = V(); s.dv = V();
   // (the other hand lets go while this one works the lever)
   const s2 = F.saber2; if (s2){ s2.hand = s.hand === 6 ? 9 : 6; const free = sm((p - .16)/.40), at = add(add(s.h, mul(bd, .262)), mul(up, .040)), hang = add(F.pos, V(-side*.34, .82, -.10)); s2.h = lerpV(at, hang, free); s2.d = norm(lerpV(bd, V(0, .25, -1), free)); s2.v = V(); s2.dv = V(); }
@@ -249,6 +257,7 @@ function ctrl(){
   const p = SO.read(), c = phone.g0, up = Math.abs(p.pitch) > TILT; if (up !== !!phone.tip && (up || Math.abs(p.pitch) < BACK)){ phone.tip = up; if (up) phone.lev = (phone.lev || 0) + 1; }
   // pointed nearly straight up or down a phone has no heading: keep the one it had
   if (Math.abs(p.pitch) < 1.0 || phone.yk === undefined) phone.yk = p.yaw;
+  if (!c || phone.re) return {g:1, have:1, y:0, p:0, n:(phone.shot || {}).n || 0, lev:phone.lev || 0, lh:lefty};      // lining up: the rifle shows how it should look, sights on the red spot
   const s = phone.shot || {n:0}, held = s.at && performance.now() - s.at < 160, y = c ? clamp(wrap(phone.yk - c.yaw), -1.2, 1.2) : 0, q = c ? clamp(p.pitch - c.pitch, -1.45, 1.45) : clamp(p.pitch, -1.45, 1.45);
   return {g:1, have:1, y:held && s.y !== undefined ? s.y : y, p:held && s.p !== undefined ? s.p : q, n:s.n, lev:phone.lev || 0, lh:lefty};
 }
@@ -264,7 +273,7 @@ function tap(e){      // playing on the phone itself: tap what you want to shoot
 }
 function phoneTell(){
   withSlot(1, () => { if (!phoneConn || !phoneConn.open) return;
-    const s = !phone.g0 || phone.re ? ['Hold it sideways, like a rifle. Look along the top edge at the red spot', 'aim', 'Calibrate', ''] : Q.load ? ['Tap to shoot', 'shoot', '', 'Line up again'] : ['Tilt up to reload', 'load', '', 'Line up again'];
+    const s = !phone.g0 || phone.re ? ['Hold it sideways, like a rifle. Look along the top edge at the red spot, then tap', 'aim', 'Calibrate', ''] : Q.load ? ['Tap to shoot', 'shoot', '', 'Recalibrate'] : ['Tilt up to reload', 'load', '', 'Recalibrate'];
     const k = 'r' + s.join('|') + lefty; if (phone.gk === k) return; phone.gk = k; phoneConn.send({t:'gun', on:1, s:s[0], c:s[1], b:s[2], r:lefty ? -1 : 1, a:s[3]}); });
 }
 
@@ -277,5 +286,5 @@ function hudDraw(c, S, Wd, Hd){
   if (!TOUCH.on && !Q.load && !Q.lever && (Q.taught < 3 || Q.emptyT > 2.5)) text('Tilt your phone up to reload', 'small', 24, Hd*.16);
 }
 const snap = () => ({ph:'range', rg:1, id:0, j:[0, 0], sh:[0, 0], rd:[1, 1]});
-return {build, draw, setup, reset, step, tick, ctrl, tap, phoneShot, phoneTell, hud:hudDraw, snap, Z0, MID, Q, find, home, dirOf, hill, targets:() => T, hideGun:() => { if (gun) gun.visible = false; }, show:on => { if (set) set.visible = on; }, built:() => !!set};
+return {build, draw, sight, setup, reset, step, tick, ctrl, tap, phoneShot, phoneTell, hud:hudDraw, snap, Z0, MID, Q, find, home, dirOf, hill, targets:() => T, hideGun:() => { if (gun) gun.visible = false; }, show:on => { if (set) set.visible = on; }, built:() => !!set};
 })();

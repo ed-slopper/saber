@@ -32,11 +32,13 @@ Browser lightsaber-style duel. The PC (or TV) shows the game, the phone is the s
 ## The Range (practice mode)
 - Third mode in the same menu, code in `range.js`, on while `RANGE` is true (`GUN` is true too, so it shares Standoff's street, people and phone reading). `/saber/new/#range` opens straight in it. One player only, never joins the public lobby.
 - Modelled on a picture of hickok45's range, set at the end of the Standoff street with trees down the sides. Lever-action rifle; the phone is held sideways in two hands and sighted along its top edge at the red spot, which is always the exact middle of the picture. No crosshair. Tap shoots, tipping the phone upright works the lever after every shot.
+- The owner wants to look right down the sights: level, the rifle sits at the eye and the front post touches exactly what the shot hits (`sight()` in `range.js`). Tipped up to work the lever, it moves out in front. The phone has a **Recalibrate** button.
 - Steel must ring with a nice ping. Bottles, melons and fruit break. The owner's song stays in Standoff only.
 
 ## Table tennis, tennis, bowling and boxing (first tries)
 - Code in `sports.js`, on while `SPORT` is `pong`, `tennis`, `bowl` or `box` (`GUN` and `RANGE` are off). They use the saber hall and fighters on purpose: the owner wants to try them before paying for settings of their own. Links: `#tabletennis`, `#tennis`, `#bowling`, `#boxing`.
 - Boxing: big gloves, first person, and the owner wants the phone just gripped, with all walking automatic. One phone is one glove (the other guards by itself); a second phone is the other glove. The glove reads the saber hand tracking (never changes it); a push or a plain reach throws the punch, and the reach must get all the way to the other boxer (the owner couldn't reach him in the first version). Where it lands (temple, under the chin, liver) and how hard decide knockdowns. Bare knuckle was mentioned as a maybe for later.
+- Bowling: twisting the phone spins the ball. Table tennis: seen from behind, with only your own paddle drawn, so the whole paddle and table stay in view.
 - One player, never in the public lobby. In the ball games the player runs to the ball by themselves; the phone only gives the swing (timing sets direction, speed sets power). They read how the phone turns and leave the saber hand tracking alone.
 
 ## Family version

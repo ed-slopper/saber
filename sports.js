@@ -11,7 +11,8 @@ const GAMES = {
 const LAG = .05;                                             // a swing reaches this screen about this late
 const LANE = {foul:5.6, head:-6.9, end:-8.5, w:.525, br:.108};
 const Q = {ph:'serve', t:0, wait:0, sc:[0, 0], srv:0, turn:0, b:0, hit:null, tc:0, cp:null, ai:true, aiT:0, msg:'', msgT:-9, ball:{p:{x:0, y:-5, z:0}, v:{x:0, y:0, z:0}}, rally:0};
-const B = {ph:'aim', rolls:[], pins:[], p:{x:0, y:0, z:0}, v:{x:0, y:0, z:0}, t:0, hook:0, gutter:false, cam:0, spin:0};
+const B = {ph:'aim', rolls:[], pins:[], p:{x:0, y:0, z:0}, v:{x:0, y:0, z:0}, t:0, hook:0, gutter:false, cam:0, spin:0, tilt:0};
+const HOOK = .0112;                                          // how hard a full twist curls the ball: about the width of the lane, however fast it goes
 const cfg = () => GAMES[SPORT];
 
 // ---- the phone ---------------------------------------------------------------------------------------------------
@@ -21,11 +22,12 @@ function ctrl(){
   if (SPORT === 'box') return boxCtrl();
   if (curSlot === 1 && TOUCH.on && !usingPhone()){ const t = SP.tp || {n:0, x:0}; return {have:1, touch:1, n:t.n, w:9, aim:t.x, hook:0, d:V(.25, .9, -.35), f:V(0, .2, -1), lh:lefty}; }
   if (!usingPhone()) return {have:0, lh:lefty};
-  const R = phoneNow(), c = phone.g0 ? phone.g0.yaw : Math.atan2(R.y.x, R.y.y), d = turned(R.y, c), f = turned(R.z, c), av = phone.av || V(), w = len(av), now = performance.now(), s = phone.sp || (phone.sp = {n:0, at:0, arm:true, pk:0, aim:0, hook:0, hang:0});
+  const R = phoneNow(), c = phone.g0 ? phone.g0.yaw : Math.atan2(R.y.x, R.y.y), d = turned(R.y, c), f = turned(R.z, c), av = phone.av || V(), w = len(av), now = performance.now(), s = phone.sp || (phone.sp = {n:0, at:0, arm:true, pk:0, aim:0, hook:0, hang:0, tw:0});
   s.pk = Math.max(w, s.pk*.93);
   if (SPORT === 'bowl'){      // let it hang, then swing it forward: it goes as the phone comes up past the bottom of the swing
     if (d.y < -.62) s.hang = now;
-    if (phone.g0 && s.hang && now - s.hang < 700 && d.y > -.42 && d.z < -.45 && w > 2.2 && now - s.at > 1200){ s.n++; s.at = now; s.hang = 0; s.pw = s.pk; s.aim = Math.atan2(d.x, -d.z); s.hook = clamp(dot(av, R.y), -9, 9); }
+    const tw = dot(av, R.y); s.tw = Math.abs(tw) > Math.abs(s.tw) ? tw : s.tw*.94; if (now - s.at < 450 && Math.abs(tw) > Math.abs(s.hook)) s.hook = tw;      // twisting the wrist, just before or just after letting go, spins the ball
+    if (phone.g0 && s.hang && now - s.hang < 700 && d.y > -.42 && d.z < -.45 && w > 2.2 && now - s.at > 1200){ s.n++; s.at = now; s.hang = 0; s.pw = s.pk; s.aim = Math.atan2(d.x, -d.z); s.hook = s.tw; }
   } else { const need = cfg().swing; if (w < need*.55) s.arm = true; if (phone.g0 && s.arm && w > need && now - s.at > 260){ s.arm = false; s.at = now; s.n++; } }
   return {have:1, cal:!!phone.g0, n:s.n, w:SPORT === 'bowl' ? s.pw || 0 : s.pk, aim:s.aim, hook:s.hook, d, f, lh:lefty};
 }
@@ -34,7 +36,7 @@ function tap(e){ const t = SP.tp || (SP.tp = {n:0, x:0}); t.n++; if (SPORT === '
 function phoneTell(){ if (SPORT === 'box') for (const sl of [1, 3]) withSlot(sl, () => { if (!phoneConn || !phoneConn.open) return;
   const s = !phone.g0 ? [`Hold it upright in your fist, screen facing ${holdSide(sl === 3 ? !lefty : lefty)}`, 'aim', 'Ready'] : [K.ph === 'down' && K.down === 0 ? 'Punch to get up!' : K.ph === 'over' ? 'Punch to fight again' : K.ph === 'fight' ? 'Punch!' : 'Get ready', 'aim', ''], k = 'b' + s.join('|');
   if (phone.gk !== k){ phone.gk = k; phoneConn.send({t:'gun', on:1, s:s[0], c:s[1], b:s[2]}); } }); else withSlot(1, () => { if (!phoneConn || !phoneConn.open) return;
-  const s = !phone.g0 ? ['Point your phone at the screen', 'aim', 'Calibrate'] : SPORT === 'bowl' ? [B.ph === 'aim' ? 'Point it at the floor, then swing it up at the screen. Keep hold of it!' : 'Rolling…', 'aim', ''] : [Q.ph === 'serve' && Q.srv === 0 ? 'Swing to serve' : Q.ph === 'over' ? 'Game over' : 'Swing!', 'aim', ''];
+  const s = !phone.g0 ? ['Point your phone at the screen', 'aim', 'Calibrate'] : SPORT === 'bowl' ? [B.ph === 'aim' ? 'Point it at the floor, then swing it up at the screen. Twist your wrist to spin the ball. Keep hold of it!' : 'Rolling…', 'aim', ''] : [Q.ph === 'serve' && Q.srv === 0 ? 'Swing to serve' : Q.ph === 'over' ? 'Game over' : 'Swing!', 'aim', ''];
   const k = 'p' + s.join('|'); if (phone.gk === k) return; phone.gk = k; phoneConn.send({t:'gun', on:1, s:s[0], c:s[1], b:s[2]}); }); }
 
 // ---- sounds ------------------------------------------------------------------------------------------------------
@@ -120,10 +122,11 @@ function afterRoll(){      // 'next' ball at the same pins, 'fresh' pins, or 'do
 function knock(p, vx, vz, k = 1){ const v = Math.hypot(vx, vz); p.vx += vx; p.vz += vz; if (!p.down && v > .22){ p.down = true; p.dx = vx/v; p.dz = vz/v; p.w = clamp(v*1.4, 1.5, 7); if (performance.now() - (B.clk || 0) > 22){ B.clk = performance.now(); snd.pin(clamp(v/3, .3, 1)*k); } } }
 function stepBowl(dt, c){
   Q.t += dt; B.t += dt; const F = fighters[0], s = c.lh ? -1 : 1, go = c.have && F.sn !== null && c.n > F.sn; if (c.have && (F.sn === null || go)) F.sn = c.n;
-  if (B.ph === 'aim' && go){ const sp = 5.2 + 4.6*clamp((c.w - 2.5)/10, 0, 1), a = clamp(c.aim, -.6, .6)*.08; F.swT = Q.t; B.ph = 'roll'; B.t = 0; B.pinT = 0; B.gutter = false; B.p = V(0, LANE.br, LANE.foul - .1); B.v = V(Math.sin(a)*sp, 0, -Math.cos(a)*sp); B.hook = -clamp(Math.abs(c.hook) < 1.5 ? 0 : c.hook, -8, 8)*.035; B.was = B.pins.filter(p => p.down).length; snd.drop(); snd.roll(); }
+  if (B.ph === 'aim' && go){ const sp = 5.2 + 4.6*clamp((c.w - 2.5)/10, 0, 1), a = clamp(c.aim, -.6, .6)*.08; F.swT = Q.t; B.ph = 'roll'; B.t = 0; B.pinT = 0; B.gutter = false; B.p = V(0, LANE.br, LANE.foul - .1); B.v = V(Math.sin(a)*sp, 0, -Math.cos(a)*sp); B.hook = 0; B.sp = sp; B.was = B.pins.filter(p => p.down).length; snd.drop(); snd.roll(); }
   if (B.ph === 'roll'){
-    const b = B.p; if (!B.gutter && b.z > LANE.end){ B.v.x += B.hook*dt*sm((LANE.foul - b.z)/9); if (Math.abs(b.x) > LANE.w){ B.gutter = true; B.v.x = 0; b.x = Math.sign(b.x)*(LANE.w + .13); b.y = .03; snd.drop(); } }
-    B.p = add(b, mul(B.v, dt)); if (B.p.z < LANE.end){ B.v.y -= 9.8*dt; } B.spin += len(B.v)*dt/LANE.br;
+    if (B.t < .5) B.hook = Math.sign(c.hook || 0)*clamp((Math.abs(c.hook || 0) - 2.5)/8, 0, 1);      // -1 curls hard left, 1 hard right
+    const b = B.p; if (!B.gutter && b.z > LANE.end){ B.v.x += B.hook*HOOK*B.sp*B.sp*dt*sm((LANE.foul - b.z)/9); if (Math.abs(b.x) > LANE.w){ B.gutter = true; B.v.x = 0; b.x = Math.sign(b.x)*(LANE.w + .13); b.y = .03; snd.drop(); } }
+    B.p = add(b, mul(B.v, dt)); if (B.p.z < LANE.end){ B.v.y -= 9.8*dt; } B.spin += len(B.v)*dt/LANE.br; B.tilt += B.hook*16*dt;
     if (!B.gutter && B.p.z < LANE.head + .5) for (const p of B.pins){ if (p.gone || p.a > .9) continue; const dx = p.x - B.p.x, dz = p.z - B.p.z, d = Math.hypot(dx, dz); if (d < LANE.br + .058 && d > 1e-4){ const nx = dx/d, nz = dz/d, rel = (B.v.x - p.vx)*nx + (B.v.z - p.vz)*nz; if (rel > 0){ const j = 1.85*rel*(6.6*1.5)/(6.6 + 1.5); knock(p, nx*j/1.5, nz*j/1.5); B.v.x -= nx*j/6.6; B.v.z -= nz*j/6.6; } } }
     if (B.p.z < LANE.head || B.t > 6) B.pinT += dt; if (B.pinT > 2.4){ const n = B.pins.filter(p => p.down).length - B.was, first = B.was === 0; B.rolls.push(n); const all = B.pins.every(p => p.down); say(all ? first ? 'Strike!' : 'Spare!' : B.gutter && !n ? 'Gutter' : n ? String(n) : 'Missed'); all ? snd.win() : 0; B.ph = 'score'; B.t = 0; B.nxt = afterRoll(); }
   } else if (B.ph === 'score' && B.t > 1.5){ if (B.nxt === 'done'){ B.ph = 'over'; B.t = 0; say(`Game over: ${frames()[9].sum}`); } else { if (B.nxt === 'fresh') rack(); else B.pins.forEach(p => { if (p.down) p.gone = true; }); B.ph = 'aim'; B.t = 0; } }
@@ -310,13 +313,13 @@ function tick(){      // every frame, after the round has moved on
   build(); G.visible = true; for (const k in sets) sets[k].visible = k === SPORT; for (const k in X.ball) X.ball[k].visible = k === SPORT; X.trail.visible = !!cfg(); phoneTell(); if (SPORT === 'box'){ X.shade.visible = false; return; }
   if (SPORT === 'bowl'){
     X.shade.visible = false; X.pins.forEach((o, i) => { const p = B.pins[i]; o.visible = !!p && !p.gone; if (!o.visible) return; o.position.set(p.x, .003 + p.y + .045*Math.sin(p.a), p.z); o.quaternion.setFromAxisAngle(v3(p.dz, 0, -p.dx), p.a); });
-    const F = fighters[0], hand = B.ph !== 'roll'; X.bowl.visible = B.ph === 'aim' || (B.ph === 'roll' && B.p.y > -2); if (hand) X.bowl.position.set(F.saber.h.x, F.saber.h.y - .11, F.saber.h.z); else { X.bowl.position.set(B.p.x, B.p.y, B.p.z); X.bowl.rotation.set(-B.spin, 0, 0); } return; }
+    const F = fighters[0], hand = B.ph !== 'roll'; X.bowl.visible = B.ph === 'aim' || (B.ph === 'roll' && B.p.y > -2); if (hand) X.bowl.position.set(F.saber.h.x, F.saber.h.y - .11, F.saber.h.z); else { X.bowl.position.set(B.p.x, B.p.y, B.p.z); X.bowl.rotateOnWorldAxis(v3(1, 0, 0), (X.s0 || 0) - B.spin); X.bowl.rotateOnWorldAxis(v3(0, 0, -1), B.tilt - (X.t0 || 0)); } X.s0 = B.spin; X.t0 = B.tilt; return; }
   const g = cfg(), p = Q.ball.p; X.ball[SPORT].position.set(p.x, p.y, p.z); const onT = SPORT === 'tennis' || (Math.abs(p.x) < g.W && Math.abs(p.z) < g.L), h = p.y - (onT ? g.y : 0); X.shade.visible = h > 0; X.shade.position.set(p.x, (onT ? g.y : 0) + .006, p.z); X.shade.scale.setScalar(g.r*(1.1 + h*.7)); X.shade.material.opacity = .6/(1 + h*1.2);
   X.tr.unshift([p.x, p.y, p.z]); X.tr.length = Math.min(X.tr.length, 14); const a = X.trail.geometry.attributes, live = Q.ph === 'rally'; for (let i = 0; i < 14; i++){ const q = X.tr[Math.min(i, X.tr.length - 1)], k = live ? .5*(1 - i/13) : 0; a.position.setXYZ(i, ...q); a.color.setXYZ(i, k, k*.8, k*.5); } a.position.needsUpdate = a.color.needsUpdate = true;
 }
 function cam(S, me, aspect){
   const F = fighters[0], tall = aspect < .8 ? 14 : 0; if (SPORT === 'box') return boxCam(S, me, tall); let p, l, f; X.cx = (X.cx || 0) + ((F ? F.pos.x : 0) - (X.cx || 0))*.12;
-  if (SPORT === 'pong'){ const e = S.f[me].p; p = v3(e[0]*.9, 1.62, GAMES.pong.stand - .02); l = v3(X.cx*.45, .72, -.75); f = 58; }
+  if (SPORT === 'pong'){ const e = S.f[me].p; p = v3(X.cx*.75, 1.78, GAMES.pong.stand + .72); l = v3(X.cx*.45, .70, -.35); f = 54; }
   else if (SPORT === 'tennis'){ p = v3(X.cx*.55, 3.0, 11.6); l = v3(X.cx*.35, .75, -1.2); f = 46; }
   else { const go = B.ph === 'roll' || B.ph === 'score' ? 1 : 0; B.cam += (go - B.cam)*(go ? .02 : .08); const k = sm(B.cam); p = v3(0, 1.70 - .35*k, LANE.foul + .85 - k*8.2); l = v3(0, .25 + .05*k, -3.6 - 3.4*k); f = 50; }
   f += tall; if (camera.fov !== f){ camera.fov = f; camera.updateProjectionMatrix(); } camera.position.copy(p); camera.lookAt(l);
@@ -328,7 +331,8 @@ function hudDraw(c, Wd, Hd){
   if (SPORT === 'box') boxHud(c, Wd, Hd, text, u); else
   if (SPORT === 'bowl'){
     const fr = frames(), w = Math.min(64, (Wd - 24)/10), x0 = Wd/2 - w*5, y0 = TOUCH.on ? 8 : 54, h = 50; c.save(); c.textAlign = 'center'; fr.forEach((f, i) => { const x = x0 + i*w; c.fillStyle = '#05070dc0'; c.fillRect(x, y0, w - 2, h); c.fillStyle = '#f3f1ec'; c.font = '500 16px Jost, system-ui'; c.fillText(f.m.join(' '), x + w/2 - 1, y0 + 19); c.font = '400 18px Jost, system-ui'; if (f.sum !== null) c.fillText(f.sum, x + w/2 - 1, y0 + 42); }); c.restore();
-    if (B.ph === 'aim' && B.rolls.length < 3) text(TOUCH.on ? 'Tap to bowl: tap left or right to aim' : 'Point your phone at the floor, then swing it up at the screen. Keep hold of it!', 0, 22, Hd*.88); }
+    if (B.ph === 'aim' && B.rolls.length < 3) text(TOUCH.on ? 'Tap to bowl: tap left or right to aim' : 'Point your phone at the floor, then swing it up at the screen. Twist your wrist as you do to spin the ball', 0, 22, Hd*.88);
+    if (B.ph === 'roll' && B.t < 1.8 && Math.abs(B.hook) > .12) text(`${Math.abs(B.hook) > .6 ? 'Big spin' : 'Spin'} ${B.hook < 0 ? 'left' : 'right'}`, 0, 24, Hd*.88, clamp((1.8 - B.t)*2, 0, 1)); }
   else { text(scoreText(), 1, 40, TOUCH.on ? 44 : 92); if (Q.ph === 'serve' && Q.srv === 0) text(TOUCH.on ? 'Tap to serve' : 'Swing to serve', 0, 24, Hd*.88); else if (Q.sc[0] + Q.sc[1] < 2 && Q.ph === 'rally' && Q.turn === 0) text(TOUCH.on ? 'Tap as the ball reaches you' : 'Swing as the ball reaches you', 0, 24, Hd*.88); }
   const age = Q.t - Q.msgT; if (Q.msg && age < 1.6) text(Q.msg, 1, u*.13, Hd*.40, clamp((1.6 - age)*2, 0, 1));
 }
