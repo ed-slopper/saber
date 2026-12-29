@@ -36,7 +36,7 @@ Browser lightsaber-style duel. The PC (or TV) shows the game, the phone is the s
 
 ## Table tennis, tennis, bowling and boxing (first tries)
 - Code in `sports.js`, on while `SPORT` is `pong`, `tennis`, `bowl` or `box` (`GUN` and `RANGE` are off). They use the saber hall and fighters on purpose: the owner wants to try them before paying for settings of their own. Links: `#tabletennis`, `#tennis`, `#bowling`, `#boxing`.
-- Boxing: big gloves, first person, and the owner wants the phone just gripped, with all walking automatic. One phone is one glove (the other guards by itself); a second phone is the other glove. The glove reads the saber hand tracking (never changes it); a push throws the punch. Where it lands (temple, under the chin, liver) and how hard decide knockdowns. Bare knuckle was mentioned as a maybe for later.
+- Boxing: big gloves, first person, and the owner wants the phone just gripped, with all walking automatic. One phone is one glove (the other guards by itself); a second phone is the other glove. The glove reads the saber hand tracking (never changes it); a push or a plain reach throws the punch, and the reach must get all the way to the other boxer (the owner couldn't reach him in the first version). Where it lands (temple, under the chin, liver) and how hard decide knockdowns. Bare knuckle was mentioned as a maybe for later.
 - One player, never in the public lobby. In the ball games the player runs to the ball by themselves; the phone only gives the swing (timing sets direction, speed sets power). They read how the phone turns and leave the saber hand tracking alone.
 
 ## Family version

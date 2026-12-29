@@ -138,21 +138,28 @@ function stepBowl(dt, c){
 // ---- boxing ------------------------------------------------------------------------------------------------------------
 // The glove follows the phone (the saber's hand reading, used as it is). A quick push throws a punch: pushed ahead it is
 // straight, across it is a hook to the temple, up it is an uppercut to the chin, and from a low hand it goes to the body.
+// A slow reach counts too: it is a light punch, and the glove stays out there, body leaning in, until the hand comes back.
 // The AI's gloves only cover part of him, so the open place is the one to hit. A second phone is the other glove.
 const K = {ph:'wait', t:0, rd:1, clk:0, th:0, turn:1, down:-1, n:0, need:0, up:0, next:2, slow:0, eye:0, last:null};
-const BOX = {rounds:3, len:60, near:.90, need:.24, REACH:.565};
+const BOX = {rounds:3, len:60, near:.86, need:.18, REACH:.565, out:.16};
 const COVER = {high:['nose', 'chin'], wide:['temple'], low:['body', 'liver', 'upper']}, HARM = {nose:.80, chin:1.15, upper:1.60, temple:1.35, body:.55, liver:1.0};
 const WORDS = {nose:'In the face', chin:'On the chin!', upper:'Under the chin!', temple:'Temple!', body:'Body shot', liver:'Liver shot!', block:'Blocked'};
 const thud = (k, soft) => { SO.burst('lowpass', soft ? 420 : 900, 120, .9*k + .2, .10); SO.tone(soft ? 95 : 140, 45, .9*k + .1, .13); if (!soft) SO.burst('bandpass', 1900, 700, .55*k, .045); }, bell = (n = 1) => { for (let i = 0; i < n; i++) for (const [f, a] of [[1180, .4], [2660, .18], [4100, .07]]) SO.tone(f, f*.996, a, .9, 'sine', i*.28); };
 function boxCtrl(){
   if (curSlot === 1 && TOUCH.on && !usingPhone()){ const t = SP.tp || {n:0, x:0, y:0}; return {have:1, cal:1, touch:1, n:t.n, pk:.75, z:t.z || 'nose', sd:t.x < 0 ? -1 : 1, h:V(lefty ? -.12 : .12, .10, .24), lh:lefty}; }
   if (!usingPhone()) return {have:0, h:V(lefty ? -.12 : .12, .10, .24), lh:lefty};
-  const h = phoneCtrl().h, now = performance.now(), s = phone.bx || (phone.bx = {n:0, at:0, arm:true, pk:0, H:[], mv:V(), low:0}), pw = phone.sw ? phonePower(phone.sw) : 0, hard = phone.sw ? clamp(Math.max((phone.sw.a - 6)/52, (phone.sw.g - 4)/24), .06, 1.15) : 0, at = add(phone.w ? phoneLocal(phone.w.I) : V(), mul(h, .5));
+  const h = phoneCtrl().h, now = performance.now(), s = phone.bx || (phone.bx = {n:0, at:0, arm:true, pk:0, H:[], L:[], mv:V(), low:0}), pw = phone.sw ? phonePower(phone.sw) : 0, hard = phone.sw ? clamp(Math.max((phone.sw.a - 6)/52, (phone.sw.g - 4)/24), .06, 1.15) : 0, at = add(phone.w ? phoneLocal(phone.w.I) : V(), mul(h, .5));
   s.H.push({t:now, p:at, y:h.y}); while (s.H.length > 2 && now - s.H[0].t > 130) s.H.shift();
+  if (s.LR !== phone.R0){ s.LR = phone.R0; s.L = []; s.out = false; }
+  s.L.push({t:now, p:at, y:h.y}); while (s.L.length > 2 && now - s.L[0].t > 450) s.L.shift();
+  if (s.out){ const u = dot(sub(at, s.o), s.dir); s.top = Math.max(s.top, u); if (u < s.top - .07 || now - s.at > 1200){ s.out = false; s.off = now; s.L = [s.L[s.L.length - 1]]; } }
+  const d = sub(at, s.H[0].p), l = len(d), home = l > .015 && (dot(d, s.dir || V(0, 0, 1)) < -.6*l || d.z < -.7*l);      // on its way back. The pushes added up drift, so this only holds a punch off for a moment: an extra tap is better than a lost punch
+  if (home) s.back = now;
+  const back = s.L.reduce((a, b) => b.p.z < a.p.z ? b : a), go = sub(at, back.p), reach = !s.out && now - (s.back || 0) > 500 && go.z > BOX.out && go.z > Math.abs(go.x) && go.z > Math.abs(go.y);      // the arm went out, however gently
   if (pw < BOX.need*.6) s.arm = true;
-  if (phone.g0 && s.arm && pw > BOX.need && now - s.at > 360){ s.arm = false; s.at = now; s.n++; s.pk = 0; s.from = s.H[0].p; s.low = s.H[0].y < -.06 ? 1 : 0; s.R0 = phone.R0; }
-  if (s.from && now - s.at < 170){ s.pk = Math.max(s.pk, hard); if (s.R0 === phone.R0) s.mv = sub(at, s.from); }
-  return {have:1, cal:!!phone.g0, n:s.n, pk:s.pk, mv:s.mv, low:s.low, h, lh:lefty};
+  if (phone.g0 && (reach || s.arm && !(s.out && now - s.at < 480) && !(home && now - (s.off || 0) < 250) && l > .025 && pw > BOX.need) && now - s.at > 360){ const o = reach ? back : s.H[0]; s.arm = false; s.at = now; s.n++; s.pk = 0; s.from = o.p; s.low = o.y < -.06 ? 1 : 0; s.R0 = phone.R0; s.out = true; s.o = o.p; s.dir = V(0, 0, 1); s.top = 0; }
+  if (s.from && now - s.at < 170){ s.pk = Math.max(s.pk, hard); if (s.R0 === phone.R0){ s.mv = sub(at, s.from); if (len(s.mv) > .03) s.dir = norm(s.mv); } }
+  return {have:1, cal:!!phone.g0, n:s.n, pk:s.pk, mv:s.mv, low:s.low, h:V(h.x, h.y, h.z > .24 ? .24 + (h.z - .24)*1.7 : h.z), lh:lefty};      // a comfortable reach is the boxer's whole arm
 }
 const boxReady = c => c.have && c.cal;
 // which punch a push is: across = hook, up = uppercut, otherwise straight. s: the hand (1 right, -1 left)
@@ -170,7 +177,7 @@ function spot(O, zone, s){      // where a punch from hand s lands, and which wa
 function throwP(F, s, zone, pk, tel){ if (F.pun[s]) return; const tired = .45 + .55*F.st; F.pun[s] = {s, zone, pk, tired, t:-tel, tel, tf:F.idx ? .17 : clamp(.17 - .05*pk, .10, .17)}; F.st = Math.max(0, F.st - .10 - .08*pk); }
 function guardAt(F, s, c){      // where a glove is when it isn't punching
   const b = basisOf(F), o = F.anchor || add(F.pos, V(0, 1.36, 0)), bob = .008*Math.sin(gameTime*3.1 + s + F.idx*2), L = (x, y, z) => toWorld(b, o, V(x, y + bob, z));
-  if (F.idx === 0){ if (K.ph === 'down' || K.ph === 'over' || K.ph === 'rest') return L(s*.27, -.24, .26); const main = s === (c.lh ? -1 : 1), q = main ? c : c.c2; if (q && q.h) return L(q.h.x + s*.03, q.h.y - .05, q.h.z + .15); return L(s*.17, -.04, .33); }
+  if (F.idx === 0){ if (K.ph === 'down' || K.ph === 'over' || K.ph === 'rest') return L(s*.27, -.24, .26); const main = s === (c.lh ? -1 : 1), q = main ? c : c.c2; if (q && q.h){ const g = L(q.h.x + s*.03, q.h.y - .05, q.h.z + .15), E = fighters[1], over = E && !E.fallen ? dot(sub(g, E.pos), b.f) + .21 : 0; return over > 0 ? add(g, mul(b.f, -over)) : g; } return L(s*.17, -.04, .33); }
   if (F.daze > .6 || K.ph !== 'fight') return L(s*.19, -.10, .24);
   return F.gd === 'wide' ? L(s*.165, .20, .13) : F.gd === 'low' ? L(s*.11, -.17, .25) : L(s*.068, .16, .25);
 }
@@ -230,7 +237,7 @@ function stepBox(dt, c){
     if (P.drop && !P.fallen){ P.drop.t -= dt; if (P.drop.t <= 0 && K.ph === 'fight') fall(P, P.drop); }
     P.snv = add(P.snv, mul(add(mul(P.sn, 190), mul(P.snv, 17)), -dt)); P.sn = add(P.sn, mul(P.snv, dt)); const m = len(P.sn); if (m > .16) P.sn = mul(P.sn, .16/m);
     if (P.fallen){ const h6 = P.pts[P.saber.hand], h9 = P.pts[P.saber2.hand]; for (const [q, h, e] of [[P.saber, h6, P.pts[P.saber.hand - 1]], [P.saber2, h9, P.pts[P.saber2.hand - 1]]]){ q.h = V(h.x, h.y, h.z); q.fa = norm(sub(h, e)); const d = sub(UP, mul(q.fa, q.fa.y)); q.d = len(d) > .15 ? norm(d) : V(1, 0, 0); } bodyStep(P, dt, P.ratio || 1); continue; }
-    const hits = [1, -1].map(s => glove(P, s, c, dt)), pu = P.pun[1] || P.pun[-1], lunge = pu && pu.t > 0 ? .20*Math.sin(Math.PI*clamp(pu.t/(pu.tf*2 + .1), 0, 1)) : 0, o = P.pos; P.pos = add(o, mul(P.fwd, lunge)); computePose(P); P.pos = o;
+    const hits = [1, -1].map(s => glove(P, s, c, dt)), pu = P.pun[1] || P.pun[-1], lean = P.idx || K.ph !== 'fight' ? 0 : .27*sm(clamp((Math.max(c.h ? c.h.z : 0, c.c2 && c.c2.h ? c.c2.h.z : 0) - .28)/.30, 0, 1)), jab = pu && pu.t > 0 ? (P.idx ? .20 : .27)*Math.sin(Math.PI*clamp(pu.t/(pu.tf*2 + .1), 0, 1)) : 0, o = P.pos; P.ln = (P.ln || 0) + (lean - (P.ln || 0))*(1 - Math.exp(-dt*14)); const lunge = Math.max(jab, P.ln); P.pos = add(o, mul(P.fwd, lunge)); computePose(P); P.pos = o;
     const wob = P.daze > .6 && K.ph === 'fight' ? .035 : 0, sw = add(P.sn, V(wob*Math.sin(gameTime*5), 0, wob*Math.cos(gameTime*4.1))); P.pose[0] = add(P.pose[0], sw); P.pose[1] = add(P.pose[1], mul(sw, .3));
     if (P.rise < 1){ P.rise = Math.min(1, P.rise + dt/1.5); const e = sm(P.rise); for (let j = 0; j < 16; j++) P.pose[j] = lerpV(P.lie[j], P.pose[j], e); for (const q of [P.saber, P.saber2]) q.h = {...P.pose[q.hand]}; }
     bodyStep(P, dt, 1); for (const p of hits) if (p) land(P, fighters[1 - P.idx], p);
