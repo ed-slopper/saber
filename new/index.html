@@ -190,7 +190,7 @@
 <script src="west.js?v=2"></script>
 <script src="film.js?v=13"></script>
 <script src="sports.js?v=6"></script>
-<script src="standoff.js?v=13"></script>
+<script src="standoff.js?v=14"></script>
 <script src="range.js?v=3"></script>
 </head>
 <body>
@@ -3972,7 +3972,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2027-01-01a (split screen aim, aim test)';
+const BUILD = 'build 2027-01-02a (single player calibration back to one tap)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
