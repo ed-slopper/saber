@@ -190,7 +190,7 @@
 <script src="west.js?v=2"></script>
 <script src="film.js?v=13"></script>
 <script src="sports.js?v=6"></script>
-<script src="standoff.js?v=12"></script>
+<script src="standoff.js?v=13"></script>
 <script src="range.js?v=3"></script>
 </head>
 <body>
@@ -1743,7 +1743,7 @@ function setupPhone(c){
     else if (curSlot === 1) c.send({t:'fingerJoy', joy:DEFAULT_FINGER.joy, min:DEFAULT_FINGER.min, quiet:true, dflt:true});   // not calibrated on this PC: the default (the phone keeps its own if it has one)
     if (document.getElementById('qr')) closeModal();          // the QR window isn't needed once the phone is in
     if (curSlot === 1 && !GUN && !SPORT && !localStorage.getItem('saber.tutSeen')){ localStorage.setItem('saber.tutSeen', '1'); showTutorial(true); }   // first phone on this PC: show the tutorial video
-    phone.gk = ''; phone.g0 = null; phone.re = phone.rk = false;
+    phone.gk = ''; phone.g0 = null; phone.sg = 0; phone.re = phone.rk = false;
     pushMsg(GUN || SPORT ? 'Phone connected.' : `Phone connected. Hold it upright, screen facing ${holdSide(curSlot > 2 ? !lefty : lefty)}.`);
     // first time in: start the round over, and leave the picture up long enough to read
     if (curSlot <= 2 && !HOLD_SEEN[curSlot] && role === 'solo' && MATCH.ph !== 'match' && gameMode === (curSlot === 2 ? 'split' : gameMode === 'split' ? 'split' : 'duel')){ HOLD_SEEN[curSlot] = true; const k = curSlot - 1; resetRound(); if (fighters[k]) fighters[k].rwait = -2.5; }
@@ -1765,7 +1765,7 @@ function setupPhone(c){
       if (!phone.R0) phone.R0 = phone.R;
       if (phone.wv) waveTrack(d, phone.last); else phone.w = null;
     }
-    else if (d.t === 'shot'){ if (GUN) SO.phoneShot(d.re); else if (SPORT) SP.phoneTap(d.re); }
+    else if (d.t === 'shot'){ if (GUN) SO.phoneShot(d.re, d.cal); else if (SPORT) SP.phoneTap(d.re); }
     else if (d.t === 'cal') recenterPhone(true);
     else if (d.t === 'restart'){ if (CR.active) crStop(); else restart(); }
     else if (d.t === 'skip'){ if (curSlot === 1) lobbySkip(); }   // the phone's Skip button
@@ -2773,7 +2773,7 @@ function render(S, rdt){
       drawPass = me; if (!me) litBlades = [];
       S.f.forEach((f, i) => drawFighter(f, i, i === me));
       for (let i = S.f.length; i < fviews.length; i++) hideView(fviews[i]);
-      placeCamera(S, me, half/H); drawGhost(S, me);
+      placeCamera(S, me, half/H); drawGhost(S, me); if (SO.testing()) SO.testDraw(me);
       if (!me) filmFrame(S, rdt);
       film.render(me*half, 0, half, H);
       drawHud(S, me, me*half, me + 1);
@@ -2995,7 +2995,7 @@ function hudBody(c, S, me, Wd, Hd, part){
   c.textAlign = 'center';
   if (!S){ c.fillStyle = '#cfd6e0'; c.font = '20px Jost, system-ui'; fitText(c, 'Waiting for host...', Wd/2, Hd/2, Wd); return; }
   if (part){ c.font = 'bold 18px Jost, system-ui'; c.fillStyle = INK(me === 0 ? '#6cb6ff' : '#ff7a7a'); fitText(c, `${S.f[me].n}`, Wd/2, 44, Wd); }
-  if (!withSlot(part === 2 ? 2 : 1, usingPhone) && !CR.active && !TOUCH.on){ c.fillStyle = INK('#f3f1ec'); c.font = '500 18px Jost, system-ui'; fitText(c, part ? 'Connect this player\'s phone (Split screen window)' : 'Scan the QR code with your phone to play', Wd/2, part ? 66 : 44, Wd); }
+  if (!withSlot(part === 2 ? 2 : 1, usingPhone) && !CR.active && !TOUCH.on && !SO.testing()){ c.fillStyle = INK('#f3f1ec'); c.font = '500 18px Jost, system-ui'; fitText(c, part ? 'Connect this player\'s phone (Split screen window)' : 'Scan the QR code with your phone to play', Wd/2, part ? 66 : 44, Wd); }
   c.fillStyle = '#8fb6ff'; c.font = '13px Jost, system-ui';
   const left = S.mode === 'practice' ? `   ·   dummies standing: ${S.f.slice(1).filter(f => f.al).length}/${S.f.length-1}` : '';
   if (document.body.classList.contains('debug')) fitText(c, `SPEED ${S.ts.toFixed(2)}×${left}`, Wd/2, 20, Wd);
@@ -3340,7 +3340,8 @@ document.getElementById('bSplit').onclick = () => {
       <div><b style="color:#ff7a7a">Player 2 (right)</b><br><div id="sn2" style="margin:6px 0;font-weight:700"></div><div id="splitqr2">${qrSvg(l2)}</div><div id="sst2" style="font-size:13px"></div></div>
     </div>
     <p class="wide" style="font-size:12px;opacity:.75">Links: <input readonly value="${l1}" onclick="this.select()" style="width:46%"> <input readonly value="${l2}" onclick="this.select()" style="width:46%"></p>
-    <button id="sGo">Start split screen</button>`);
+    <button id="sGo">Start split screen</button>${GUN && !RANGE ? '<br><button id="sTest">Aim test</button>' : ''}`);
+  const sT = document.getElementById('sTest'); if (sT) sT.onclick = () => { leaveOnline(); lobbyRelease(); LB.state = 'idle'; closeModal(); SO.testOn(); };
   const upd = setInterval(() => {
     const a = document.getElementById('sst1'), b = document.getElementById('sst2'); if (!a){ clearInterval(upd); return; }
     a.textContent = usingPhone() ? 'phone connected ✓' : phoneConn ? 'phone connected (waiting for motion)' : 'scan to connect';
@@ -3348,7 +3349,7 @@ document.getElementById('bSplit').onclick = () => {
     document.getElementById('sn2').textContent = phone2Conn ? nameOf(2) : '(types their name on the phone)';
     b.textContent = withSlot(2, usingPhone) ? 'phone connected ✓' : phone2Conn ? 'phone connected (waiting for motion)' : 'scan to connect';
   }, 300);
-  document.getElementById('sGo').onclick = () => { leaveOnline(); if (RANGE) SO.set('gun'); if (SPORT) SO.set('saber'); lobbyRelease(); LB.state = 'idle'; gameMode = 'split'; matchReset(); closeModal(); resetRound(); pushMsg('Split screen! Practice rounds until both phones press READY UP.'); };
+  document.getElementById('sGo').onclick = () => { leaveOnline(); if (RANGE) SO.set('gun'); if (SPORT) SO.set('saber'); lobbyRelease(); LB.state = 'idle'; SO.leave(); gameMode = 'split'; matchReset(); closeModal(); resetRound(); pushMsg('Split screen! Practice rounds until both phones press READY UP.'); };
 };
 document.getElementById('bAI').onclick = () => {
   leaveOnline(); gameMode = 'duel'; resetRound();
@@ -3971,7 +3972,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2026-12-28h (rifle lines up at the edges too)';
+const BUILD = 'build 2027-01-01a (split screen aim, aim test)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
@@ -4915,14 +4916,14 @@ if (hash.get('import')){
 if (matchMedia('(pointer:coarse)').matches || /[?&]touch\b/.test(location.search)) document.head.insertAdjacentHTML('beforeend', '<style>#wm,#pbuild{display:none!important}</style>');
 document.querySelectorAll('.ver').forEach(e => e.textContent = BUILD.split(' (')[0]);
 SO.set(hash.get('phone') ? hash.get('g') : SO.linked(hash) || store.get('saber.mode'), !!hash.get('phone') || !!SO.linked(hash));   // …/#standoff opens straight in Standoff, …/#range on the shooting range
-addEventListener('hashchange', () => { const h = new URLSearchParams(location.hash.slice(1)); if (!hash.get('phone') && SO.linked(h)) SO.pick(SO.linked(h)); });
+addEventListener('hashchange', () => { const h = new URLSearchParams(location.hash.slice(1)); if (!hash.get('phone') && SO.linked(h)){ SO.pick(SO.linked(h)); if (h.has('aimtest') && GUN) SO.testOn(); } });
 if (FAMILY){ document.getElementById('bAI').textContent = 'Play the AI'; document.getElementById('bTut').textContent = 'How to hold the phone'; }
 const isTouch = /[?&]touch\b/.test(location.search) || (matchMedia('(pointer:coarse)').matches && !matchMedia('(pointer:fine)').matches);
 const startPhone = (code, p) => { try { localStorage.setItem('saber.lastpc', JSON.stringify({c:code, p:p || ''})); } catch(_){} phoneMain(code); };
 function startGame(){
   film = FILM.create(renderer, scene, camera);
   film.look(GUN); film.range(RANGE); figLoad();
-  resize(); resetRound(); initPeer();
+  resize(); resetRound(); if (hash.has('aimtest')) SO.testOn(); initPeer();
   if (hash.get('join')) joinGame(hash.get('join'));
   requestAnimationFrame(frame);
 }

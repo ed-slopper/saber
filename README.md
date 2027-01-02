@@ -69,12 +69,12 @@ A phone can only sense turns and pushes, not its position. The game works out wh
 ## Standoff mode
 Pick **Standoff** in the menu, on the title screen or in the window with the code. Two gunslingers on a dusty frontier street, one shot each. Add `#standoff` to the game's address to open straight in it.
 
-1. **Calibrate:** hold the phone out like a gun, look along its right side (left side for left-handers) at the enemy's head on the screen, and tap **Calibrate**. In the duel, line the phone's side up with their head the same way and that's where you shoot. You can calibrate again before any round.
+1. **Calibrate:** hold the phone out like a gun, look along its right side (left side for left-handers) at the enemy's head on the screen, and tap **Calibrate**. Then do the same at their boots. That tells the game how big the picture is from where you stand, so the shot goes where the phone points. In split screen each player does it on their own half. **Calibrate again** on the phone starts it over before any round.
 2. **Holster:** hold the phone down at your side and keep it still. The ref says "Steady", then waits 5 to 20 seconds.
 3. **FIRE:** raise the phone, aim and tap to shoot. If anyone raises it before FIRE, it's a misfire and the round starts again, with no point for anyone.
 4. A hit in the head, neck or chest wins the round. Anywhere else, they survive it. First to 4 wins.
 
-The winning shot is replayed in slow motion, following the bullet. Tap your phone to skip it. It works against the AI, in local splitscreen and online. Online, each player's draw is timed on their own screen, so a slow connection doesn't decide who was first. Playing on the phone itself: tap where you want to shoot. Standoff doesn't change your Elo or stats. A song plays in the background; **Sound volume** in the menu changes it, and browsers only start sound after a click or key on the page.
+The winning shot is replayed in slow motion, following the bullet. Tap your phone to skip it. It works against the AI, in local splitscreen and online. Online, each player's draw is timed on their own screen, so a slow connection doesn't decide who was first. Playing on the phone itself: tap where you want to shoot. **Aim test** (in the Split screen window, or add `#aimtest` to the address) is split screen without a duel: a laser shows where each gun points and the bullets fly slowly enough to see. With one phone the other half plays by itself, and **Other side** on the phone swaps halves. Standoff doesn't change your Elo or stats. A song plays in the background; **Sound volume** in the menu changes it, and browsers only start sound after a click or key on the page.
 
 ## Table tennis and bowling (first tries)
 Pick one in the menu, or add `#tabletennis` or `#bowling` to the address. One player, in the saber hall for now. For bowling, point the phone at the middle of the screen and tap **Calibrate** first.
