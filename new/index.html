@@ -1936,12 +1936,18 @@ function waveTrack(d, now){
   w.I = I; w.M = M; w.E = E; w.t = now;
 }
 // footwork: push the phone out to step in, pull it back to step away, move it across to sidestep. Out of reach, you close in by yourself.
+const armLost = F => !F.pts[6].ctl || !F.pts[9].ctl;
+// Their arms are what you reach first. With one cut off you have to get closer to hit the body. And nobody is left standing
+// just out of reach: after a moment there you step in, unless you are pulling back.
+const STEP_IN = {armless:[1.25, 1.35], wait:0.8};
 function waveWalk(){
   const w = phone.w; if (!w) return {f:0, s:0};
   const me = curSlot === 2 ? 1 : myIdx(), S = role === 'guest' ? latestSnap && latestSnap.f : null, at = i => S ? S[i] && V(S[i].p[9], 0, S[i].p[11]) : fighters[i] && fighters[i].pos, ramp = (v, [a, b]) => clamp((v - a)/(b - a), 0, 1);
   const F = S ? S[me] : fighters[me], foe = F && (S ? F.fo : F.foe), O = S ? S[foe] : fighters[foe], A = at(me), Bp = at(foe);
   let f = ramp(w.W.z, WAVE.fwd) - ramp(-w.W.z, WAVE.back), s = ramp(w.W.x, WAVE.side) - ramp(-w.W.x, WAVE.side);
-  if (A && Bp && O && (S ? O.al : O.alive)){ const d = Math.hypot(A.x - Bp.x, A.z - Bp.z); w.go = d > WAVE.far || (w.go && d > WAVE.near); if (w.go && w.W.z > -0.07) f = Math.max(f, 0.9); if (d < 0.8) f = Math.min(f, 0); } else w.go = false;
+  if (A && Bp && O && (S ? O.al : O.alive)){ const d = Math.hypot(A.x - Bp.x, A.z - Bp.z); const bare = S ? O.ar : armLost(O), [near, far] = bare ? STEP_IN.armless : [WAVE.near, WAVE.far], now = S ? performance.now()/1000 : gameTime;
+    if (d <= near + 0.03 || w.W.z <= -0.07 || !(now >= w.out)) w.out = now;      // since when they have been just out of reach
+    w.go = d > far || now - w.out > STEP_IN.wait || (w.go && d > near); if (w.go && w.W.z > -0.07) f = Math.max(f, 0.9); if (d < 0.8) f = Math.min(f, 0); } else w.go = false;
   return {f:Math.round(f*100)/100, s:Math.round(s*100)/100};
 }
 const phoneMv = () => phone.wv ? waveWalk() : phone.mv;
@@ -2070,7 +2076,7 @@ function snapFighter(F){
     n:F.name, col:F.color, al:F.alive, fo:F.foe,
     p:F.pts.flatMap(P3),
     st:F.sticks.flatMap(s => [s.a, s.b, partR(s.part), PART_IDX[s.part]]),
-    cu:F.pts.map((p,i) => p.cut ? i : -1).filter(i => i >= 0),
+    ar:armLost(F) ? 1 : 0, cu:F.pts.map((p,i) => p.cut ? i : -1).filter(i => i >= 0),
     ct:F.pts.flatMap((p,i) => i > 15 ? [[i, p.pa, p.pb, r3(p.pt)]] : []),      // where along the limb each cut point sits, so the body can be cut there on screen
     wd:F.wounds.flatMap(w => woundSnap(F, w)),
     ht:P3(attPos(F, F.heart)),
@@ -3972,7 +3978,7 @@ async function copyText(text, fallbackEl){
   catch(_){ if (fallbackEl){ fallbackEl.value = text; fallbackEl.focus(); fallbackEl.select(); try { return document.execCommand('copy'); } catch(_){} } return false; }
 }
 
-const BUILD = 'build 2027-01-02a (single player calibration back to one tap)';
+const BUILD = 'build 2027-01-02b (you step in when they are out of reach)';
 document.body.insertAdjacentHTML('beforeend', `<div id="wm" style="position:fixed;left:6px;bottom:4px;z-index:30;font:11px system-ui;color:#8a9ab0;opacity:.6;pointer-events:none;text-shadow:0 1px 2px #000">${BUILD.split(' (')[0]}</div>`);
 function phoneMain(code){
   const mySlot = [2, 3, 4].includes(+new URLSearchParams(location.hash.slice(1)).get('p')) ? +new URLSearchParams(location.hash.slice(1)).get('p') : 1;
