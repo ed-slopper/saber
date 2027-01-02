@@ -30,7 +30,7 @@ A phone that has joined before doesn't need to scan again: tap **Reconnect to la
 
 - **Swing:** the saber follows the phone, and your hand goes where you move it.
 - **Thrust:** jab the phone forward.
-- **Walk:** push the phone out to step in, pull it back to step away, or move it well across to sidestep. If your opponent is out of reach, you close in by yourself.
+- **Walk:** push the phone out to step in, pull it back to step away, or move it well across to sidestep. If your opponent is out of reach, you close in by yourself, and closer still once they have lost an arm.
 - **If the hand feels off:** tap **Recenter** in Options. Every round start also recenters you.
 
 A phone can only sense turns and pushes, not its position. The game works out where your hand is from those, and corrects itself whenever your hand rests.
