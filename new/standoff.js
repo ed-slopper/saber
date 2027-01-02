@@ -8,13 +8,14 @@
 const SO = (() => {
 const DIST = 3.4, FOV = 40, FOV_UP = 35, AIM_Y = 1.56;        // how far from the middle each player stands; the view, and zoomed in with the gun up; the middle of the picture is the enemy's head, so it stays put while the view zooms
 const DOWN = -0.8, UPISH = -0.5;                              // how far down the phone points (-1 = straight down): holstered / raised
-const GAIN = 1;                                               // the aim turns exactly as far as the phone. Calibrated by sighting along the phone's edge at the head, so sighting the same way hits it again
+const BOOTS = (AIM_Y - 0.06)/(2*DIST - 0.1);                  // how far below the head the boots are in the picture (as a slope). Calibrated by sighting along the phone's edge at the enemy's head and then at their boots: the first says where the middle is, the second how far the phone turns to cross the picture, which depends on the screen and where you stand
 const LIMIT = 8, STILL = 0.8;                                 // seconds to shoot after FIRE; seconds to hold still at your side
 const PARTS = {head:0.135, neck:0.09, upperTorso:0.19, lowerTorso:0.15, shoulderR:0.09, shoulderL:0.09};
 const VITAL = {head:1, neck:1, upperTorso:1};
 const Q = {ph:'ready', t:0, id:0, wait:0, fireT:0, pend:[], endT:0};
 const L = {fireSeen:0, bigT:0, big:'', shots:{}, kill:null, replayAt:0, phone:{}};      // this screen's own state (also on a guest)
 const nearV = (a, b, u) => norm(lerpV(a, b, u));
+const lined = () => !!phone.g0 && !!phone.sg;
 const live = () => role === 'guest' ? latestSnap && latestSnap.so : Q;
 
 // ---- choosing the mode ---------------------------------------------------------------------------------------
@@ -33,14 +34,14 @@ function set(mode, quiet){      // 'saber', 'gun' (Standoff) or 'range' (true an
   if (typeof film !== 'undefined' && film){ film.look(on); film.range(RANGE); figLoad(); }
 }
 const modeNow = () => SPORT || (RANGE ? 'range' : GUN ? 'gun' : 'saber'), MODES = [['saber', 'Saber duel'], ['gun', 'Standoff'], ['range', 'Range'], ...Object.entries(SP.NAMES)], LINKS = {gun:'standoff', range:'range', pong:'tabletennis', bowl:'bowling'};      // LINKS: …/#standoff and so on open straight in that game
-const linked = h => Object.keys(LINKS).find(m => h.has(LINKS[m]));
+const linked = h => h.has('aimtest') ? 'gun' : Object.keys(LINKS).find(m => h.has(LINKS[m]));
 const pickRow = () => `<div class="modes">${MODES.map(([m, n]) => `<button data-mode="${m}" class="${m === modeNow() ? 'sel' : ''}">${n}</button>`).join('')}</div>`;
 function pick(mode){
   mode = mode === true ? 'gun' : mode || 'saber';
   if (role === 'guest'){ pushMsg('The player who invited you picks the game.'); messages.push({s:'The player who invited you picks the game.', t:performance.now()}); return; }
   if ((mode === 'range' || SP.NAMES[mode]) && role === 'host'){ pushMsg('That game is for one player. Leave the match to go there.'); return; }
-  if ((m => m && m !== mode)(linked(new URLSearchParams(location.hash.slice(1))))) history.replaceState(null, '', location.pathname + location.search);      // they chose another game than the link's: a refresh keeps it
-  if (mode === modeNow()) return;
+  if (L.test || (m => m && m !== mode)(linked(new URLSearchParams(location.hash.slice(1))))) history.replaceState(null, '', location.pathname + location.search);      // they chose another game than the link's: a refresh keeps it
+  if (L.test) testOff(); else if (mode === modeNow()) return;
   if (REPLAY) stopReplay(); if (typeof CR !== 'undefined' && CR.active) crStop();
   lobbyRelease(); LB.state = 'idle'; set(mode);
   if (gameMode === 'practice' || gameMode === 'calib' || gameMode === 'range' || RANGE || SPORT) gameMode = 'duel';
@@ -53,7 +54,7 @@ function reset(){
   if (RANGE){ Q.ph = 'ready'; Q.pend = []; AIM.t = 0; return RG.reset(); }
   Object.assign(Q, {ph:'ready', t:0, id:Q.id + 1, wait:5 + Math.random()*15, fireT:0, pend:[], endT:0}); READY.on = false;
   for (const F of fighters){ F.gu = 0; F.gx = F.gy = 0; F.kick = 0; F.jam = F.fired = F.rdy = false; F.rdyT = 0; F.sn = null; F.saber.on = false; F.bd = V(0, -1, 0); }
-  AIM.t = 0;
+  AIM.t = 0; if (L.test) Q.ph = 'test';
 }
 const AIM = {t:0};
 function aiCtrl(F, dt){
@@ -81,9 +82,13 @@ function hitTest(O, ray){
   return best;
 }
 const partName = p => p === 'head' ? 'head' : PART_NAME[p] || p;
-function shoot(F, c){
-  const O = foeOf(F), ray = rayOf(F, F.gx, F.gy), hit = O.alive ? hitTest(O, ray) : null, m = muzzle(F), far = hit ? hit.p : add(ray.o, mul(ray.d, 24));
+function line(F){      // what the gun points at right now
+  const O = foeOf(F), ray = rayOf(F, F.gx, F.gy), hit = O.alive ? hitTest(O, ray) : null, far = hit ? hit.p : add(ray.o, mul(ray.d, 24));
   if (!hit && far.y < 0.02 && ray.d.y < 0){ const t = -ray.o.y/ray.d.y; Object.assign(far, add(ray.o, mul(ray.d, t))); }
+  return {O, ray, hit, far};
+}
+function shoot(F, c){
+  const {O, ray, hit, far} = line(F), m = muzzle(F);
   F.fired = true; F.kick = 1; F.rt = clamp(+c.rt || 0, 0, 20000);
   const v = !!(hit && VITAL[hit.part]);
   pushEv({k:'gs', f:F.idx, m:P3(m), h:P3(far), hit:hit ? 1 : 0, v:v ? 1 : 0, rt:Math.round(F.rt)});
@@ -110,7 +115,7 @@ function step(dt, ctrls){
   if (RANGE) return RG.step(dt, ctrls);
   if (!(dt > 0)) return;
   gameTime += dt; stepCount++; const ratio = lastSdt > 0 ? dt/lastSdt : 1; lastSdt = dt; Q.t += dt;
-  const C = fighters.map(F => isAI(F.idx) ? aiCtrl(F, dt) : ctrls[F.idx] || {}), up = c => c.have && c.el > UPISH;
+  const C = L.test ? testCtrls(ctrls) : fighters.map(F => isAI(F.idx) ? aiCtrl(F, dt) : ctrls[F.idx] || {}), up = c => c.have && c.el > UPISH;
   if (Q.ph === 'ready'){
     fighters.forEach((F, i) => { F.rdyT = C[i].hs ? F.rdyT + dt : 0; F.rdy = F.rdyT > STILL; });
     const covered = role === 'solo' && !modal.hidden && !document.getElementById('qr');
@@ -133,7 +138,8 @@ function step(dt, ctrls){
     F.gx += ((+c.tx || 0) - F.gx)*(1 - Math.exp(-dt*45)); F.gy += ((+c.ty || 0) - F.gy)*(1 - Math.exp(-dt*45));
     F.saber.hand = c.lh ? 9 : 6; hold(F); computePose(F); hold(F);
     if (c.have && F.sn !== null && c.n > F.sn){ F.sn = +c.n;
-      if (Q.ph === 'fire' && !F.fired && !F.jam){ F.gx = clamp(+c.tx || 0, -1.2, 1.2); F.gy = clamp(+c.ty || 0, -0.8, 0.8); F.gu = Math.max(F.gu, 0.9); hold(F); shoot(F, c); } }
+      if (Q.ph === 'fire' && !F.fired && !F.jam){ F.gx = clamp(+c.tx || 0, -1.2, 1.2); F.gy = clamp(+c.ty || 0, -0.8, 0.8); F.gu = Math.max(F.gu, 0.9); hold(F); shoot(F, c); }
+      else if (L.test){ F.gx = +c.tx || 0; F.gy = +c.ty || 0; hold(F); testShot(F); } }
   }
   settle();
   if (Q.ph === 'fire' && !Q.pend.length){
@@ -161,6 +167,49 @@ const snap = () => RANGE ? RG.snap() : ({ph:Q.ph, id:Q.id, j:fighters.map(F => F
 const snapGun = F => RANGE && F.idx === 0 ? {g:1, rf:1, b:P3(F.bd || V(0, 0, -1)), t:P3(F.gt || UP), u:1, x:0, y:0} : ({g:1, b:P3(F.bd || V(0, -1, 0)), t:P3(F.gt || V(0, 0, 1)), u:r3(F.gu || 0), x:r3(F.gx || 0), y:r3(F.gy || 0)});
 
 // ---- the phone as a gun (runs on the screen it is connected to) ------------------------------------------------
+// ---- the aim test: split screen without a duel. A laser shows where each gun points, and the bullets are slow enough to see.
+// One phone is enough: it plays either half (Other side, on the phone) while the other half plays itself. #aimtest opens it.
+const TS = {bul:[], las:[], t:0, k:0, n:0, on:[0, 0]}, two = () => withSlot(2, usingPhone);
+const SPOTS = [[0, 0], [0, -.035], [.045, -.01], [-.02, -.075], [0, -.15], [-.06, .015]];      // what the half that plays itself aims at
+function testOn(){ L.test = true; L.side = 0; TS.bul.length = 0; gameMode = 'split'; matchReset(); resetRound(); pushMsg('Aim test. Pick any game in the menu to leave.'); }
+function testOff(){ L.test = false; if (gameMode === 'split') gameMode = 'duel'; matchReset(); resetRound(); }
+function testCtrls(c){
+  const a = c[0] || {}, side = two() ? 0 : L.side, C = [], who = two() + '|' + side; if (TS.who !== who){ TS.who = who; TS.bul.length = 0; for (const F of fighters) F.sn = null; }      // someone else has this gun now: count its shots afresh
+  C[side] = a; C[1 - side] = two() ? c[1] || {} : testSelf();
+  TS.on = [0, 1].map(i => i !== side && !two() ? 1 : withSlot(i === side ? 1 : 2, () => usingPhone() && lined()) ? 1 : 0); return C;
+}
+function testSelf(){
+  const now = performance.now()/1000; if (!TS.t || now - TS.t > 3.2){ TS.t = now; TS.from = SPOTS[TS.k % SPOTS.length]; TS.k++; TS.shot = false; } const q = now - TS.t, to = SPOTS[TS.k % SPOTS.length], e = clamp(q/1.4, 0, 1), s = e*e*(3 - 2*e);
+  if (q > 2 && !TS.shot){ TS.shot = true; TS.n++; } return {have:1, hs:0, el:-0.1, tx:TS.from[0] + (to[0] - TS.from[0])*s, ty:TS.from[1] + (to[1] - TS.from[1])*s, n:TS.n, rt:0};
+}
+function testShot(F){
+  const l = line(F), m = muzzle(F); F.kick = .5; sfxShot(.5); flash(P3(m), P3(add(m, mul(F.bd, .05))), .6);
+  TS.bul.push({f:F.idx, at:performance.now(), m, h:l.far, part:l.hit ? partName(l.hit.part) : 'miss', v:!!(l.hit && VITAL[l.hit.part])}); if (TS.bul.length > 14) TS.bul.shift();
+  withSlot(two() ? F.idx + 1 : F.idx === L.side ? 1 : 0, () => { lastBuzz = 0; buzzPhone(0, 'hit', .6); });
+}
+const SPEED = 9;      // metres a second, for the bullets in the test
+function testParts(){
+  if (TS.g) return TS; const g = TS.g = new THREE.Group(), bm = (c, o = 1, top) => new THREE.MeshBasicMaterial({color:c, transparent:true, opacity:o, depthWrite:false, depthTest:!top, fog:false}), put = (geo, m, r) => { const o = new THREE.Mesh(geo, m); o.frustumCulled = false; o.renderOrder = r; g.add(o); return o; };
+  const ball = new THREE.SphereGeometry(1, 16, 12), rod = new THREE.CylinderGeometry(1, 1, 1, 8).translate(0, .5, 0).rotateX(Math.PI/2);
+  for (let i = 0; i < 2; i++) TS.las.push({beam:put(rod, bm(0xff1208, .55), 8), halo:put(ball, bm(0xff1208, .30, 1), 9), dot:put(ball, bm(0xff2a18, 1, 1), 10)});
+  TS.mesh = Array.from({length:14}, () => ({shell:put(ball, bm(0xffc040, 1), 11), tail:put(rod, bm(0xffa030, .55), 8), spot:put(ball, bm(0x14100c, 1, 1), 9)})); scene.add(g); return TS;
+}
+function testDraw(me){      // once for each half, after its camera is in place
+  const p = testParts(), now = performance.now(); p.g.visible = !!L.test; if (!L.test) return;
+  const rod = (o, a, b, r) => { o.position.set(a.x, a.y, a.z); o.scale.set(r, r, Math.max(.001, dist(a, b))); o.lookAt(b.x, b.y, b.z); }, away = q => camera.position.distanceTo(v3t.set(q.x, q.y, q.z));
+  p.las.forEach((l, i) => { const on = i === me && TS.on[i] && fighters[i] && fighters[i].gu > .9; l.beam.visible = l.dot.visible = l.halo.visible = !!on; if (!on) return; const F = fighters[i], q = line(F).far, k = away(q); rod(l.beam, muzzle(F), q, .0035); for (const [o, r] of [[l.dot, .0034], [l.halo, .0075]]){ o.position.set(q.x, q.y, q.z); o.scale.setScalar(k*r); } });
+  p.mesh.forEach((o, i) => { const b = TS.bul[i], D = b ? dist(b.m, b.h) : 0, s = b ? (now - b.at)/1000*SPEED : 0, fly = !!b && s < D, hit = !!b && !fly && now - b.at < 7000; o.shell.visible = o.tail.visible = fly; o.spot.visible = hit && b.f === me;
+    if (fly){ const d = norm(sub(b.h, b.m)), q = add(b.m, mul(d, s)); o.shell.position.set(q.x, q.y, q.z); o.shell.scale.set(.016, .016, .034); o.shell.lookAt(b.h.x, b.h.y, b.h.z); rod(o.tail, add(b.m, mul(d, Math.max(0, s - .7))), q, .007); }
+    if (hit){ o.spot.position.set(b.h.x, b.h.y, b.h.z); o.spot.scale.setScalar(away(b.h)*.0042); if (!b.rung){ b.rung = true; tone(b.part === 'miss' ? 160 : b.v ? 880 : 520, b.part === 'miss' ? 90 : b.v ? 860 : 500, .25, .18); } } });
+}
+const v3t = new THREE.Vector3();
+function testHud(c, me, big, small, Wd, Hd, u){
+  const side = two() ? me : L.side, mine = two() || me === side, slot = two() ? me + 1 : 1, F = fighters[me]; if (!F) return;
+  if (mine && !withSlot(slot, usingPhone)){ small('Connect your phone to aim here', Hd*.14); return; }
+  if (mine && !TS.on[me]) return calHud(slot, me, big, small, Hd, u);
+  const l = line(F).hit, last = TS.bul.filter(b => b.f === me && b.rung).pop(); small(`${mine ? 'Laser on' : 'Plays by itself. Laser on'}: ${l ? partName(l.part) : 'nothing'}`, Hd*.14); if (last) small(`Last bullet: ${last.part}`, Hd*.14 + 26);
+}
+
 const wrap = a => a - 2*Math.PI*Math.round(a/(2*Math.PI));
 function read(){      // where this phone points: heading and height, in radians
   const R = phoneNow(), y = R.y; return {yaw:Math.atan2(y.x, y.y), pitch:Math.asin(clamp(y.z, -1, 1)), el:y.z};
@@ -173,19 +222,26 @@ function ctrl(){
   const p = read(), c = phone.g0, raised = p.el > UPISH;
   if (S && S.ph === 'steady' && raised && L.fireSeen !== S.id) phone.jm = S.id;      // up before this screen said FIRE
   const g = phone.shot || {n:0, rt:0}, held = g.at && performance.now() - g.at < 160;       // the tap nudges the phone: keep the aim it had at the tap
-  const tx = c ? Math.tan(clamp(wrap(p.yaw - c.yaw)*GAIN, -1, 1)) : 0, ty = c ? Math.tan(clamp((p.pitch - c.pitch)*GAIN, -0.8, 0.8)) : 0;
-  return {g:1, have:1, hs:c && p.el < DOWN && len(phone.av || V()) < 1.2 ? 1 : 0, el:r3(p.el), tx:r3(held ? g.tx : tx), ty:r3(held ? g.ty : ty), n:g.n, rt:g.rt, jm:phone.jm, lh:lefty};
+  const ok = lined(), tx = ok ? clamp(Math.tan(clamp(wrap(p.yaw - c.yaw), -1, 1))*phone.sg, -1.5, 1.5) : 0, ty = ok ? clamp(Math.tan(clamp(p.pitch - c.pitch, -1, 1))*phone.sg, -1, 1) : c ? -BOOTS : 0;      // (while lining up, the gun shows where to point)
+  return {g:1, have:1, hs:ok && p.el < DOWN && len(phone.av || V()) < 1.2 ? 1 : 0, el:r3(p.el), tx:r3(held ? g.tx : tx), ty:r3(held ? g.ty : ty), n:g.n, rt:g.rt, jm:phone.jm, lh:lefty};
 }
-function phoneShot(again){      // a tap on the phone (again: on its Line up again button)
+function unline(){ phone.g0 = null; phone.sg = 0; phone.re = phone.rk = false; phone.bad = 0; }
+function lineUp(p){      // the enemy's head first, then their boots
+  if (p.el <= UPISH) return; if (!phone.g0){ phone.g0 = p; phone.sg = 0; phone.bad = 0; }
+  else { const a = Math.tan(clamp(phone.g0.pitch - p.pitch, -1, 1)); if (!(a > .03) || Math.abs(wrap(p.yaw - phone.g0.yaw)) > Math.max(.10, a)){ phone.bad = 1; buzzPhone(0, 'parry', .6); return; } phone.sg = clamp(BOOTS/a, .25, 6); phone.bad = 0; }
+  phone.shot = {...(phone.shot || {n:0, rt:0}), at:0}; buzzPhone(0, 'hit', 0.6); if (role !== 'guest') sfxClick();
+}
+function phoneShot(again, cal){      // a tap on the phone (again: on its second button; cal: on the white one)
   if (RANGE) return RG.phoneShot(again);
+  if (L.test){ if (!usingPhone() || curSlot > 2) return; const p = read(); if (again && curSlot === 1 && !two()){ L.side = 1 - L.side; unline(); for (const F of fighters) F.sn = null; return; } if (!lined()) return lineUp(p); if (cal) return unline(); if (p.el <= UPISH) return; const c = ctrl(); phone.shot = {n:((phone.shot || {}).n || 0) + 1, rt:0, tx:c.tx, ty:c.ty, at:performance.now()}; return; }
   if (REPLAY){ if (REPLAY.gun){ L.skipAt = performance.now(); stopReplay(); } return; }      // skips the replay
   if (L.replayAt || performance.now() - (L.skipAt || 0) < 600) return;                       // a second tap right after the shot or the skip must not move the aim
   if (!usingPhone() || curSlot > 2) return; const S = live(), p = read(); if (!S) return;
   if (S.ph === 'ready' || S.ph === 'done'){
-    if (p.el > UPISH){ phone.g0 = p; buzzPhone(0, 'hit', 0.6); if (role !== 'guest') sfxClick(); }
+    if (!lined()) lineUp(p); else if (cal) unline();      // once lined up, only the button starts it over: a stray tap (skipping the replay, or firing a moment late) must not move the aim
     return;
   }
-  if (S.ph !== 'fire' || p.el <= UPISH || !phone.g0 || L.fireSeen !== S.id) return;
+  if (S.ph !== 'fire' || p.el <= UPISH || !lined() || L.fireSeen !== S.id) return;
   const c = ctrl(); phone.shot = {n:((phone.shot || {}).n || 0) + 1, rt:Math.round(performance.now() - L.fireT), tx:c.tx, ty:c.ty, at:performance.now()};
 }
 // playing on the phone itself: tap where you want to shoot, once the ref says fire
@@ -197,15 +253,17 @@ function tap(e){
   const k = Math.tan(camera.fov*Math.PI/360);
   L.tap = {n:((L.tap || {}).n || 0) + 1, id:S.id, tx:(e.clientX/innerWidth*2 - 1)*k*camera.aspect, ty:-(e.clientY/innerHeight*2 - 1)*k, rt:Math.round(performance.now() - L.fireT)};
 }
+const calText = half => { const s = lefty ? 'left' : 'right', on = half === undefined ? '' : ` on the ${half ? 'right' : 'left'} half of the screen`; return phone.g0 ? `${phone.bad ? 'Not quite. ' : ''}Now look along it at their boots` : `Look along the ${s} side of your phone at the head of the man${on}`; };      // what to point at while lining up
 // what the phone shows: one line, sent when it changes
 function phoneTell(S){
   if (!S || !S.so) return; if (S.so.rg) return RG.phoneTell();
   for (const slot of [1, 2]) withSlot(slot, () => {
     if (!phoneConn || !phoneConn.open || (slot === 2 && gameMode !== 'split')) return;
     const i = slot === 2 ? 1 : myIdx(), o = S.so, up = usingPhone() && read().el > UPISH;
-    const s = REPLAY && REPLAY.gun ? ['Replay', '', 'Skip'] : o.j[i] ? ['Misfire', 'bad'] : !phone.g0 ? [`Look along the ${lefty ? 'left' : 'right'} side of your phone at their head`, 'aim', 'Calibrate'] : S.over ? up ? ['Sights on their head?', 'aim', 'Calibrate again'] : ['Round over', ''] : o.sh[i] ? ['Shot fired', ''] :
-      o.ph === 'ready' ? (o.rd[i] ? ['Ready. Stay still', ''] : up ? ['Sights on their head? Then lower it to your side', 'aim', 'Calibrate again'] : ['Hold it down at your side', 'down']) : o.ph === 'steady' ? ['Steady…', 'down'] : o.ph === 'fire' ? ['FIRE!', 'fire'] : ['', ''];
-    const k = s.join('|'); if (phone.gk === k) return; phone.gk = k; phoneConn.send({t:'gun', on:1, s:s[0], c:s[1], b:s[2] || ''});
+    const half = gameMode === 'split' ? L.test && !two() ? L.side : i : undefined, cal = [calText(half), 'aim', phone.g0 ? 'Calibrate: 2 of 2' : 'Calibrate: 1 of 2'];
+    const s = L.test ? [...(lined() ? ['Tap to shoot', 'shoot', 'Calibrate again'] : cal), slot === 1 && !two() ? 'Other side' : ''] : REPLAY && REPLAY.gun ? ['Replay', '', 'Skip'] : o.j[i] ? ['Misfire', 'bad'] : !lined() ? cal : S.over ? up ? ['Keep your aim, or line up again', 'aim', 'Calibrate again'] : ['Round over', ''] : o.sh[i] ? ['Shot fired', ''] :
+      o.ph === 'ready' ? (o.rd[i] ? ['Ready. Stay still', ''] : up ? ['Lower it to your side', 'aim', 'Calibrate again'] : ['Hold it down at your side', 'down']) : o.ph === 'steady' ? ['Steady…', 'down'] : o.ph === 'fire' ? ['FIRE!', 'fire'] : ['', ''];
+    const k = s.join('|'); if (phone.gk === k) return; phone.gk = k; phoneConn.send({t:'gun', on:1, s:s[0], c:s[1], b:s[2] || '', a:s[3] || ''});
   });
 }
 const phoneOff = () => { for (const slot of [1, 2, 3]) withSlot(slot, () => { if (phone.gk && phoneConn && phoneConn.open){ phone.gk = ''; phoneConn.send({t:'gun', on:0}); } }); };
@@ -213,7 +271,7 @@ const phoneOff = () => { for (const slot of [1, 2, 3]) withSlot(slot, () => { if
 function phoneUI(d, send){
   const P = document.getElementById('phone'); let g = document.getElementById('pgun');
   if (!g){ g = document.createElement('div'); g.id = 'pgun'; g.innerHTML = '<svg viewBox="0 0 120 200" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><rect x="38" y="60" width="44" height="86" rx="8"/><path d="M60 48V12M46 26l14-14 14 14"/></svg><div></div><span></span><b></b>'; P.appendChild(g);
-    g.addEventListener('pointerdown', e => { e.preventDefault(); sfxInit(); if (e.target === g.lastChild){ send({t:'shot', re:1}); return; } send({t:'shot'}); if (/fire|shoot/.test(g.className)){ try { if (navigator.vibrate) navigator.vibrate(60); } catch(_){} g.classList.add('shot'); setTimeout(() => g.classList.remove('shot'), 160); } }); }
+    g.addEventListener('pointerdown', e => { e.preventDefault(); sfxInit(); if (e.target === g.lastChild){ send({t:'shot', re:1}); return; } send({t:'shot', cal:e.target === g.children[2] ? 1 : 0}); if (/fire|shoot/.test(g.className)){ try { if (navigator.vibrate) navigator.vibrate(60); } catch(_){} g.classList.add('shot'); setTimeout(() => g.classList.remove('shot'), 160); } }); }
   P.classList.toggle('gunmode', !!d.on); g.hidden = !d.on; if (!d.on) return;
   g.className = (d.c || '') + (d.r ? d.r < 0 ? ' rifle left' : ' rifle' : ''); g.children[1].textContent = d.s || ''; g.children[2].textContent = d.b || ''; g.children[2].hidden = !d.b; g.lastChild.textContent = d.a || ''; g.lastChild.hidden = !d.a; if (d.c === 'fire' || d.c === 'bad') try { if (navigator.vibrate) navigator.vibrate(d.c === 'bad' ? [60, 40, 60] : 30); } catch(_){}
 }
@@ -342,6 +400,8 @@ function bulletMesh(){
 const TA = 1.15, TB = 0.55, TC = 2.3, TD = 1.9;      // seconds: the hammer / out of the barrel / the flight / the hit
 function tick(S){
   if (role === 'guest'){ const on = !!(S && S.so); if (S && (on !== GUN || RANGE || SPORT)) set(on, true); }
+  const lay = modeNow() + (gameMode === 'split' ? 2 : ''); if (L.lay && L.lay !== lay) for (const sl of [1, 2]) withSlot(sl, unline); L.lay = lay;      // another game, or a picture cut in half: what was lined up no longer fits
+  if (L.test && (gameMode !== 'split' || !GUN || role !== 'solo')) L.test = false; if (TS.g && !L.test) TS.g.visible = false;
   if (RANGE && role === 'host') set('gun', true); if (SPORT && role === 'host') set('saber', true);      // a friend came in: that's a Standoff
   if (!GUN){ if (!SPORT) phoneOff(); if (Object.keys(guns).length) hide(); return; }
   phoneTell(S);
@@ -382,18 +442,20 @@ function replayHud(R){
   g.font = '14px Jost, system-ui'; g.fillStyle = '#bbb'; g.fillText(TOUCH.on || document.body.classList.contains('display') ? 'Tap to skip' : withSlot(1, usingPhone) ? 'Tap your phone to skip' : 'Click or press Space to skip', W/2, H - bar/2); g.textBaseline = 'alphabetic';
 }
 
-// ---- on the screen ---------------------------------------------------------------------------------------------
+// ---- on the screen ----------------------------------------------------------------------------------------------
 const camFov = f => FOV + (FOV_UP - FOV)*clamp((f.sb && f.sb.u) || 0, 0, 1) + (camera.aspect < 0.8 ? 10 : 0);
+function calHud(slot, half, big, small, Hd, u){ const two = withSlot(slot, () => !!phone.g0), y = Hd*(two ? .15 : .76); big('Line up your sights', '#2b1509', u*0.10, y); small(two ? 'Now the boots: look along your phone at them, then tap' : `Look along the ${withSlot(slot, () => lefty) ? 'left' : 'right'} side of your phone at his head, then tap`, y + 38); }
 function hudDraw(c, S, me, Wd, Hd, part){
   if (S.so && S.so.rg) return RG.hud(c, S, Wd, Hd);
   const o = S.so, now = performance.now(), slot = part === 2 ? 2 : 1, f = S.f[me]; if (!o || !f) return;
   const big = (s, col, size, y) => { c.save(); c.textAlign = 'center'; c.font = `400 ${size}px Italiana, Georgia, serif`; c.shadowColor = '#fff1d8'; c.shadowBlur = 26; c.fillStyle = col; fitText(c, s, Wd/2, y, Wd); c.restore(); }, u = Math.min(Hd, Wd);
   const small = (s, y) => { c.save(); c.textAlign = 'center'; c.font = `400 ${part ? 18 : 22}px Jost, system-ui`; c.shadowColor = '#fff1d8'; c.shadowBlur = 12; c.fillStyle = '#1c110a'; fitText(c, s, Wd/2, y, Wd); c.restore(); };
-  const lined = TOUCH.on || withSlot(slot, () => !!phone.g0), here = TOUCH.on || withSlot(slot, usingPhone);
+  if (L.test) return testHud(c, me, big, small, Wd, Hd, u);
+  const isLined = TOUCH.on || withSlot(slot, lined), here = TOUCH.on || withSlot(slot, usingPhone);
   // (no crosshair, ever: the side of the phone is the sights)
   if (S.over || !here) return;
   if (o.ph === 'ready'){
-    if (!lined){ big('Line up your sights', '#2b1509', u*0.10, Hd*0.76); small(`Look along the ${lefty ? 'left' : 'right'} side of your phone at their head, then tap Calibrate`, Hd*0.76 + 38); }
+    if (!isLined) calHud(slot, part ? me : undefined, big, small, Hd, u);
     else { big(o.rd[me] ? 'Ready' : TOUCH.on ? 'Get ready' : 'Holster', '#2b1509', u*0.10, Hd*0.76); small(o.rd[me] ? (o.rd.every(x => x) ? '' : 'Waiting for the other player') : 'Hold your phone down at your side, and keep it still', Hd*0.76 + 38); }
   }
   else if (o.ph === 'steady') big('Steady…', '#2b1509', u*0.10, Hd*0.3);
@@ -401,5 +463,5 @@ function hudDraw(c, S, me, Wd, Hd, part){
 }
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-mode]'); if (b){ e.stopPropagation(); pick(b.dataset.mode); } });
 const test = (F, x, y) => { const h = hitTest(foeOf(F), rayOf(F, x, y)); return h ? h.part + (VITAL[h.part] ? "*" : "") : "miss"; };
-return {parts, place, flash, burst, tone, sfxShot, sfxClick, hold, read, linked, gq:() => SPORT ? '&g=' + SPORT : RANGE ? '&g=range' : GUN ? '&g=1' : '', SONG, test, set, pick, pickRow, reset, step, ctrl, tap, phoneShot, phoneUI, event, drawGun, hide, tick, replayFrame, hud:hudDraw, snap, snapGun, camFov, DIST, AIM_Y, Q, L, say};
+return {parts, place, flash, burst, tone, sfxShot, sfxClick, hold, read, linked, gq:() => SPORT ? '&g=' + SPORT : RANGE ? '&g=range' : GUN ? '&g=1' : '', SONG, test, testOn, testDraw, testing:() => !!L.test, lastBullet:i => (TS.bul.filter(b => b.f === i).pop() || {}).part, leave:() => { L.test = false; }, set, pick, pickRow, reset, step, ctrl, tap, phoneShot, phoneUI, event, drawGun, hide, tick, replayFrame, hud:hudDraw, snap, snapGun, camFov, DIST, AIM_Y, Q, L, say};
 })();
