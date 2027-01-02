@@ -15,6 +15,7 @@ const VITAL = {head:1, neck:1, upperTorso:1};
 const Q = {ph:'ready', t:0, id:0, wait:0, fireT:0, pend:[], endT:0};
 const L = {fireSeen:0, bigT:0, big:'', shots:{}, kill:null, replayAt:0, phone:{}};      // this screen's own state (also on a guest)
 const nearV = (a, b, u) => norm(lerpV(a, b, u));
+const halves = () => gameMode === 'split' && role === 'solo';      // only split screen asks for the boots too. With the whole picture it is one tap at the head and the aim turns 1:1 (the owner's way: leave it)
 const lined = () => !!phone.g0 && !!phone.sg;
 const live = () => role === 'guest' ? latestSnap && latestSnap.so : Q;
 
@@ -227,7 +228,8 @@ function ctrl(){
 }
 function unline(){ phone.g0 = null; phone.sg = 0; phone.re = phone.rk = false; phone.bad = 0; }
 function lineUp(p){      // the enemy's head first, then their boots
-  if (p.el <= UPISH) return; if (!phone.g0){ phone.g0 = p; phone.sg = 0; phone.bad = 0; }
+  if (p.el <= UPISH) return; if (!halves()){ phone.g0 = p; phone.sg = 1; phone.bad = 0; }
+  else if (!phone.g0){ phone.g0 = p; phone.sg = 0; phone.bad = 0; }
   else { const a = Math.tan(clamp(phone.g0.pitch - p.pitch, -1, 1)); if (!(a > .03) || Math.abs(wrap(p.yaw - phone.g0.yaw)) > Math.max(.10, a)){ phone.bad = 1; buzzPhone(0, 'parry', .6); return; } phone.sg = clamp(BOOTS/a, .25, 6); phone.bad = 0; }
   phone.shot = {...(phone.shot || {n:0, rt:0}), at:0}; buzzPhone(0, 'hit', 0.6); if (role !== 'guest') sfxClick();
 }
@@ -238,7 +240,7 @@ function phoneShot(again, cal){      // a tap on the phone (again: on its second
   if (L.replayAt || performance.now() - (L.skipAt || 0) < 600) return;                       // a second tap right after the shot or the skip must not move the aim
   if (!usingPhone() || curSlot > 2) return; const S = live(), p = read(); if (!S) return;
   if (S.ph === 'ready' || S.ph === 'done'){
-    if (!lined()) lineUp(p); else if (cal) unline();      // once lined up, only the button starts it over: a stray tap (skipping the replay, or firing a moment late) must not move the aim
+    if (!lined() || (!halves() && (cal || S.ph === 'ready'))) lineUp(p); else if (cal) unline();      // once lined up, only the button starts it over: a stray tap (skipping the replay, or firing a moment late) must not move the aim
     return;
   }
   if (S.ph !== 'fire' || p.el <= UPISH || !lined() || L.fireSeen !== S.id) return;
@@ -253,16 +255,16 @@ function tap(e){
   const k = Math.tan(camera.fov*Math.PI/360);
   L.tap = {n:((L.tap || {}).n || 0) + 1, id:S.id, tx:(e.clientX/innerWidth*2 - 1)*k*camera.aspect, ty:-(e.clientY/innerHeight*2 - 1)*k, rt:Math.round(performance.now() - L.fireT)};
 }
-const calText = half => { const s = lefty ? 'left' : 'right', on = half === undefined ? '' : ` on the ${half ? 'right' : 'left'} half of the screen`; return phone.g0 ? `${phone.bad ? 'Not quite. ' : ''}Now look along it at their boots` : `Look along the ${s} side of your phone at the head of the man${on}`; };      // what to point at while lining up
+const calText = half => { const s = lefty ? 'left' : 'right'; if (!halves()) return `Look along the ${s} side of your phone at their head`; const on = half === undefined ? '' : ` on the ${half ? 'right' : 'left'} half of the screen`; return phone.g0 ? `${phone.bad ? 'Not quite. ' : ''}Now look along it at their boots` : `Look along the ${s} side of your phone at the head of the man${on}`; };      // what to point at while lining up
 // what the phone shows: one line, sent when it changes
 function phoneTell(S){
   if (!S || !S.so) return; if (S.so.rg) return RG.phoneTell();
   for (const slot of [1, 2]) withSlot(slot, () => {
     if (!phoneConn || !phoneConn.open || (slot === 2 && gameMode !== 'split')) return;
     const i = slot === 2 ? 1 : myIdx(), o = S.so, up = usingPhone() && read().el > UPISH;
-    const half = gameMode === 'split' ? L.test && !two() ? L.side : i : undefined, cal = [calText(half), 'aim', phone.g0 ? 'Calibrate: 2 of 2' : 'Calibrate: 1 of 2'];
-    const s = L.test ? [...(lined() ? ['Tap to shoot', 'shoot', 'Calibrate again'] : cal), slot === 1 && !two() ? 'Other side' : ''] : REPLAY && REPLAY.gun ? ['Replay', '', 'Skip'] : o.j[i] ? ['Misfire', 'bad'] : !lined() ? cal : S.over ? up ? ['Keep your aim, or line up again', 'aim', 'Calibrate again'] : ['Round over', ''] : o.sh[i] ? ['Shot fired', ''] :
-      o.ph === 'ready' ? (o.rd[i] ? ['Ready. Stay still', ''] : up ? ['Lower it to your side', 'aim', 'Calibrate again'] : ['Hold it down at your side', 'down']) : o.ph === 'steady' ? ['Steady…', 'down'] : o.ph === 'fire' ? ['FIRE!', 'fire'] : ['', ''];
+    const half = gameMode === 'split' ? L.test && !two() ? L.side : i : undefined, cal = [calText(half), 'aim', !halves() ? 'Calibrate' : phone.g0 ? 'Calibrate: 2 of 2' : 'Calibrate: 1 of 2'];
+    const s = L.test ? [...(lined() ? ['Tap to shoot', 'shoot', 'Calibrate again'] : cal), slot === 1 && !two() ? 'Other side' : ''] : REPLAY && REPLAY.gun ? ['Replay', '', 'Skip'] : o.j[i] ? ['Misfire', 'bad'] : !lined() ? cal : S.over ? up ? [halves() ? 'Keep your aim, or line up again' : 'Sights on their head?', 'aim', 'Calibrate again'] : ['Round over', ''] : o.sh[i] ? ['Shot fired', ''] :
+      o.ph === 'ready' ? (o.rd[i] ? ['Ready. Stay still', ''] : up ? [halves() ? 'Lower it to your side' : 'Sights on their head? Then lower it to your side', 'aim', 'Calibrate again'] : ['Hold it down at your side', 'down']) : o.ph === 'steady' ? ['Steady…', 'down'] : o.ph === 'fire' ? ['FIRE!', 'fire'] : ['', ''];
     const k = s.join('|'); if (phone.gk === k) return; phone.gk = k; phoneConn.send({t:'gun', on:1, s:s[0], c:s[1], b:s[2] || '', a:s[3] || ''});
   });
 }
@@ -444,7 +446,7 @@ function replayHud(R){
 
 // ---- on the screen ----------------------------------------------------------------------------------------------
 const camFov = f => FOV + (FOV_UP - FOV)*clamp((f.sb && f.sb.u) || 0, 0, 1) + (camera.aspect < 0.8 ? 10 : 0);
-function calHud(slot, half, big, small, Hd, u){ const two = withSlot(slot, () => !!phone.g0), y = Hd*(two ? .15 : .76); big('Line up your sights', '#2b1509', u*0.10, y); small(two ? 'Now the boots: look along your phone at them, then tap' : `Look along the ${withSlot(slot, () => lefty) ? 'left' : 'right'} side of your phone at his head, then tap`, y + 38); }
+function calHud(slot, half, big, small, Hd, u){ const two = withSlot(slot, () => !!phone.g0), y = Hd*(two ? .15 : .76); big('Line up your sights', '#2b1509', u*0.10, y); small(two ? 'Now the boots: look along your phone at them, then tap' : `Look along the ${withSlot(slot, () => lefty) ? 'left' : 'right'} side of your phone at ${halves() ? 'his head, then tap' : 'their head, then tap Calibrate'}`, y + 38); }
 function hudDraw(c, S, me, Wd, Hd, part){
   if (S.so && S.so.rg) return RG.hud(c, S, Wd, Hd);
   const o = S.so, now = performance.now(), slot = part === 2 ? 2 : 1, f = S.f[me]; if (!o || !f) return;
